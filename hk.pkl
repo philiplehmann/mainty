@@ -1,0 +1,27 @@
+steps {
+	["biome"] {
+		glob = List("**/*.ts", "**/*.tsx", "**/*.js", "**/*.json", "**/*.css")
+		check = "bunx biome check --no-errors-on-unmatched {{files}}"
+		fix = "bunx biome check --write --no-errors-on-unmatched {{files}}"
+	}
+}
+
+hooks {
+	["pre-commit"] {
+		fix = true
+		stash = "git"
+		steps {
+			["biome"] {
+				glob = List("**/*.ts", "**/*.tsx", "**/*.js", "**/*.json", "**/*.css")
+				fix = "bunx biome check --write --no-errors-on-unmatched {{files}}"
+			}
+		}
+	}
+	["check"] {
+		steps {
+			["typecheck"] { check = "bun run typecheck" }
+			["unit-tests"] { check = "bun test" }
+			["knip"] { check = "bun run knip" }
+		}
+	}
+}

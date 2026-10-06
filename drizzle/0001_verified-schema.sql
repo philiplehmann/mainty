@@ -1,0 +1,2 @@
+ALTER TABLE "team_members" ALTER COLUMN "working_days" SET DEFAULT '{0,1,2,3,4}';--> statement-breakpoint
+ALTER TABLE "team_members" ADD CONSTRAINT "team_members_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;

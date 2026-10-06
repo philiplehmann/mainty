@@ -1,0 +1,22 @@
+export const e2eEnv = {
+	...process.env,
+	DATABASE_URL:
+		"postgres://maintenance:maintenance@127.0.0.1:25433/maintenance",
+	POSTGRES_PORT: "25433",
+	KEYCLOAK_PORT: "18080",
+	WEB_PORT: "3100",
+	PORT: "3100",
+	HOST: "127.0.0.1",
+	API_PORT: "3101",
+	API_HOST: "127.0.0.1",
+	API_ORIGIN: "http://127.0.0.1:3101",
+	BETTER_AUTH_URL: "http://localhost:3100",
+	BETTER_AUTH_SECRET: "playwright-e2e-secret-32-characters-long",
+	OIDC_PROVIDER_ID: "maintenance-oidc",
+	OIDC_ISSUER: "http://localhost:18080/realms/maintenance",
+	OIDC_DOMAIN: "example.com",
+	OIDC_CLIENT_ID: "maintenance-planner",
+	OIDC_CLIENT_SECRET: "maintenance-local-client-secret",
+	ADMIN_EMAILS: "admin@example.com",
+	PLAYWRIGHT_TEST: "1",
+};
