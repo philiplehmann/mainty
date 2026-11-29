@@ -5,7 +5,6 @@ import {
 	validateWorkSchedule,
 } from "../availability";
 import { isValidISODate } from "../dates";
-import { validateUniqueGroupMembers } from "../group-membership";
 import type {
 	AssignmentPolicy,
 	MaintenanceState,
@@ -23,6 +22,8 @@ import {
 	taskPolicyMembers,
 	tasks,
 	teamMembers,
+	teamMemberships,
+	teams,
 	workExceptions,
 	workRules,
 } from "./schema";
@@ -90,6 +91,16 @@ export async function loadState(): Promise<MaintenanceState> {
 			})
 			.from(taskPolicyMembers)
 			.orderBy(taskPolicyMembers.taskId, taskPolicyMembers.position),
+	);
+	const teamRows = await db.select().from(teams).orderBy(teams.name);
+	const teamRosters = rosters(
+		await db
+			.select({
+				ownerId: teamMemberships.teamId,
+				memberId: teamMemberships.memberId,
+			})
+			.from(teamMemberships)
+			.orderBy(teamMemberships.teamId, teamMemberships.memberId),
 	);
 	const ruleRows = await db
 		.select()
@@ -178,6 +189,12 @@ export async function loadState(): Promise<MaintenanceState> {
 			intervalWeeks: row.intervalWeeks,
 			startDate: row.startDate,
 			time: minutes(row.time),
+		})),
+		teams: teamRows.map((row) => ({
+			id: row.id,
+			name: row.name,
+			shareAbsences: row.shareAbsences,
+			memberIds: teamRosters.get(row.id) ?? [],
 		})),
 		absences: absenceRows.map((row) => ({
 			id: row.id,
@@ -270,12 +287,6 @@ function validateState(state: MaintenanceState): string | null {
 		);
 		if (error) return error;
 	}
-	const groupMembershipError = validateUniqueGroupMembers(
-		state.groups,
-		state.team,
-	);
-	if (groupMembershipError) return groupMembershipError;
-
 	const taskIds = new Set<string>();
 	for (const task of state.tasks) {
 		if (!isTrimmed(task.id, 120) || !isTrimmed(task.title, 160))
@@ -317,6 +328,20 @@ function validateState(state: MaintenanceState): string | null {
 			);
 			if (error) return error;
 		}
+	}
+
+	const teamIdSet = new Set<string>();
+	for (const team of state.teams) {
+		if (!isTrimmed(team.id, 120) || !isTrimmed(team.name, 100))
+			return "Every team needs a name of 100 characters or fewer, without surrounding spaces.";
+		if (teamIdSet.has(team.id)) return "Team IDs must be unique.";
+		teamIdSet.add(team.id);
+		if (typeof team.shareAbsences !== "boolean")
+			return `Team “${team.name}” has an invalid absence sharing setting.`;
+		if (new Set(team.memberIds).size !== team.memberIds.length)
+			return `Team “${team.name}” lists a person more than once.`;
+		if (team.memberIds.some((id) => !teamIds.has(id)))
+			return `Team “${team.name}” includes a person who is not in the team list.`;
 	}
 
 	const absenceIds = new Set<string>();
@@ -439,8 +464,7 @@ export async function saveState(
 					group,
 				),
 		);
-		// Clear rosters first: a person may only be in one group at a time, so moving
-		// someone between groups must not briefly list them in both.
+		// Clear rosters of changed and removed groups, then re-insert changed ones.
 		const rewrittenGroupIds = [
 			...changedGroups.map((group) => group.id),
 			...current.groups
@@ -507,6 +531,32 @@ export async function saveState(
 							position,
 						})),
 					);
+			}
+		}
+
+		for (const team of incoming.teams) {
+			const previous = current.teams.find(
+				(candidate) => candidate.id === team.id,
+			);
+			if (previous && same(previous, team)) continue;
+			const values = { name: team.name, shareAbsences: team.shareAbsences };
+			await tx
+				.insert(teams)
+				.values({ id: team.id, ...values })
+				.onConflictDoUpdate({ target: teams.id, set: values });
+			await tx
+				.delete(teamMemberships)
+				.where(eq(teamMemberships.teamId, team.id));
+			if (team.memberIds.length)
+				await tx
+					.insert(teamMemberships)
+					.values(
+						team.memberIds.map((memberId) => ({ teamId: team.id, memberId })),
+					);
+		}
+		for (const team of current.teams) {
+			if (!incoming.teams.some((candidate) => candidate.id === team.id)) {
+				await tx.delete(teams).where(eq(teams.id, team.id));
 			}
 		}
 

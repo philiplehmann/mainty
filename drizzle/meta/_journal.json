@@ -22,6 +22,20 @@
       "when": 1792786365809,
       "tag": "0002_strict-schema-and-availability",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795964955858,
+      "tag": "0003_teams-and-calendar-feeds",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795966247612,
+      "tag": "0004_allow-multiple-groups",
+      "breakpoints": true
     }
   ]
 }

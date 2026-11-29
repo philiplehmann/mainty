@@ -89,6 +89,14 @@ interface MaintenanceTask {
 	time: string | null;
 }
 
+interface Team {
+	id: string;
+	name: string;
+	/** When true, members see each other's absences in their calendar feeds. */
+	shareAbsences: boolean;
+	memberIds: string[];
+}
+
 export interface Absence {
 	id: string;
 	memberId: string;
@@ -109,6 +117,7 @@ export interface MaintenanceState {
 	team: TeamMemberDraft[];
 	groups: TaskGroup[];
 	tasks: MaintenanceTask[];
+	teams: Team[];
 	absences: Absence[];
 	occurrences: Record<string, OccurrenceRecord>;
 }

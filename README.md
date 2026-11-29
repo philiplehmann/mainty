@@ -85,7 +85,7 @@ Tasks can have an optional due time. A member can take an occurrence when they a
 The database enforces the same rules as the app, so invalid data cannot be written even outside the API:
 
 - Enums for absence reasons, assignment modes and rotation cycles; native `date`/`time` columns.
-- Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions, and a unique constraint that keeps each person in at most one group. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
+- Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions. A person can be on several group rosters. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
 - Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
 

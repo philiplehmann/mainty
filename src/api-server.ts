@@ -7,9 +7,16 @@ import {
 	isAdministrator,
 	isOidcConfigured,
 } from "./auth";
+import { buildFeedEvents } from "./calendar-feed";
+import {
+	findMemberIdByToken,
+	getOrCreateFeedToken,
+	rotateFeedToken,
+} from "./db/calendar-tokens";
 import { db } from "./db/client";
 import { initializeDatabase, loadState, saveState } from "./db/repository";
 import { appMetadata, teamMembers } from "./db/schema";
+import { renderCalendar } from "./ical";
 import {
 	type Absence,
 	absenceTypeValues,
@@ -107,6 +114,14 @@ const stateSchema = t.Object({
 			time: t.Union([clock, t.Null()]),
 		}),
 	),
+	teams: t.Array(
+		t.Object({
+			id,
+			name: t.String({ minLength: 1, maxLength: 100 }),
+			shareAbsences: t.Boolean(),
+			memberIds: t.Array(id, { uniqueItems: true }),
+		}),
+	),
 	absences: t.Array(absenceSchema),
 	occurrences: t.Record(
 		t.String({ pattern: "^.+:\\d{4}-\\d{2}-\\d{2}$" }),
@@ -142,10 +157,7 @@ async function resolveViewer(headers: Headers): Promise<Viewer | null> {
 
 function isSameOrigin(request: Request): boolean {
 	const requestOrigin = request.headers.get("origin");
-	const expectedOrigin = new URL(
-		process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
-	).origin;
-	return !requestOrigin || requestOrigin === expectedOrigin;
+	return !requestOrigin || requestOrigin === appOrigin();
 }
 
 type ChangeResult =
@@ -186,8 +198,23 @@ function isStateAdminOnlyChange(
 	return (
 		JSON.stringify(current.team) !== JSON.stringify(incoming.team) ||
 		JSON.stringify(current.groups) !== JSON.stringify(incoming.groups) ||
-		JSON.stringify(current.tasks) !== JSON.stringify(incoming.tasks)
+		JSON.stringify(current.tasks) !== JSON.stringify(incoming.tasks) ||
+		JSON.stringify(current.teams) !== JSON.stringify(incoming.teams)
 	);
+}
+
+function appOrigin(): string {
+	return new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:3000").origin;
+}
+
+function calendarUrl(token: string): string {
+	return `${appOrigin()}/api/calendar/${token}.ics`;
+}
+
+/** Today's date in the server's local time zone. */
+function localToday(): string {
+	const now = new Date();
+	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 export const app = new Elysia()
@@ -266,6 +293,62 @@ export const app = new Elysia()
 				.where(eq(appMetadata.id, 1));
 		});
 		return { state: await loadState() };
+	})
+	.get("/api/calendar/:file", async ({ params, set }) => {
+		const token = params.file.endsWith(".ics")
+			? params.file.slice(0, -4)
+			: params.file;
+		const memberId = token ? await findMemberIdByToken(token) : null;
+		const state = memberId ? await loadState() : null;
+		const member = state?.team.find((candidate) => candidate.id === memberId);
+		if (!state || !member?.active) {
+			set.status = 404;
+			return { error: "Calendar not found." };
+		}
+		return new Response(
+			renderCalendar({
+				name: `Maintenance – ${member.name}`,
+				events: buildFeedEvents(state, member.id, localToday()),
+			}),
+			{
+				headers: {
+					"Content-Type": "text/calendar; charset=utf-8",
+					"Content-Disposition": 'inline; filename="maintenance.ics"',
+					"Cache-Control": "no-store",
+					"Referrer-Policy": "no-referrer",
+				},
+			},
+		);
+	})
+	.get("/api/calendar-link", async ({ request, set }) => {
+		const viewer = await resolveViewer(request.headers);
+		if (!viewer) {
+			set.status = 401;
+			return { error: "Sign in with an authorized team account." };
+		}
+		if (!viewer.teamMemberId) {
+			set.status = 404;
+			return { error: "Your account is not linked to a team member." };
+		}
+		return {
+			url: calendarUrl(await getOrCreateFeedToken(viewer.teamMemberId)),
+		};
+	})
+	.post("/api/calendar-link/rotate", async ({ request, set }) => {
+		if (!isSameOrigin(request)) {
+			set.status = 403;
+			return { error: "Cross-origin changes are not allowed." };
+		}
+		const viewer = await resolveViewer(request.headers);
+		if (!viewer) {
+			set.status = 401;
+			return { error: "Sign in with an authorized team account." };
+		}
+		if (!viewer.teamMemberId) {
+			set.status = 404;
+			return { error: "Your account is not linked to a team member." };
+		}
+		return { url: calendarUrl(await rotateFeedToken(viewer.teamMemberId)) };
 	})
 	.get("/api/state", async ({ request, set }) => {
 		const viewer = await resolveViewer(request.headers);
@@ -617,6 +700,7 @@ export const app = new Elysia()
 								?.schedule ?? member.schedule,
 					}));
 					incoming.groups = current.groups;
+					incoming.teams = current.teams;
 					incoming.tasks = current.tasks;
 					incoming.occurrences = Object.fromEntries(
 						Object.entries(incoming.occurrences).map(([id, record]) => [

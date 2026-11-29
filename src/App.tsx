@@ -12,10 +12,11 @@ import {
 	weeklySchedule,
 	workingWindowsOn,
 } from "./availability";
-import { validateUniqueGroupMembers } from "./group-membership";
 import {
+	fetchCalendarLink,
 	fetchMaintenanceState,
 	putMaintenanceState,
+	rotateCalendarLink,
 	sendChange,
 } from "./lib/api";
 import {
@@ -50,7 +51,7 @@ const weekdayShort = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 type View = "plan" | "tasks" | "team";
 type DialogState =
-	| { kind: "task" | "group"; id?: string }
+	| { kind: "task" | "group" | "team"; id?: string }
 	| { kind: "schedule" | "absence"; id: string }
 	| null;
 type AppProps = {
@@ -331,20 +332,10 @@ function taskSchedule(task: MaintenanceState["tasks"][number]): string {
 function newDefaultPolicy(
 	state: MaintenanceState,
 	anchorDate: string,
-	excludeGroupId?: string,
 ): AssignmentPolicy {
 	return {
 		mode: "rotation",
-		memberIds: activeMembers(state)
-			.filter(
-				(person) =>
-					!state.groups.some(
-						(group) =>
-							group.id !== excludeGroupId &&
-							group.policy.memberIds.includes(person.id),
-					),
-			)
-			.map((person) => person.id),
+		memberIds: activeMembers(state).map((person) => person.id),
 		rotationCycle: "week",
 		anchorDate,
 	};
@@ -466,11 +457,9 @@ function SortableRoster({
 function PolicyFields({
 	state,
 	policy,
-	groupId,
 }: {
 	state: MaintenanceState;
 	policy: AssignmentPolicy;
-	groupId?: string;
 }) {
 	const [mode, setMode] = useState<AssignmentPolicy["mode"]>(policy.mode);
 	const [rotationOrder, setRotationOrder] = useState(
@@ -486,11 +475,6 @@ function PolicyFields({
 	);
 	const [rotationCycle, setRotationCycle] = useState(policy.rotationCycle);
 	const people = state.team;
-	const assignedElsewhere = new Set(
-		state.groups
-			.filter((group) => group.id !== groupId)
-			.flatMap((group) => group.policy.memberIds),
-	);
 	const availableBackups = backupOrder.filter((id) => id !== primaryMemberId);
 
 	return (
@@ -530,10 +514,7 @@ function PolicyFields({
 									<input
 										type="checkbox"
 										checked={selected}
-										disabled={
-											(!person.active && !selected) ||
-											(assignedElsewhere.has(person.id) && !selected)
-										}
+										disabled={!person.active && !selected}
 										onChange={(event) => {
 											const checked = event.currentTarget.checked;
 											setRotationOrder((current) =>
@@ -546,8 +527,6 @@ function PolicyFields({
 									/>
 									{person.name}
 									{!person.active && " (inactive)"}
-									{assignedElsewhere.has(person.id) &&
-										" · assigned to another group"}
 								</label>
 							);
 						})}
@@ -601,15 +580,9 @@ function PolicyFields({
 						className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm"
 					>
 						{people.map((person) => (
-							<option
-								value={person.id}
-								key={person.id}
-								disabled={assignedElsewhere.has(person.id)}
-							>
+							<option value={person.id} key={person.id}>
 								{person.name}
 								{person.active ? "" : " (inactive)"}
-								{assignedElsewhere.has(person.id) &&
-									" · assigned to another group"}
 							</option>
 						))}
 					</select>
@@ -634,10 +607,7 @@ function PolicyFields({
 										<input
 											type="checkbox"
 											checked={selected}
-											disabled={
-												(!person.active && !selected) ||
-												(assignedElsewhere.has(person.id) && !selected)
-											}
+											disabled={!person.active && !selected}
 											onChange={(event) => {
 												const checked = event.currentTarget.checked;
 												setBackupOrder((current) =>
@@ -650,8 +620,6 @@ function PolicyFields({
 										/>
 										{person.name}
 										{!person.active && " (inactive)"}
-										{assignedElsewhere.has(person.id) &&
-											" · assigned to another group"}
 									</label>
 								);
 							})}
@@ -722,7 +690,7 @@ function TaskEditor({
 	);
 	const policy = task?.policy ?? newDefaultPolicy(state, selectedWeek);
 	const selectedDays = task?.weekdays ?? [0, 1, 2, 3, 4];
-	const [_formError, setFormError] = useState("");
+	const [formError, setFormError] = useState("");
 
 	function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -863,6 +831,14 @@ function TaskEditor({
 						/>
 					</Field>
 				)}
+				{formError && (
+					<p
+						role="alert"
+						className="mb-0 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800"
+					>
+						{formError}
+					</p>
+				)}
 				<div className="flex justify-end gap-2 border-t border-stone-100 pt-3">
 					<button
 						type="button"
@@ -899,16 +875,25 @@ function GroupEditor({
 	onCancel: () => void;
 	onSave: (group: MaintenanceState["groups"][number]) => void;
 }) {
-	const policy =
-		group?.policy ?? newDefaultPolicy(state, selectedWeek, group?.id);
+	const policy = group?.policy ?? newDefaultPolicy(state, selectedWeek);
+	const [formError, setFormError] = useState("");
 	function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		const formData = new FormData(event.currentTarget);
-		onSave({
-			id: group?.id ?? idFor("group"),
-			name: String(formData.get("name") ?? "").trim(),
-			policy: createPolicy(formData, group?.policy, selectedWeek),
-		});
+		setFormError("");
+		try {
+			const formData = new FormData(event.currentTarget);
+			onSave({
+				id: group?.id ?? idFor("group"),
+				name: String(formData.get("name") ?? "").trim(),
+				policy: createPolicy(formData, group?.policy, selectedWeek),
+			});
+		} catch (error) {
+			setFormError(
+				error instanceof Error
+					? error.message
+					: "Check the assignment settings.",
+			);
+		}
 	}
 	return (
 		<Modal
@@ -932,9 +917,16 @@ function GroupEditor({
 						key={`group-policy-${group?.id ?? "new"}`}
 						state={state}
 						policy={policy}
-						groupId={group?.id}
 					/>
 				</Field>
+				{formError && (
+					<p
+						role="alert"
+						className="mb-0 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800"
+					>
+						{formError}
+					</p>
+				)}
 				<div className="flex justify-end gap-2 border-t border-stone-100 pt-3">
 					<button
 						type="button"
@@ -953,6 +945,235 @@ function GroupEditor({
 				</div>
 			</form>
 		</Modal>
+	);
+}
+
+function TeamEditor({
+	state,
+	team,
+	saving,
+	onCancel,
+	onSave,
+}: {
+	state: MaintenanceState;
+	team?: MaintenanceState["teams"][number];
+	saving: boolean;
+	onCancel: () => void;
+	onSave: (team: MaintenanceState["teams"][number]) => void;
+}) {
+	// Keep inactive people who are already in the team so saving doesn't drop them silently.
+	const candidates = state.team.filter(
+		(person) => person.active || team?.memberIds.includes(person.id),
+	);
+	function submit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		const formData = new FormData(event.currentTarget);
+		const selected = new Set(formData.getAll("memberIds").map(String));
+		onSave({
+			id: team?.id ?? idFor("team"),
+			name: String(formData.get("name") ?? "").trim(),
+			shareAbsences: formData.get("shareAbsences") === "on",
+			memberIds: state.team
+				.map((person) => person.id)
+				.filter((id) => selected.has(id)),
+		});
+	}
+	return (
+		<Modal
+			title={team ? "Edit team" : "Create a team"}
+			eyebrow="Calendar sharing"
+			description="When sharing is on, team members see each other's absences in their calendar subscription."
+			onClose={onCancel}
+		>
+			<form onSubmit={submit} className="grid gap-4">
+				<Field label="Team name">
+					<input
+						name="name"
+						required
+						maxLength={100}
+						defaultValue={team?.name ?? ""}
+						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+					/>
+				</Field>
+				<fieldset className="grid gap-1.5">
+					<legend className="mb-1.5 text-xs font-semibold text-stone-600">
+						Members
+					</legend>
+					{candidates.length ? (
+						<div className="grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-stone-200 p-2 sm:grid-cols-2">
+							{candidates.map((person) => (
+								<label
+									key={person.id}
+									className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-slate-700 hover:bg-stone-50"
+								>
+									<input
+										type="checkbox"
+										name="memberIds"
+										value={person.id}
+										defaultChecked={team?.memberIds.includes(person.id)}
+									/>
+									{person.name}
+									{!person.active && (
+										<span className="text-[10px] text-stone-400">inactive</span>
+									)}
+								</label>
+							))}
+						</div>
+					) : (
+						<EmptyState>Add team members first.</EmptyState>
+					)}
+				</fieldset>
+				<label className="flex items-start gap-2 text-sm text-slate-700">
+					<input
+						type="checkbox"
+						name="shareAbsences"
+						defaultChecked={team?.shareAbsences ?? true}
+						className="mt-1"
+					/>
+					<span>
+						Members can see each other's absences in their calendar
+						<span className="block text-[11px] text-stone-400">
+							Only the absence type is shared; notes stay private.
+						</span>
+					</span>
+				</label>
+				<div className="flex justify-end gap-2 border-t border-stone-100 pt-3">
+					<Button onClick={onCancel}>Cancel</Button>
+					<Button primary type="submit" disabled={saving}>
+						Save team
+					</Button>
+				</div>
+			</form>
+		</Modal>
+	);
+}
+
+function TeamRow({
+	state,
+	team,
+	onEdit,
+	onDelete,
+}: {
+	state: MaintenanceState;
+	team: MaintenanceState["teams"][number];
+	onEdit?: () => void;
+	onDelete?: () => void;
+}) {
+	return (
+		<div className="flex items-start justify-between gap-3 rounded-lg border border-stone-200 px-3 py-3">
+			<div className="min-w-0">
+				<div className="flex flex-wrap items-center gap-2">
+					<h3 className="text-sm font-bold text-slate-800">{team.name}</h3>
+					<span
+						className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${team.shareAbsences ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-stone-500"}`}
+					>
+						{team.shareAbsences ? "Absences shared" : "Absences private"}
+					</span>
+				</div>
+				<p className="mb-0 mt-1 text-xs text-stone-500">
+					{team.memberIds.length
+						? team.memberIds.map((id) => memberName(state, id)).join(", ")
+						: "No members"}
+				</p>
+			</div>
+			<div className="flex shrink-0 gap-1">
+				{onEdit && (
+					<IconButton
+						icon="edit"
+						label={`Edit ${team.name}`}
+						onClick={onEdit}
+					/>
+				)}
+				{onDelete && (
+					<IconButton
+						icon="trash"
+						danger
+						label={`Delete ${team.name}`}
+						onClick={onDelete}
+					/>
+				)}
+			</div>
+		</div>
+	);
+}
+
+function CalendarLinkPanel({
+	onError,
+	onNotice,
+}: {
+	onError: (message: string) => void;
+	onNotice: (message: string) => void;
+}) {
+	const queryClient = useQueryClient();
+	const linkQuery = useQuery({
+		queryKey: ["calendar-link"],
+		queryFn: fetchCalendarLink,
+		staleTime: Number.POSITIVE_INFINITY,
+	});
+	const rotate = useMutation({
+		mutationFn: rotateCalendarLink,
+		onSuccess: (result) => {
+			queryClient.setQueryData(["calendar-link"], result);
+			onNotice("New calendar link created. The old link no longer works.");
+		},
+		onError: (error) =>
+			onError(
+				error instanceof Error ? error.message : "Could not reset the link.",
+			),
+	});
+	const url = linkQuery.data?.url;
+	return (
+		<Panel
+			title="My calendar"
+			subtitle="Subscribe in Outlook, Google or Apple Calendar to see your maintenance tasks, your absences, and the absences of people in your teams that share them."
+		>
+			{linkQuery.isError ? (
+				<EmptyState>The calendar link could not be loaded.</EmptyState>
+			) : (
+				<div className="grid gap-3">
+					<input
+						readOnly
+						aria-label="Calendar subscription URL"
+						value={url ?? "Loading…"}
+						onFocus={(event) => event.currentTarget.select()}
+						className="h-10 min-w-0 rounded-lg border border-stone-200 bg-stone-50 px-3 font-mono text-xs text-stone-700"
+					/>
+					<div className="flex flex-wrap justify-end gap-2">
+						<Button
+							disabled={!url || rotate.isPending}
+							onClick={() => {
+								if (
+									!window.confirm(
+										"Create a new link? Calendars subscribed to the current link will stop updating.",
+									)
+								)
+									return;
+								rotate.mutate();
+							}}
+						>
+							Reset link
+						</Button>
+						<Button
+							primary
+							disabled={!url}
+							onClick={() => {
+								if (!url) return;
+								navigator.clipboard.writeText(url).then(
+									() => onNotice("Calendar link copied."),
+									() => onError("Copy failed; select the link and copy it."),
+								);
+							}}
+						>
+							Copy link
+						</Button>
+					</div>
+					<p className="mb-0 text-[11px] leading-5 text-stone-400">
+						Keep this link private: anyone who has it can read your calendar. It
+						covers the past 4 weeks and the next 26 weeks.
+					</p>
+				</div>
+			)}
+		</Panel>
 	);
 }
 
@@ -1164,15 +1385,23 @@ function MaintenanceApp({
 		const index = draft.groups.findIndex((item) => item.id === group.id);
 		if (index >= 0) draft.groups[index] = group;
 		else draft.groups.push(group);
-		const membershipError = validateUniqueGroupMembers(
-			draft.groups,
-			draft.team,
-		);
-		if (membershipError) {
-			setToast({ message: membershipError, error: true });
-			return;
-		}
 		void save(draft, index >= 0 ? "Group updated." : "Group created.");
+	}
+
+	function saveTeam(team: MaintenanceState["teams"][number]) {
+		const draft = structuredClone(state);
+		const index = draft.teams.findIndex((item) => item.id === team.id);
+		if (index >= 0) draft.teams[index] = team;
+		else draft.teams.push(team);
+		void save(draft, index >= 0 ? "Team updated." : "Team created.");
+	}
+
+	function deleteTeam(team: MaintenanceState["teams"][number]) {
+		if (!viewer.isAdmin) return;
+		if (!window.confirm(`Delete the team “${team.name}”?`)) return;
+		const draft = structuredClone(state);
+		draft.teams = draft.teams.filter((candidate) => candidate.id !== team.id);
+		void save(draft, "Team deleted.");
 	}
 
 	function changeWeek(days: number) {
@@ -1471,6 +1700,53 @@ function MaintenanceApp({
 							</div>
 						</Panel>
 					</div>
+					<div className="team-columns mt-4 grid grid-cols-[minmax(0,1.05fr)_minmax(340px,.95fr)] items-start gap-4">
+						<Panel
+							title="Teams"
+							subtitle="Teams decide whose absences appear in each person's calendar subscription. A person can belong to several teams."
+						>
+							{viewer.isAdmin && (
+								<div className="mb-3 flex justify-end">
+									<Button primary onClick={() => setDialog({ kind: "team" })}>
+										<Icon name="plus" size={14} />
+										New team
+									</Button>
+								</div>
+							)}
+							{state.teams.length ? (
+								<div className="grid gap-2">
+									{state.teams.map((team) => (
+										<TeamRow
+											key={team.id}
+											state={state}
+											team={team}
+											onEdit={
+												viewer.isAdmin
+													? () => setDialog({ kind: "team", id: team.id })
+													: undefined
+											}
+											onDelete={
+												viewer.isAdmin ? () => deleteTeam(team) : undefined
+											}
+										/>
+									))}
+								</div>
+							) : (
+								<EmptyState>
+									No teams yet.
+									{viewer.isAdmin
+										? " Create one to share absences between its members' calendars."
+										: ""}
+								</EmptyState>
+							)}
+						</Panel>
+						{viewer.teamMemberId && (
+							<CalendarLinkPanel
+								onError={(message) => setToast({ message, error: true })}
+								onNotice={(message) => setToast({ message })}
+							/>
+						)}
+					</div>
 				</>
 			);
 		}
@@ -1721,6 +1997,10 @@ function MaintenanceApp({
 		dialog?.kind === "group"
 			? state.groups.find((group) => group.id === dialog.id)
 			: undefined;
+	const activeDialogTeam =
+		dialog?.kind === "team"
+			? state.teams.find((team) => team.id === dialog.id)
+			: undefined;
 	const activeDialogMember =
 		dialog?.kind === "schedule"
 			? state.team.find((person) => person.id === dialog.id)
@@ -1766,19 +2046,6 @@ function MaintenanceApp({
 						onClick={() => setView("team")}
 					/>
 				</nav>
-				<div className="mt-auto rounded-xl border border-white/10 bg-white/[.04] p-3.5">
-					<div className="flex items-center gap-2 text-xs font-semibold text-emerald-50">
-						<i className="h-2 w-2 rounded-full bg-emerald-300 shadow-[0_0_0_3px_rgba(134,239,172,.12)]" />
-						Stable plan
-					</div>
-					<p className="mb-0 mt-2 text-[11px] leading-5 text-emerald-100/60">
-						Absences only affect overlapping tasks. The remaining rotation stays
-						unchanged.
-					</p>
-				</div>
-				<div className="mt-4 border-t border-white/10 px-1 pt-3 text-[10px] text-emerald-100/45">
-					Shared through PostgreSQL
-				</div>
 			</aside>
 			<section className="min-w-0">
 				<header className="flex min-h-[68px] items-center justify-end gap-3 border-b border-stone-200/80 bg-white/80 px-8">
@@ -1841,6 +2108,16 @@ function MaintenanceApp({
 					saving={saving}
 					onCancel={() => setDialog(null)}
 					onSave={saveGroup}
+				/>
+			)}
+			{dialog?.kind === "team" && (
+				<TeamEditor
+					key={`team-${dialog.id ?? "new"}`}
+					state={state}
+					team={activeDialogTeam}
+					saving={saving}
+					onCancel={() => setDialog(null)}
+					onSave={saveTeam}
 				/>
 			)}
 			{activeDialogMember && (

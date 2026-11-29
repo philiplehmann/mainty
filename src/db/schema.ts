@@ -12,6 +12,7 @@ import {
 	smallint,
 	text,
 	time,
+	timestamp,
 	unique,
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -98,7 +99,7 @@ export const taskGroups = pgTable(
 	],
 );
 
-/** Ordered group roster; a person belongs to at most one group. */
+/** Ordered group roster; a person may belong to several groups. */
 export const taskGroupMembers = pgTable(
 	"task_group_members",
 	{
@@ -113,7 +114,7 @@ export const taskGroupMembers = pgTable(
 	(table) => [
 		primaryKey({ columns: [table.groupId, table.memberId] }),
 		unique("task_group_members_position").on(table.groupId, table.position),
-		unique("task_group_members_one_group").on(table.memberId),
+		index("task_group_members_member_idx").on(table.memberId),
 		check("task_group_members_position_range", sql`${table.position} >= 0`),
 	],
 );
@@ -281,3 +282,44 @@ export const workExceptions = pgTable(
 		),
 	],
 );
+
+/** Teams decide whose absences appear in each member's calendar feed. */
+export const teams = pgTable(
+	"teams",
+	{
+		id: text("id").primaryKey(),
+		name: text("name").notNull(),
+		shareAbsences: boolean("share_absences").notNull().default(true),
+	},
+	(table) => [
+		check("teams_id", trimmedText(table.id, 120)),
+		check("teams_name", trimmedText(table.name, 100)),
+	],
+);
+
+export const teamMemberships = pgTable(
+	"team_memberships",
+	{
+		teamId: text("team_id")
+			.notNull()
+			.references(() => teams.id, { onDelete: "cascade" }),
+		memberId: text("member_id")
+			.notNull()
+			.references(() => teamMembers.id, { onDelete: "cascade" }),
+	},
+	(table) => [
+		primaryKey({ columns: [table.teamId, table.memberId] }),
+		index("team_memberships_member_idx").on(table.memberId),
+	],
+);
+
+/** Secret calendar subscription tokens; never part of the shared plan state. */
+export const calendarFeeds = pgTable("calendar_feeds", {
+	memberId: text("member_id")
+		.primaryKey()
+		.references(() => teamMembers.id, { onDelete: "cascade" }),
+	token: text("token").notNull().unique(),
+	createdAt: timestamp("created_at", { withTimezone: true })
+		.notNull()
+		.defaultNow(),
+});

@@ -1,0 +1,90 @@
+import { absenceTypeLabel } from "./availability";
+import { addDaysISO } from "./dates";
+import type { CalendarEvent } from "./ical";
+import { buildPlan } from "./scheduler";
+import type { MaintenanceState } from "./types";
+
+const PAST_DAYS = 28;
+const FUTURE_WEEKS = 26;
+const TASK_MINUTES = 30;
+const UID_DOMAIN = "maintenance-planner";
+
+/** People whose absences `memberId` may see: themselves plus members of absence-sharing teams. */
+export function visibleAbsenceMemberIds(
+	state: MaintenanceState,
+	memberId: string,
+): Set<string> {
+	const visible = new Set([memberId]);
+	for (const team of state.teams) {
+		if (!team.shareAbsences || !team.memberIds.includes(memberId)) continue;
+		for (const id of team.memberIds) visible.add(id);
+	}
+	return visible;
+}
+
+/** Calendar events for one person's feed, around `today` (YYYY-MM-DD). */
+export function buildFeedEvents(
+	state: MaintenanceState,
+	memberId: string,
+	today: string,
+): CalendarEvent[] {
+	const windowStart = addDaysISO(today, -PAST_DAYS);
+	const windowEnd = addDaysISO(today, FUTURE_WEEKS * 7);
+	const names = new Map(state.team.map((member) => [member.id, member.name]));
+	const events: CalendarEvent[] = [];
+
+	// buildPlan starts on the Monday of windowStart; +1 week covers the partial first week.
+	const weeks = Math.ceil((PAST_DAYS + FUTURE_WEEKS * 7) / 7) + 1;
+	for (const occurrence of buildPlan(state, windowStart, weeks)) {
+		if (occurrence.assignedMemberId !== memberId) continue;
+		if (occurrence.date < windowStart || occurrence.date > windowEnd) continue;
+		const task = state.tasks.find((item) => item.id === occurrence.taskId);
+		const summary = `${occurrence.completed ? "✓ " : ""}${occurrence.taskTitle}`;
+		const description = [
+			occurrence.taskDescription,
+			occurrence.groupName ? `Group: ${occurrence.groupName}` : "",
+		]
+			.filter(Boolean)
+			.join("\n\n");
+		const uid = `occurrence-${occurrence.id}@${UID_DOMAIN}`;
+		events.push(
+			task?.time
+				? {
+						uid,
+						summary,
+						description,
+						date: occurrence.date,
+						time: task.time,
+						durationMinutes: TASK_MINUTES,
+					}
+				: {
+						uid,
+						summary,
+						description,
+						startDate: occurrence.date,
+						endDate: occurrence.date,
+					},
+		);
+	}
+
+	const visible = visibleAbsenceMemberIds(state, memberId);
+	for (const absence of state.absences) {
+		if (!visible.has(absence.memberId)) continue;
+		if (absence.endDate < windowStart || absence.startDate > windowEnd)
+			continue;
+		const own = absence.memberId === memberId;
+		const name = names.get(absence.memberId) ?? "Someone";
+		events.push({
+			uid: `absence-${absence.id}@${UID_DOMAIN}`,
+			summary: own
+				? absenceTypeLabel(absence.type)
+				: `${name} – ${absenceTypeLabel(absence.type)}`,
+			// Notes can be personal (e.g. sick leave); only the owner sees them.
+			description: own ? absence.note : undefined,
+			startDate: absence.startDate,
+			endDate: absence.endDate,
+		});
+	}
+
+	return events;
+}

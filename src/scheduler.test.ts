@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { weeklySchedule } from "./availability";
-import { validateUniqueGroupMembers } from "./group-membership";
 import { buildPlan } from "./scheduler";
 import type {
 	AbsenceType,
@@ -60,6 +59,7 @@ function makeState(): MaintenanceState {
 				time: null,
 			},
 		],
+		teams: [],
 		absences: [],
 		occurrences: {},
 	};
@@ -525,30 +525,5 @@ describe("buildPlan working schedules", () => {
 		expect(
 			plan.find((item) => item.date === "2026-10-12")?.plannedMemberId,
 		).toBe("linus");
-	});
-});
-
-describe("group membership", () => {
-	test("rejects assigning one person to multiple groups", () => {
-		const state = makeState();
-		state.groups.push({
-			id: "facilities",
-			name: "Facilities",
-			policy: {
-				mode: "fixed",
-				memberIds: ["ada"],
-				rotationCycle: "week",
-				anchorDate: "2026-10-05",
-			},
-		});
-
-		expect(validateUniqueGroupMembers(state.groups, state.team)).toBe(
-			"Ada cannot be assigned to multiple groups.",
-		);
-	});
-
-	test("allows each person to be assigned to at most one group", () => {
-		const state = makeState();
-		expect(validateUniqueGroupMembers(state.groups, state.team)).toBeNull();
 	});
 });

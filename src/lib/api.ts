@@ -73,3 +73,13 @@ export async function sendChange(
 		throw new Error(result?.error ?? `Request failed (${response.status}).`);
 	return { conflict: Boolean(result.conflict), state: result.state };
 }
+
+/** The signed-in member's private calendar subscription URL. */
+export function fetchCalendarLink(): Promise<{ url: string }> {
+	return request("/api/calendar-link");
+}
+
+/** Issues a new calendar URL; the previous one stops working. */
+export function rotateCalendarLink(): Promise<{ url: string }> {
+	return request("/api/calendar-link/rotate", { method: "POST" });
+}
