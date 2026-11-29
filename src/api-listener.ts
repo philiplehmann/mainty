@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { staticPlugin } from "@elysiajs/static";
 import { Elysia } from "elysia";
-import { app } from "./api-server";
+import { app } from "./api";
 
 const apiPort = Number(process.env.API_PORT ?? process.env.PORT ?? 3001);
 const apiHost = process.env.API_HOST ?? "127.0.0.1";

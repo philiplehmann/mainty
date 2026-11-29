@@ -117,4 +117,11 @@ Migration `0002` converts existing data (roster arrays, `team_members.working_da
 - `hk check --all` — run Biome, type-check, unit tests, and Knip across the repo.
 - `bun run typecheck` — type-check the project.
 
+The API follows Elysia's feature-module layout in `src/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, calendar) has up to three files:
+- `index.ts` is the controller: routes plus request schemas.
+- `model.ts` holds the `t` schemas.
+- `service.ts` holds the business logic.
+
+`plugins/access.ts` provides the `signedIn` and `org` macros. They resolve the user or org viewer, enforce roles, and reject cross-origin changes. Shared schema primitives live in `utils/`.
+
 Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. For production Compose deployment, expose the app on port 3000, set the required environment variables in `.env`, and configure your deployment OIDC provider and PostgreSQL service.
