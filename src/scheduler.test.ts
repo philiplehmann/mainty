@@ -29,6 +29,8 @@ function makeState(): MaintenanceState {
 		accountLinked: false,
 		active: true,
 		schedule: weeklySchedule(everyDay),
+		weeklyHours: null,
+		vacationDays: null,
 	}));
 	return {
 		schemaVersion: 1,
@@ -74,6 +76,8 @@ describe("buildPlan", () => {
 			type: "vacation",
 			startDate: "2026-10-06",
 			endDate: "2026-10-06",
+			startTime: null,
+			endTime: null,
 			note: "Annual leave",
 		});
 
@@ -140,6 +144,8 @@ describe("buildPlan", () => {
 			type: "other",
 			startDate: "2026-10-05",
 			endDate: "2026-10-05",
+			startTime: null,
+			endTime: null,
 			note: "Away",
 		}));
 
@@ -229,6 +235,8 @@ describe("buildPlan absences", () => {
 			type,
 			startDate: "2026-10-06",
 			endDate: "2026-10-06",
+			startTime: null,
+			endTime: null,
 			note: "",
 		});
 		const tuesday = on(state, "2026-10-06");
@@ -245,6 +253,8 @@ describe("buildPlan absences", () => {
 			type: "military",
 			startDate: "2026-10-06",
 			endDate: "2026-10-08",
+			startTime: null,
+			endTime: null,
 			note: "Refresher course",
 		});
 		const plan = buildPlan(state, "2026-10-05", 1);
@@ -270,6 +280,8 @@ describe("buildPlan absences", () => {
 			type: "sick",
 			startDate: "2026-10-05",
 			endDate: "2026-10-05",
+			startTime: null,
+			endTime: null,
 			note: "",
 		});
 		member(state, "linus").schedule = weeklySchedule([1, 2, 3, 4]);
@@ -288,6 +300,8 @@ describe("buildPlan absences", () => {
 			type: "training",
 			startDate: "2026-10-05",
 			endDate: "2026-10-05",
+			startTime: null,
+			endTime: null,
 			note: "",
 		});
 		const monday = on(state, "2026-10-05");
@@ -525,5 +539,47 @@ describe("buildPlan working schedules", () => {
 		expect(
 			plan.find((item) => item.date === "2026-10-12")?.plannedMemberId,
 		).toBe("linus");
+	});
+});
+
+describe("buildPlan partial-day absences", () => {
+	function withMorningOff(time: string | null, endTime = "12:00") {
+		const state = makeFixedState();
+		state.team[0].schedule = hours("08:00", "17:00");
+		dailyTask(state).time = time;
+		state.absences.push({
+			id: "morning",
+			memberId: "ada",
+			type: "vacation",
+			startDate: "2026-10-06",
+			endDate: "2026-10-06",
+			startTime: "08:00",
+			endTime,
+			note: "",
+		});
+		return state;
+	}
+
+	test("hands a task timed inside the hours off to cover", () => {
+		const tuesday = on(withMorningOff("09:00"), "2026-10-06");
+		expect(tuesday.assignedMemberId).toBe("linus");
+		expect(tuesday.assignmentSource).toBe("absence");
+		expect(tuesday.absenceType).toBe("vacation");
+	});
+
+	test("keeps a task timed after the hours off", () => {
+		const tuesday = on(withMorningOff("14:00"), "2026-10-06");
+		expect(tuesday.assignedMemberId).toBe("ada");
+		expect(tuesday.assignmentSource).toBe("planned");
+	});
+
+	test("keeps an untimed task while working time is left that day", () => {
+		expect(on(withMorningOff(null), "2026-10-06").assignedMemberId).toBe("ada");
+	});
+
+	test("hands an untimed task to cover when the hours off span the working day", () => {
+		const tuesday = on(withMorningOff(null, "17:00"), "2026-10-06");
+		expect(tuesday.assignedMemberId).toBe("linus");
+		expect(tuesday.assignmentSource).toBe("absence");
 	});
 });

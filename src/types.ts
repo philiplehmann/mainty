@@ -61,6 +61,10 @@ interface TeamMember {
 	role: OrgRole;
 	active: boolean;
 	schedule: WorkSchedule;
+	/** Contracted weekly working hours. */
+	weeklyHours: number | null;
+	/** Holiday entitlement per calendar year, in working days. */
+	vacationDays: number | null;
 }
 
 type TeamMemberDraft = Omit<TeamMember, "accountLinked" | "role"> & {
@@ -123,6 +127,10 @@ export interface Absence {
 	type: AbsenceType;
 	startDate: string;
 	endDate: string;
+	/** "HH:MM"; with `endTime`, the hours off on a single date. Null for whole days. */
+	startTime: string | null;
+	/** "HH:MM", exclusive; "24:00" ends at midnight. */
+	endTime: string | null;
 	note: string;
 }
 

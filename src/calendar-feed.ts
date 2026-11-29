@@ -9,6 +9,11 @@ const FUTURE_WEEKS = 26;
 const TASK_MINUTES = 30;
 const UID_DOMAIN = "maintenance-planner";
 
+function clockMinutes(time: string): number {
+	const [hours, minutes] = time.split(":").map(Number);
+	return hours * 60 + minutes;
+}
+
 /** People whose absences `memberId` may see: themselves plus members of absence-sharing teams. */
 export function visibleAbsenceMemberIds(
 	state: MaintenanceState,
@@ -74,16 +79,29 @@ export function buildFeedEvents(
 			continue;
 		const own = absence.memberId === memberId;
 		const name = names.get(absence.memberId) ?? "Someone";
-		events.push({
+		const details = {
 			uid: `absence-${absence.id}@${UID_DOMAIN}`,
 			summary: own
 				? absenceTypeLabel(absence.type)
 				: `${name} – ${absenceTypeLabel(absence.type)}`,
 			// Notes can be personal (e.g. sick leave); only the owner sees them.
 			description: own ? absence.note : undefined,
-			startDate: absence.startDate,
-			endDate: absence.endDate,
-		});
+		};
+		events.push(
+			absence.startTime && absence.endTime
+				? {
+						...details,
+						date: absence.startDate,
+						time: absence.startTime,
+						durationMinutes:
+							clockMinutes(absence.endTime) - clockMinutes(absence.startTime),
+					}
+				: {
+						...details,
+						startDate: absence.startDate,
+						endDate: absence.endDate,
+					},
+		);
 	}
 
 	return events;

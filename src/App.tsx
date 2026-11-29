@@ -9,6 +9,8 @@ import {
 	describeSchedule,
 	exceptionOn,
 	formatWindow,
+	scheduledWeeklyHours,
+	vacationDaysUsed,
 	validateWorkSchedule,
 	weeklySchedule,
 	workingWindowsOn,
@@ -290,6 +292,24 @@ function formatDate(
 
 function dateRange(start: string, end: string): string {
 	return `${formatDate(start, { month: "short", day: "numeric" })} – ${formatDate(end, { month: "short", day: "numeric", year: "numeric" })}`;
+}
+
+/** "08:00–12:00" for a partial-day absence, otherwise null. */
+function absenceHours(absence: Absence): string | null {
+	return absence.startTime && absence.endTime
+		? `${absence.startTime}–${absence.endTime}`
+		: null;
+}
+
+/** Up to two decimals, without trailing zeros. */
+function formatAmount(value: number): string {
+	return String(Math.round(value * 100) / 100);
+}
+
+/** An empty input means "not set"; otherwise a number. */
+function readAmount(data: FormData, name: string): number | null {
+	const value = String(data.get(name) ?? "").trim();
+	return value === "" ? null : Number(value);
 }
 
 function idFor(prefix: string): string {
@@ -1550,6 +1570,33 @@ function MaintenanceApp({
 		return viewer.isAdmin || viewer.teamMemberId === memberId;
 	}
 
+	/** Asks before saving a holiday that takes someone over their yearly limit. */
+	function confirmVacationLimit(absence: Absence): boolean {
+		if (absence.type !== "vacation") return true;
+		const person = state.team.find(
+			(candidate) => candidate.id === absence.memberId,
+		);
+		if (!person || person.vacationDays === null) return true;
+		const draft = {
+			team: state.team,
+			absences: [
+				...state.absences.filter((candidate) => candidate.id !== absence.id),
+				absence,
+			],
+		};
+		const firstYear = Number(absence.startDate.slice(0, 4));
+		const lastYear = Number(absence.endDate.slice(0, 4));
+		for (let year = firstYear; year <= lastYear; year += 1) {
+			const before = vacationDaysUsed(state, person.id, year);
+			const after = vacationDaysUsed(draft, person.id, year);
+			if (after > person.vacationDays && after > before)
+				return window.confirm(
+					`This brings ${person.name} to ${formatAmount(after)} of ${formatAmount(person.vacationDays)} holiday days in ${year}. Save anyway?`,
+				);
+		}
+		return true;
+	}
+
 	function canManageAbsence(absence: Absence): boolean {
 		return viewer.isAdmin || viewer.teamMemberId === absence.memberId;
 	}
@@ -1743,6 +1790,12 @@ function MaintenanceApp({
 									<MemberRow
 										key={person.id}
 										person={person}
+										today={initialToday}
+										vacationUsed={vacationDaysUsed(
+											state,
+											person.id,
+											Number(initialToday.slice(0, 4)),
+										)}
 										readOnly={!viewer.isAdmin}
 										onChangeRole={
 											viewer.isAdmin && person.role !== "owner"
@@ -1781,16 +1834,18 @@ function MaintenanceApp({
 													}
 												: undefined
 										}
-										onSave={(name, email, active) => {
+										onSave={(details) => {
 											if (!viewer.isAdmin) return;
 											const draft = structuredClone(state);
 											const target = draft.team.find(
 												(candidate) => candidate.id === person.id,
 											);
 											if (!target) return;
-											target.name = name;
-											target.email = email || null;
-											target.active = active;
+											target.name = details.name;
+											target.email = details.email || null;
+											target.active = details.active;
+											target.weeklyHours = details.weeklyHours;
+											target.vacationDays = details.vacationDays;
 											void save(draft, "Team member updated.");
 										}}
 									/>
@@ -1814,6 +1869,8 @@ function MaintenanceApp({
 											role: "member",
 											active: true,
 											schedule: weeklySchedule(),
+											weeklyHours: null,
+											vacationDays: null,
 										});
 										void save(
 											draft,
@@ -1861,6 +1918,7 @@ function MaintenanceApp({
 											setToast({ message: absence, error: true });
 											return;
 										}
+										if (!confirmVacationLimit(absence)) return;
 										void run(
 											() =>
 												sendChange(
@@ -2424,6 +2482,7 @@ function MaintenanceApp({
 								setToast({ message: absence, error: true });
 								return;
 							}
+							if (!confirmVacationLimit(absence)) return;
 							void run(
 								() =>
 									sendChange(
@@ -2934,8 +2993,18 @@ function StandaloneTask({
 	);
 }
 
+interface MemberDetails {
+	name: string;
+	email: string;
+	active: boolean;
+	weeklyHours: number | null;
+	vacationDays: number | null;
+}
+
 function MemberRow({
 	person,
+	today,
+	vacationUsed,
 	onSave,
 	readOnly,
 	onUnlink,
@@ -2943,7 +3012,10 @@ function MemberRow({
 	onChangeRole,
 }: {
 	person: MaintenanceState["team"][number];
-	onSave: (name: string, email: string, active: boolean) => void;
+	today: string;
+	/** Holiday days taken in the current calendar year. */
+	vacationUsed: number;
+	onSave: (details: MemberDetails) => void;
 	readOnly: boolean;
 	onUnlink?: () => void;
 	onEditSchedule?: () => void;
@@ -2952,17 +3024,27 @@ function MemberRow({
 }) {
 	const role = person.role ?? "member";
 	const isOwner = role === "owner";
+	const year = today.slice(0, 4);
+	const scheduled = scheduledWeeklyHours(person.schedule, today);
+	const hoursDiffer =
+		person.weeklyHours !== null &&
+		scheduled !== null &&
+		Math.abs(scheduled - person.weeklyHours) >= 0.01;
+	const overLimit =
+		person.vacationDays !== null && vacationUsed > person.vacationDays;
 	return (
 		<form
 			onSubmit={(event) => {
 				event.preventDefault();
 				const data = new FormData(event.currentTarget);
-				onSave(
-					String(data.get("name") ?? "").trim(),
-					String(data.get("email") ?? "").trim(),
+				onSave({
+					name: String(data.get("name") ?? "").trim(),
+					email: String(data.get("email") ?? "").trim(),
 					// The owner's checkbox is disabled and so missing from the form data.
-					isOwner || data.has("active"),
-				);
+					active: isOwner || data.has("active"),
+					weeklyHours: readAmount(data, "weeklyHours"),
+					vacationDays: readAmount(data, "vacationDays"),
+				});
 			}}
 			className={`grid gap-2 rounded-lg border p-2.5 ${person.active ? "border-stone-100" : "border-stone-100 bg-stone-50/70"}`}
 		>
@@ -2992,6 +3074,60 @@ function MemberRow({
 				>
 					Save
 				</button>
+			</div>
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[10px] text-stone-500">
+				<label className="flex items-center gap-1.5">
+					Hours/week
+					<input
+						name="weeklyHours"
+						type="number"
+						min={0}
+						max={100}
+						step={0.25}
+						aria-label={`${person.name} weekly hours`}
+						defaultValue={person.weeklyHours ?? ""}
+						disabled={readOnly}
+						className="h-7 w-16 rounded-md border border-stone-200 px-1.5 text-[11px] text-slate-700"
+					/>
+				</label>
+				<label className="flex items-center gap-1.5">
+					Holiday days/year
+					<input
+						name="vacationDays"
+						type="number"
+						min={0}
+						max={365}
+						step={0.5}
+						aria-label={`${person.name} holiday days per year`}
+						defaultValue={person.vacationDays ?? ""}
+						disabled={readOnly}
+						className="h-7 w-16 rounded-md border border-stone-200 px-1.5 text-[11px] text-slate-700"
+					/>
+				</label>
+				<span className={overLimit ? "font-semibold text-red-700" : undefined}>
+					Holiday {year}: {formatAmount(vacationUsed)}
+					{person.vacationDays !== null
+						? ` of ${formatAmount(person.vacationDays)} days used · ${
+								overLimit
+									? `${formatAmount(vacationUsed - person.vacationDays)} over`
+									: `${formatAmount(person.vacationDays - vacationUsed)} left`
+							}`
+						: ` day${vacationUsed === 1 ? "" : "s"} taken`}
+				</span>
+				{scheduled !== null && (
+					<span
+						className={hoursDiffer ? "font-semibold text-amber-700" : undefined}
+						title={
+							hoursDiffer
+								? "The working patterns add up to different hours than the contract."
+								: undefined
+						}
+					>
+						Schedule: {formatAmount(scheduled)} h/week
+						{hoursDiffer &&
+							` (contract ${formatAmount(person.weeklyHours ?? 0)} h)`}
+					</span>
+				)}
 			</div>
 			<div className="flex flex-wrap items-center gap-3">
 				<button
@@ -3057,7 +3193,12 @@ function readAbsenceForm(
 	viewer: Viewer,
 ): Absence | string {
 	const startDate = String(data.get("startDate") ?? "");
-	const endDate = String(data.get("endDate") ?? "");
+	const startTime = String(data.get("startTime") ?? "") || null;
+	const endTime = String(data.get("endTime") ?? "") || null;
+	// A partial-day absence covers a single date.
+	const endDate = startTime ? startDate : String(data.get("endDate") ?? "");
+	if (startTime && endTime && endTime <= startTime)
+		return "The absence must end after it starts.";
 	if (endDate < startDate)
 		return "The absence end date must be on or after its start date.";
 	const memberId = viewer.isAdmin
@@ -3071,6 +3212,8 @@ function readAbsenceForm(
 		type: String(data.get("type") ?? "other") as AbsenceType,
 		startDate,
 		endDate,
+		startTime,
+		endTime,
 		note: String(data.get("note") ?? "").trim(),
 	};
 }
@@ -3086,6 +3229,11 @@ function AbsenceFields({
 	today: string;
 	absence?: Absence;
 }) {
+	const [hours, setHours] = useState({
+		startTime: absence?.startTime ?? null,
+		endTime: absence?.endTime ?? null,
+	});
+	const partial = hours.startTime !== null || hours.endTime !== null;
 	const options =
 		absence && !members.some((person) => person.id === absence.memberId)
 			? [
@@ -3142,15 +3290,31 @@ function AbsenceFields({
 					className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
 				/>
 			</Field>
-			<Field label="Through">
-				<input
-					name="endDate"
-					type="date"
-					required
-					defaultValue={absence?.endDate ?? today}
-					className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+			{partial ? (
+				<div />
+			) : (
+				<Field label="Through">
+					<input
+						name="endDate"
+						type="date"
+						required
+						defaultValue={absence?.endDate ?? today}
+						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+					/>
+				</Field>
+			)}
+			<div className="full-on-mobile col-span-2">
+				<TimeRangeFields
+					startTime={hours.startTime}
+					endTime={hours.endTime}
+					startLabel="Away from"
+					endLabel="Back at"
+					allDayLabel="All day"
+					onChange={setHours}
 				/>
-			</Field>
+				<input type="hidden" name="startTime" value={hours.startTime ?? ""} />
+				<input type="hidden" name="endTime" value={hours.endTime ?? ""} />
+			</div>
 			<div className="full-on-mobile col-span-2">
 				<Field label="Note (optional)">
 					<input
@@ -3202,7 +3366,7 @@ function AbsenceRow({
 	const past = absence.endDate < today;
 	return (
 		<article
-			aria-label={`${memberName(state, absence.memberId)} · ${absenceTypeLabel(absence.type)} · ${dateRange(absence.startDate, absence.endDate)}`}
+			aria-label={`${memberName(state, absence.memberId)} · ${absenceTypeLabel(absence.type)} · ${dateRange(absence.startDate, absence.endDate)}${absenceHours(absence) ? ` · ${absenceHours(absence)}` : ""}`}
 			className={`flex items-start justify-between gap-3 rounded-lg border border-amber-100 bg-amber-50/40 p-3 ${past ? "opacity-55" : ""}`}
 		>
 			<div>
@@ -3221,6 +3385,7 @@ function AbsenceRow({
 				</div>
 				<div className="mt-1 text-[10px] text-stone-500">
 					{dateRange(absence.startDate, absence.endDate)}
+					{absenceHours(absence) && ` · ${absenceHours(absence)}`}
 				</div>
 				{absence.note && (
 					<div className="mt-1 text-[10px] text-stone-500">{absence.note}</div>
@@ -3268,10 +3433,16 @@ function longDate(date: string): string {
 function TimeRangeFields({
 	startTime,
 	endTime,
+	startLabel = "From",
+	endLabel = "To",
+	allDayLabel = "All day",
 	onChange,
 }: {
 	startTime: string | null;
 	endTime: string | null;
+	startLabel?: string;
+	endLabel?: string;
+	allDayLabel?: string;
 	onChange: (range: {
 		startTime: string | null;
 		endTime: string | null;
@@ -3293,11 +3464,11 @@ function TimeRangeFields({
 					}
 					className="accent-emerald-700"
 				/>
-				All day
+				{allDayLabel}
 			</label>
 			{!allDay && (
 				<>
-					<Field label="From">
+					<Field label={startLabel}>
 						<input
 							type="time"
 							required
@@ -3311,7 +3482,7 @@ function TimeRangeFields({
 							className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
 						/>
 					</Field>
-					<Field label="To">
+					<Field label={endLabel}>
 						<input
 							type="time"
 							required
@@ -3514,7 +3685,9 @@ function ScheduleCalendar({
 					const windows = workingWindowsOn(schedule, date);
 					const changed = Boolean(exceptionOn(schedule, date));
 					const status = absence
-						? absenceTypeLabel(absence.type)
+						? [absenceTypeLabel(absence.type), absenceHours(absence)]
+								.filter(Boolean)
+								.join(" ")
 						: windows.length
 							? windows.map(formatWindow).join(", ")
 							: "Off";
@@ -3553,8 +3726,11 @@ function ScheduleCalendar({
 					</legend>
 					{selectedAbsence && (
 						<p className="text-[11px] font-semibold text-amber-800">
-							Absent · {absenceTypeLabel(selectedAbsence.type)}. Absences always
-							take precedence over the working schedule.
+							Absent · {absenceTypeLabel(selectedAbsence.type)}
+							{absenceHours(selectedAbsence)
+								? ` ${absenceHours(selectedAbsence)}`
+								: ""}
+							. Absences always take precedence over the working schedule.
 						</p>
 					)}
 					<div className="flex flex-wrap gap-4 text-xs text-stone-600">

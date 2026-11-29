@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import {
+	absenceDaysOn,
 	absenceOn,
+	absentAt,
 	describeSchedule,
 	isWorkingAt,
 	ruleAppliesOn,
+	scheduledWeeklyHours,
+	vacationDaysUsed,
 	validateWorkSchedule,
 	weeklySchedule,
 	workingWindowsOn,
 } from "./availability";
-import type { WorkRule, WorkSchedule } from "./types";
+import type { Absence, WorkRule, WorkSchedule } from "./types";
 
 function rule(overrides: Partial<WorkRule> = {}): WorkRule {
 	return {
@@ -111,6 +115,8 @@ describe("absenceOn", () => {
 				type: "sick" as const,
 				startDate: "2026-10-05",
 				endDate: "2026-10-06",
+				startTime: null,
+				endTime: null,
 				note: "",
 			},
 		];
@@ -230,4 +236,129 @@ describe("validateWorkSchedule", () => {
 			expect(validateWorkSchedule(schedule, "Ada")).toBe(message);
 		},
 	);
+});
+
+function absence(overrides: Partial<Absence> = {}): Absence {
+	return {
+		id: "away",
+		memberId: "ada",
+		type: "vacation",
+		startDate: "2026-10-06",
+		endDate: "2026-10-06",
+		startTime: null,
+		endTime: null,
+		note: "",
+		...overrides,
+	};
+}
+
+/** Mon–Fri 08:00–12:00 and 13:00–17:00: an 8-hour day. */
+const officeHours: WorkSchedule = {
+	rules: [
+		rule({ id: "am", startTime: "08:00", endTime: "12:00" }),
+		rule({ id: "pm", startTime: "13:00", endTime: "17:00" }),
+	],
+	exceptions: [],
+};
+
+describe("absentAt", () => {
+	const morning = absence({ startTime: "08:00", endTime: "12:00" });
+
+	test("a whole-day absence blocks every time on its dates", () => {
+		const week = absence({ endDate: "2026-10-08" });
+		expect(absentAt(week, officeHours, "2026-10-08", "15:00")).toBe(true);
+		expect(absentAt(week, officeHours, "2026-10-09", null)).toBe(false);
+	});
+
+	test("a partial absence blocks only times inside its hours", () => {
+		expect(absentAt(morning, officeHours, "2026-10-06", "08:00")).toBe(true);
+		expect(absentAt(morning, officeHours, "2026-10-06", "12:00")).toBe(false);
+		expect(absentAt(morning, officeHours, "2026-10-07", "09:00")).toBe(false);
+	});
+
+	test("without a time, a partial absence blocks only when no working time is left", () => {
+		expect(absentAt(morning, officeHours, "2026-10-06", null)).toBe(false);
+		const afternoonOnly: WorkSchedule = {
+			rules: [officeHours.rules[0]],
+			exceptions: [],
+		};
+		expect(absentAt(morning, afternoonOnly, "2026-10-06", null)).toBe(true);
+	});
+});
+
+describe("absenceDaysOn", () => {
+	const member = { schedule: officeHours, weeklyHours: 40 };
+
+	test("counts a working day as one and a day off as zero", () => {
+		const weekend = absence({ startDate: "2026-10-09", endDate: "2026-10-11" });
+		expect(absenceDaysOn(weekend, member, "2026-10-09")).toBe(1);
+		expect(absenceDaysOn(weekend, member, "2026-10-10")).toBe(0);
+	});
+
+	test("counts a partial day as its share of the working hours", () => {
+		const morning = absence({ startTime: "08:00", endTime: "12:00" });
+		expect(absenceDaysOn(morning, member, "2026-10-06")).toBe(0.5);
+		// Hours outside the working time don't count.
+		const lunch = absence({ startTime: "11:00", endTime: "14:00" });
+		expect(absenceDaysOn(lunch, member, "2026-10-06")).toBe(0.25);
+	});
+
+	test("uses the contract hours when the schedule has no hours", () => {
+		const twoHours = absence({ startTime: "08:00", endTime: "10:00" });
+		const allDay = { schedule: weeklySchedule(), weeklyHours: 20 };
+		// 20 h over five working days is a 4-hour day.
+		expect(absenceDaysOn(twoHours, allDay, "2026-10-06")).toBe(0.5);
+		expect(
+			absenceDaysOn(twoHours, { ...allDay, weeklyHours: null }, "2026-10-06"),
+		).toBe(0.25);
+	});
+});
+
+describe("vacationDaysUsed", () => {
+	test("counts the part-timer's working days in the year, holidays only", () => {
+		const team = [
+			{
+				id: "ada",
+				name: "Ada",
+				email: null,
+				accountLinked: false,
+				active: true,
+				// Mondays and Tuesdays only.
+				schedule: weeklySchedule([0, 1]),
+				weeklyHours: 16,
+				vacationDays: 10,
+			},
+		];
+		const absences = [
+			// Mon 2026-12-28 through Sun 2027-01-03: 2 working days in 2026.
+			absence({ id: "a", startDate: "2026-12-28", endDate: "2027-01-03" }),
+			// 4 of 8 hours on a Monday.
+			absence({
+				id: "b",
+				startDate: "2026-10-05",
+				endDate: "2026-10-05",
+				startTime: "08:00",
+				endTime: "12:00",
+			}),
+			absence({ id: "c", type: "sick", startDate: "2026-10-06" }),
+		];
+		expect(vacationDaysUsed({ team, absences }, "ada", 2026)).toBe(2.5);
+		expect(vacationDaysUsed({ team, absences }, "ada", 2027)).toBe(0);
+	});
+});
+
+describe("scheduledWeeklyHours", () => {
+	test("adds up the hours of the patterns in effect", () => {
+		expect(scheduledWeeklyHours(officeHours, "2026-10-06")).toBe(40);
+		const alternate: WorkSchedule = {
+			rules: [rule({ startTime: "08:00", endTime: "12:00", intervalWeeks: 2 })],
+			exceptions: [],
+		};
+		expect(scheduledWeeklyHours(alternate, "2026-10-06")).toBe(10);
+	});
+
+	test("is unknown for all-day patterns or before any pattern starts", () => {
+		expect(scheduledWeeklyHours(weeklySchedule(), "2026-10-06")).toBeNull();
+		expect(scheduledWeeklyHours(officeHours, "2026-01-01")).toBeNull();
+	});
 });

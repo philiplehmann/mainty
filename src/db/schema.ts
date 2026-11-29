@@ -6,6 +6,7 @@ import {
 	date,
 	index,
 	integer,
+	numeric,
 	pgEnum,
 	pgTable,
 	primaryKey,
@@ -80,6 +81,18 @@ export const teamMembers = pgTable(
 		role: orgRole("role").notNull().default("member"),
 		active: boolean("active").notNull().default(true),
 		sortOrder: integer("sort_order").notNull().default(0),
+		/** Contracted weekly working hours. */
+		weeklyHours: numeric("weekly_hours", {
+			precision: 5,
+			scale: 2,
+			mode: "number",
+		}),
+		/** Holiday entitlement per calendar year, in working days. */
+		vacationDays: numeric("vacation_days", {
+			precision: 5,
+			scale: 2,
+			mode: "number",
+		}),
 	},
 	(table) => [
 		uniqueIndex("team_members_org_user_unique").on(
@@ -101,6 +114,14 @@ export const teamMembers = pgTable(
 			sql`${table.email} IS NULL OR (${table.email} = lower(btrim(${table.email})) AND ${table.email} ~ '^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$')`,
 		),
 		check("team_members_sort_order", sql`${table.sortOrder} >= 0`),
+		check(
+			"team_members_weekly_hours",
+			sql`${table.weeklyHours} IS NULL OR ${table.weeklyHours} BETWEEN 0 AND 100`,
+		),
+		check(
+			"team_members_vacation_days",
+			sql`${table.vacationDays} IS NULL OR ${table.vacationDays} BETWEEN 0 AND 365`,
+		),
 		check(
 			"team_members_linked_email",
 			sql`${table.userId} IS NULL OR ${table.email} IS NOT NULL`,
@@ -225,6 +246,9 @@ export const absences = pgTable(
 		type: absenceType("type").notNull().default("other"),
 		/** Free-text note; the column keeps its original name. */
 		note: text("reason").notNull().default(""),
+		/** Both null for whole days; otherwise the hours off on a single date. */
+		startTime: time("start_time"),
+		endTime: time("end_time"),
 	},
 	(table) => [
 		index("absences_org_idx").on(table.organizationId),
@@ -235,6 +259,10 @@ export const absences = pgTable(
 		),
 		check("absences_id", trimmedText(table.id, 120)),
 		check("absences_date_range", sql`${table.endDate} >= ${table.startDate}`),
+		check(
+			"absences_time_window",
+			sql`(${timeWindow(table.startTime, table.endTime)}) AND (${table.startTime} IS NULL OR ${table.startDate} = ${table.endDate})`,
+		),
 		check(
 			"absences_note",
 			sql`${table.note} = btrim(${table.note}) AND char_length(${table.note}) <= 180`,

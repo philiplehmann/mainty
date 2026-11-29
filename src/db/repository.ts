@@ -2,6 +2,7 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import {
 	absenceTypes,
 	isValidTime,
+	validateWindow,
 	validateWorkSchedule,
 } from "../availability";
 import { isValidISODate } from "../dates";
@@ -207,6 +208,8 @@ export async function loadState(orgId: string): Promise<MaintenanceState> {
 			role: row.role,
 			active: row.active,
 			schedule: schedules.get(row.id) ?? { rules: [], exceptions: [] },
+			weeklyHours: row.weeklyHours,
+			vacationDays: row.vacationDays,
 		})),
 		groups: groupRows.map((row) => ({
 			id: row.id,
@@ -249,6 +252,8 @@ export async function loadState(orgId: string): Promise<MaintenanceState> {
 			type: row.type,
 			startDate: row.startDate,
 			endDate: row.endDate,
+			startTime: minutes(row.startTime),
+			endTime: minutes(row.endTime),
 			note: row.note,
 		})),
 		occurrences,
@@ -290,6 +295,17 @@ function isTrimmed(value: string, max: number, allowEmpty = false): boolean {
 	);
 }
 
+/** A nullable non-negative number with at most two decimals, matching numeric(5,2). */
+function isAmount(value: number | null, max: number): boolean {
+	return (
+		value === null ||
+		(Number.isFinite(value) &&
+			value >= 0 &&
+			value <= max &&
+			Math.abs(Math.round(value * 100) - value * 100) < 1e-6)
+	);
+}
+
 function validateState(state: MaintenanceState): string | null {
 	if (
 		state.schemaVersion !== 1 ||
@@ -308,6 +324,10 @@ function validateState(state: MaintenanceState): string | null {
 			return `Team member “${person.name}” has an invalid email address.`;
 		const scheduleError = validateWorkSchedule(person.schedule, person.name);
 		if (scheduleError) return scheduleError;
+		if (!isAmount(person.weeklyHours, 100))
+			return `Team member “${person.name}” needs weekly hours between 0 and 100 (at most two decimals).`;
+		if (!isAmount(person.vacationDays, 365))
+			return `Team member “${person.name}” needs holiday days between 0 and 365 (at most two decimals).`;
 		if (teamIds.has(person.id)) return "Team member IDs must be unique.";
 		teamIds.add(person.id);
 		if (person.email && !person.email.trim())
@@ -405,6 +425,10 @@ function validateState(state: MaintenanceState): string | null {
 		) {
 			return "Absence dates are invalid or the end date is before the start date.";
 		}
+		const windowError = validateWindow(absence, "A partial-day absence");
+		if (windowError) return windowError;
+		if (absence.startTime !== null && absence.startDate !== absence.endDate)
+			return "A partial-day absence must start and end on the same date.";
 		if (!absenceTypes.some((option) => option.value === absence.type))
 			return "An absence has an unknown reason.";
 		if (!isTrimmed(absence.note, 180, true))
@@ -528,6 +552,8 @@ export async function saveState(
 						active: person.active,
 						userId: persisted?.userId ?? null,
 						sortOrder: index,
+						weeklyHours: person.weeklyHours,
+						vacationDays: person.vacationDays,
 					})
 					.onConflictDoUpdate({
 						target: teamMembers.id,
@@ -537,6 +563,8 @@ export async function saveState(
 							userId: persisted?.userId ?? null,
 							active: person.active,
 							sortOrder: index,
+							weeklyHours: person.weeklyHours,
+							vacationDays: person.vacationDays,
 						},
 						setWhere: eq(teamMembers.organizationId, orgId),
 					});
@@ -696,6 +724,8 @@ export async function saveState(
 							type: absence.type,
 							startDate: absence.startDate,
 							endDate: absence.endDate,
+							startTime: absence.startTime,
+							endTime: absence.endTime,
 							note: absence.note,
 						},
 						setWhere: eq(absences.organizationId, orgId),

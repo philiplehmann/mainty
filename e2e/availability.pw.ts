@@ -225,6 +225,71 @@ test("working hours hand a timed task outside them to cover", async ({
 	await expectAssignee(page, monday, dailyTask, "Playwright Member");
 });
 
+test("a partial-day holiday covers only its hours and counts toward the yearly limit", async ({
+	page,
+}) => {
+	await signIn(page, "admin@example.com", "admin123");
+	await resetSchedule(page);
+	const monday = weekStart(8);
+	const sameYear = monday.slice(0, 4) === today.slice(0, 4);
+
+	await openTeam(page);
+	const hoursInput = page.getByLabel("Playwright Member weekly hours");
+	const memberForm = page.locator("form").filter({ has: hoursInput });
+	await hoursInput.fill("40");
+	await memberForm
+		.getByLabel("Playwright Member holiday days per year")
+		.fill("0");
+	await memberForm.getByRole("button", { name: "Save" }).click();
+	await expect(page.getByRole("status")).toHaveText("Team member updated.");
+
+	// 18:00–22:00 is half of an 8-hour day (40 h over five days); over a limit of 0.
+	const prompts: string[] = [];
+	page.on("dialog", (dialog) => {
+		prompts.push(dialog.message());
+		void dialog.accept();
+	});
+	const form = page.locator("form.absence-form");
+	await form.getByLabel("Person").selectOption(memberId);
+	await form.getByLabel("Reason").selectOption("vacation");
+	await form.getByLabel("From", { exact: true }).fill(monday);
+	await form.getByRole("checkbox", { name: "All day" }).uncheck();
+	await expect(form.getByLabel("Through")).toHaveCount(0);
+	await form.getByLabel("Away from").fill("18:00");
+	await form.getByLabel("Back at").fill("22:00");
+	await form.getByRole("button", { name: "Add absence" }).click();
+	await expect(page.getByRole("status")).toHaveText("Absence added.");
+	const row = page.getByRole("article", {
+		name: `${absenceName("Holiday", monday, monday)} · 18:00–22:00`,
+	});
+	await expect(row).toBeVisible();
+	if (sameYear) {
+		expect(prompts).toEqual([
+			`This brings Playwright Member to 0.5 of 0 holiday days in ${today.slice(0, 4)}. Save anyway?`,
+		]);
+		await expect(memberForm).toContainText(
+			`Holiday ${today.slice(0, 4)}: 0.5 of 0 days used · 0.5 over`,
+		);
+	}
+
+	await openWeek(page, 8);
+	await expect(occurrence(page, monday, eveningTask)).toContainText(
+		"Covering for Playwright Member · Holiday",
+	);
+	await expectAssignee(page, monday, eveningTask, "Cover Colleague");
+	await expectAssignee(page, monday, dailyTask, "Playwright Member");
+
+	await openTeam(page);
+	await row.getByRole("button", { name: "Remove absence" }).click();
+	await expect(row).toHaveCount(0);
+	await hoursInput.fill("");
+	await memberForm
+		.getByLabel("Playwright Member holiday days per year")
+		.fill("");
+	await memberForm.getByRole("button", { name: "Save" }).click();
+	await expect(page.getByRole("status")).toHaveText("Team member updated.");
+});
+
 test("alternating-week patterns decide which weeks someone works", async ({
 	page,
 }) => {
@@ -349,6 +414,8 @@ test("team members cannot change a colleague's schedule or absences", async ({
 			type: "training",
 			startDate: "2027-03-01",
 			endDate: "2027-03-01",
+			startTime: null,
+			endTime: null,
 			note: "",
 		};
 		return {
@@ -425,6 +492,8 @@ test("the API rejects malformed schedules, absences and plan data", async ({
 				type: "vacation",
 				startDate: "2027-04-01",
 				endDate: "2027-04-01",
+				startTime: null,
+				endTime: null,
 				note: "",
 				...patch,
 			});
@@ -450,7 +519,16 @@ test("the API rejects malformed schedules, absences and plan data", async ({
 			unknownReason: await absence({ type: "holiday" }),
 			reversedDates: await absence({ endDate: "2027-03-01" }),
 			longNote: await absence({ note: "x".repeat(181) }),
+			partialOverDays: await absence({
+				endDate: "2027-04-02",
+				startTime: "08:00",
+				endTime: "12:00",
+			}),
+			partialInverted: await absence({ startTime: "12:00", endTime: "08:00" }),
+			partialStartOnly: await absence({ startTime: "08:00" }),
 			paddedName: await withMember({ name: " Playwright Member " }),
+			tooManyHours: await withMember({ weeklyHours: 101 }),
+			tooPreciseDays: await withMember({ vacationDays: 12.345 }),
 			valid: await schedule({}),
 		};
 	}, memberId);
@@ -467,7 +545,12 @@ test("the API rejects malformed schedules, absences and plan data", async ({
 		unknownReason: 422,
 		reversedDates: 400,
 		longNote: 422,
+		partialOverDays: 400,
+		partialInverted: 400,
+		partialStartOnly: 400,
 		paddedName: 400,
+		tooManyHours: 422,
+		tooPreciseDays: 400,
 		valid: 200,
 	});
 });

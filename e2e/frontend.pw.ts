@@ -132,6 +132,8 @@ test("verified roster email links the member to their organization only", async 
 				type: "other",
 				startDate: "2027-01-01",
 				endDate: "2027-01-01",
+				startTime: null,
+				endTime: null,
 				note: "",
 			})
 		).status,

@@ -1,4 +1,4 @@
-import { absenceOn, isWorkingAt } from "./availability";
+import { absentAt, isWorkingAt } from "./availability";
 import {
 	addDaysISO,
 	getMondayISO,
@@ -29,7 +29,11 @@ function unavailability(
 ): Unavailability | null {
 	const member = state.team.find((candidate) => candidate.id === memberId);
 	if (!member?.active) return { kind: "inactive" };
-	const absence = absenceOn(state.absences, memberId, date);
+	const absence = state.absences.find(
+		(candidate) =>
+			candidate.memberId === memberId &&
+			absentAt(candidate, member.schedule, date, time),
+	);
 	if (absence) return { kind: "absence", absenceType: absence.type };
 	if (!isWorkingAt(member.schedule, date, time)) return { kind: "non-working" };
 	return null;

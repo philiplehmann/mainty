@@ -14,6 +14,8 @@ function makeState(): MaintenanceState {
 		accountLinked: false,
 		active: true,
 		schedule: weeklySchedule(everyDay),
+		weeklyHours: null,
+		vacationDays: null,
 	}));
 	return {
 		schemaVersion: 1,
@@ -75,6 +77,8 @@ function makeState(): MaintenanceState {
 				type: "vacation",
 				startDate: "2026-12-07",
 				endDate: "2026-12-07",
+				startTime: null,
+				endTime: null,
 				note: "Ada's note",
 			},
 			{
@@ -83,6 +87,8 @@ function makeState(): MaintenanceState {
 				type: "sick",
 				startDate: "2026-12-14",
 				endDate: "2026-12-15",
+				startTime: null,
+				endTime: null,
 				note: "Flu",
 			},
 			{
@@ -91,6 +97,8 @@ function makeState(): MaintenanceState {
 				type: "vacation",
 				startDate: "2026-12-14",
 				endDate: "2026-12-18",
+				startTime: null,
+				endTime: null,
 				note: "",
 			},
 			{
@@ -99,6 +107,8 @@ function makeState(): MaintenanceState {
 				type: "vacation",
 				startDate: "2026-12-14",
 				endDate: "2026-12-18",
+				startTime: null,
+				endTime: null,
 				note: "",
 			},
 			{
@@ -107,6 +117,8 @@ function makeState(): MaintenanceState {
 				type: "other",
 				startDate: "2025-01-01",
 				endDate: "2025-01-02",
+				startTime: null,
+				endTime: null,
 				note: "",
 			},
 		],
@@ -182,5 +194,27 @@ describe("buildFeedEvents", () => {
 		expect(own?.description).toBe("Ada's note");
 		expect(other?.description).toBeUndefined();
 		expect(other?.summary).toBe("Linus – Sick");
+	});
+
+	test("renders a partial-day absence as a timed event", () => {
+		const state = makeState();
+		state.absences.push({
+			id: "dentist",
+			memberId: "ada",
+			type: "other",
+			startDate: "2026-12-02",
+			endDate: "2026-12-02",
+			startTime: "14:00",
+			endTime: "15:30",
+			note: "",
+		});
+		const event = buildFeedEvents(state, "ada", today).find(
+			(item) => item.uid === "absence-dentist@maintenance-planner",
+		);
+		expect(event).toMatchObject({
+			date: "2026-12-02",
+			time: "14:00",
+			durationMinutes: 90,
+		});
 	});
 });

@@ -50,6 +50,13 @@
       "when": 1795969489065,
       "tag": "0006_drop-app-metadata",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795982138295,
+      "tag": "0007_partial-absences-and-contracts",
+      "breakpoints": true
     }
   ]
 }
