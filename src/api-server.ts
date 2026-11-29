@@ -10,76 +10,114 @@ import {
 import { db } from "./db/client";
 import { initializeDatabase, loadState, saveState } from "./db/repository";
 import { appMetadata, teamMembers } from "./db/schema";
-import type { MaintenanceState, Viewer, Weekday } from "./types";
+import {
+	type Absence,
+	absenceTypeValues,
+	type MaintenanceState,
+	type Viewer,
+	type WorkSchedule,
+} from "./types";
+
+// Request schemas mirror the database constraints so bad input fails fast with a 422.
+const id = t.String({ minLength: 1, maxLength: 120 });
+const isoDate = t.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
+const clock = t.String({ pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" });
+const endClock = t.String({
+	pattern: "^(?:(?:[01]\\d|2[0-3]):[0-5]\\d|24:00)$",
+});
+const weekdays = t.Array(t.Integer({ minimum: 0, maximum: 6 }), {
+	maxItems: 7,
+	uniqueItems: true,
+});
+const intervalWeeks = t.Integer({ minimum: 1, maximum: 52 });
 
 const policySchema = t.Object({
-	mode: t.Union([t.Literal("fixed"), t.Literal("rotation")]),
-	memberIds: t.Array(t.String()),
-	rotationCycle: t.Union([t.Literal("week"), t.Literal("occurrence")]),
-	anchorDate: t.String(),
+	mode: t.UnionEnum(["fixed", "rotation"]),
+	memberIds: t.Array(id, { minItems: 1, uniqueItems: true }),
+	rotationCycle: t.UnionEnum(["week", "occurrence"]),
+	anchorDate: isoDate,
 });
 
-const stateSchema = t.Object({
-	schemaVersion: t.Literal(1),
-	revision: t.Number(),
-	team: t.Array(
+const scheduleSchema = t.Object({
+	rules: t.Array(
 		t.Object({
-			id: t.String(),
-			name: t.String(),
-			email: t.Union([t.String(), t.Null()]),
-			accountLinked: t.Boolean(),
-			active: t.Boolean(),
-			workingDays: t.Array(t.Number()),
+			id,
+			weekdays: t.Array(t.Integer({ minimum: 0, maximum: 6 }), {
+				minItems: 1,
+				maxItems: 7,
+				uniqueItems: true,
+			}),
+			startTime: t.Union([clock, t.Null()]),
+			endTime: t.Union([endClock, t.Null()]),
+			intervalWeeks,
+			startDate: isoDate,
+			endDate: t.Union([isoDate, t.Null()]),
 		}),
+		{ maxItems: 20 },
 	),
-	groups: t.Array(
-		t.Object({ id: t.String(), name: t.String(), policy: policySchema }),
-	),
-	tasks: t.Array(
+	exceptions: t.Array(
 		t.Object({
-			id: t.String(),
-			title: t.String(),
-			description: t.String(),
-			groupId: t.Union([t.String(), t.Null()]),
-			policy: t.Union([policySchema, t.Null()]),
-			weekdays: t.Array(t.Number()),
-			intervalWeeks: t.Number(),
-			startDate: t.String(),
+			date: isoDate,
+			working: t.Boolean(),
+			startTime: t.Union([clock, t.Null()]),
+			endTime: t.Union([endClock, t.Null()]),
 		}),
+		{ maxItems: 1000 },
 	),
-	absences: t.Array(
-		t.Object({
-			id: t.String(),
-			memberId: t.String(),
-			startDate: t.String(),
-			endDate: t.String(),
-			reason: t.String(),
-		}),
-	),
-	occurrences: t.Record(
-		t.String(),
-		t.Object({
-			completed: t.Optional(t.Boolean()),
-			assigneeOverrideId: t.Optional(t.String()),
-		}),
-	),
-});
-
-const teamMemberSchema = t.Object({
-	id: t.String(),
-	name: t.String(),
-	email: t.Union([t.String(), t.Null()]),
-	active: t.Boolean(),
-	workingDays: t.Array(t.Number()),
 });
 
 const absenceSchema = t.Object({
-	id: t.String(),
-	memberId: t.String(),
-	startDate: t.String(),
-	endDate: t.String(),
-	reason: t.String(),
+	id,
+	memberId: id,
+	type: t.UnionEnum(absenceTypeValues),
+	startDate: isoDate,
+	endDate: isoDate,
+	note: t.String({ maxLength: 180 }),
 });
+
+const memberFields = {
+	id,
+	name: t.String({ minLength: 1, maxLength: 80 }),
+	email: t.Union([t.String({ minLength: 3, maxLength: 254 }), t.Null()]),
+	active: t.Boolean(),
+	schedule: scheduleSchema,
+};
+
+const stateSchema = t.Object({
+	schemaVersion: t.Literal(1),
+	revision: t.Integer({ minimum: 0 }),
+	team: t.Array(t.Object({ ...memberFields, accountLinked: t.Boolean() })),
+	groups: t.Array(
+		t.Object({
+			id,
+			name: t.String({ minLength: 1, maxLength: 100 }),
+			policy: policySchema,
+		}),
+	),
+	tasks: t.Array(
+		t.Object({
+			id,
+			title: t.String({ minLength: 1, maxLength: 160 }),
+			description: t.String({ maxLength: 1000 }),
+			groupId: t.Union([id, t.Null()]),
+			policy: t.Union([policySchema, t.Null()]),
+			weekdays,
+			intervalWeeks,
+			startDate: isoDate,
+			time: t.Union([clock, t.Null()]),
+		}),
+	),
+	absences: t.Array(absenceSchema),
+	occurrences: t.Record(
+		t.String({ pattern: "^.+:\\d{4}-\\d{2}-\\d{2}$" }),
+		t.Object({
+			completed: t.Optional(t.Boolean()),
+			assigneeOverrideId: t.Optional(id),
+		}),
+	),
+});
+
+const teamMemberSchema = t.Object(memberFields);
 
 await initializeDatabase();
 
@@ -102,6 +140,43 @@ async function resolveViewer(headers: Headers): Promise<Viewer | null> {
 	};
 }
 
+function isSameOrigin(request: Request): boolean {
+	const requestOrigin = request.headers.get("origin");
+	const expectedOrigin = new URL(
+		process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
+	).origin;
+	return !requestOrigin || requestOrigin === expectedOrigin;
+}
+
+type ChangeResult =
+	| { status: 200 | 409; body: { conflict: boolean; state: MaintenanceState } }
+	| { status: 400 | 403 | 404; body: { error: string } };
+
+/** Applies a change to the latest state and saves it with conflict detection. */
+async function saveChange(
+	change: (current: MaintenanceState) => MaintenanceState | ChangeResult,
+	fallbackError: string,
+): Promise<ChangeResult> {
+	const current = await loadState();
+	const next = change(current);
+	if ("status" in next) return next;
+	try {
+		const saved = await saveState(next);
+		return saved.ok
+			? { status: 200, body: { conflict: false, state: saved.state } }
+			: { status: 409, body: { conflict: true, state: saved.state } };
+	} catch (error) {
+		return {
+			status: 400,
+			body: { error: error instanceof Error ? error.message : fallbackError },
+		};
+	}
+}
+
+function canManageAbsence(viewer: Viewer, absence: Absence): boolean {
+	return viewer.isAdmin || absence.memberId === viewer.teamMemberId;
+}
+
 function isStateAdminOnlyChange(
 	current: MaintenanceState,
 	incoming: MaintenanceState,
@@ -115,9 +190,9 @@ function isStateAdminOnlyChange(
 	);
 }
 
-const app = new Elysia()
-	.mount(auth.handler)
+export const app = new Elysia()
 	.get("/health", () => ({ status: "ok" }))
+	.mount(auth.handler)
 	.get("/api/config", () => ({
 		oidcConfigured: isOidcConfigured(),
 		oidcDomain: getOidcDomain(),
@@ -222,7 +297,7 @@ const app = new Elysia()
 					...current.team,
 					{
 						...body,
-						workingDays: body.workingDays as Weekday[],
+						schedule: body.schedule as WorkSchedule,
 						accountLinked: false,
 					},
 				],
@@ -249,7 +324,10 @@ const app = new Elysia()
 	.post(
 		"/api/absences",
 		async ({ body, request, set }) => {
-			console.info("absence route hit");
+			if (!isSameOrigin(request)) {
+				set.status = 403;
+				return { error: "Cross-origin changes are not allowed." };
+			}
 			const viewer = await resolveViewer(request.headers);
 			if (!viewer) {
 				set.status = 401;
@@ -257,41 +335,135 @@ const app = new Elysia()
 					error: "Sign in with an authorized team or administrator account.",
 				};
 			}
-			if (!viewer.isAdmin && body.memberId !== viewer.teamMemberId) {
+			if (!canManageAbsence(viewer, body)) {
 				set.status = 403;
 				return { error: "Team members may only add their own absences." };
 			}
-			const current = await loadState();
-			const next: MaintenanceState = {
-				...current,
-				revision: current.revision,
-				absences: [...current.absences, body],
-			};
-			try {
-				const saved = await saveState(next);
-				if (!saved.ok) {
-					set.status = 409;
-					return { conflict: true, state: saved.state };
-				}
-				return { conflict: false, state: saved.state };
-			} catch (error) {
-				set.status = 400;
-				return {
-					error:
-						error instanceof Error ? error.message : "Unable to add absence.",
-				};
-			}
+			const result = await saveChange(
+				(current) => ({ ...current, absences: [...current.absences, body] }),
+				"Unable to add absence.",
+			);
+			set.status = result.status;
+			return result.body;
 		},
 		{ body: absenceSchema },
 	)
 	.put(
+		"/api/absences/:absenceId",
+		async ({ body, params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = 403;
+				return { error: "Cross-origin changes are not allowed." };
+			}
+			const viewer = await resolveViewer(request.headers);
+			if (!viewer) {
+				set.status = 401;
+				return {
+					error: "Sign in with an authorized team or administrator account.",
+				};
+			}
+			const result = await saveChange((current) => {
+				const existing = current.absences.find(
+					(absence) => absence.id === params.absenceId,
+				);
+				if (!existing)
+					return { status: 404, body: { error: "Absence not found." } };
+				if (
+					!canManageAbsence(viewer, existing) ||
+					!canManageAbsence(viewer, body)
+				) {
+					return {
+						status: 403,
+						body: { error: "Team members may only edit their own absences." },
+					};
+				}
+				return {
+					...current,
+					absences: current.absences.map((absence) =>
+						absence.id === existing.id ? { ...body, id: existing.id } : absence,
+					),
+				};
+			}, "Unable to update absence.");
+			set.status = result.status;
+			return result.body;
+		},
+		{ body: absenceSchema },
+	)
+	.delete("/api/absences/:absenceId", async ({ params, request, set }) => {
+		if (!isSameOrigin(request)) {
+			set.status = 403;
+			return { error: "Cross-origin changes are not allowed." };
+		}
+		const viewer = await resolveViewer(request.headers);
+		if (!viewer) {
+			set.status = 401;
+			return {
+				error: "Sign in with an authorized team or administrator account.",
+			};
+		}
+		const result = await saveChange((current) => {
+			const existing = current.absences.find(
+				(absence) => absence.id === params.absenceId,
+			);
+			if (!existing)
+				return { status: 404, body: { error: "Absence not found." } };
+			if (!canManageAbsence(viewer, existing)) {
+				return {
+					status: 403,
+					body: { error: "Team members may only remove their own absences." },
+				};
+			}
+			return {
+				...current,
+				absences: current.absences.filter(
+					(absence) => absence.id !== existing.id,
+				),
+			};
+		}, "Unable to remove absence.");
+		set.status = result.status;
+		return result.body;
+	})
+	.put(
+		"/api/team/:memberId/schedule",
+		async ({ body, params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = 403;
+				return { error: "Cross-origin changes are not allowed." };
+			}
+			const viewer = await resolveViewer(request.headers);
+			if (!viewer) {
+				set.status = 401;
+				return {
+					error: "Sign in with an authorized team or administrator account.",
+				};
+			}
+			if (!viewer.isAdmin && params.memberId !== viewer.teamMemberId) {
+				set.status = 403;
+				return {
+					error: "Team members may only change their own working schedule.",
+				};
+			}
+			const result = await saveChange((current) => {
+				if (!current.team.some((member) => member.id === params.memberId))
+					return { status: 404, body: { error: "Team member not found." } };
+				return {
+					...current,
+					team: current.team.map((member) =>
+						member.id === params.memberId
+							? { ...member, schedule: body as WorkSchedule }
+							: member,
+					),
+				};
+			}, "Unable to save the working schedule.");
+			set.status = result.status;
+			return result.body;
+		},
+		{ body: scheduleSchema },
+	)
+	.put(
 		"/api/state",
 		async ({ body, request, set }) => {
-			const requestOrigin = request.headers.get("origin");
-			const expectedOrigin = new URL(
-				process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
-			).origin;
-			if (requestOrigin && requestOrigin !== expectedOrigin) {
+			if (!isSameOrigin(request)) {
 				set.status = 403;
 				return { error: "Cross-origin state changes are not allowed." };
 			}
@@ -440,9 +612,9 @@ const app = new Elysia()
 						active:
 							incoming.team.find((changed) => changed.id === member.id)
 								?.active ?? member.active,
-						workingDays:
+						schedule:
 							incoming.team.find((changed) => changed.id === member.id)
-								?.workingDays ?? member.workingDays,
+								?.schedule ?? member.schedule,
 					}));
 					incoming.groups = current.groups;
 					incoming.tasks = current.tasks;
@@ -500,8 +672,3 @@ const app = new Elysia()
 			error: error instanceof Error ? error.message : "Request failed.",
 		};
 	});
-
-const port = Number(process.env.API_PORT ?? 3001);
-const hostname = process.env.API_HOST ?? "127.0.0.1";
-const _server = app.listen({ port, hostname });
-console.info(`Maintenance API running at http://${hostname}:${port}`);

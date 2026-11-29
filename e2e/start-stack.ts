@@ -1,25 +1,23 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { e2eEnv } from "./test-env";
 
-const project = "maintenance-playwright";
+const composeEnvironment = {
+	...e2eEnv,
+	COMPOSE_PROJECT_NAME: "maintenance-playwright",
+};
 const composeArgs = [
 	"compose",
 	"--project-name",
-	project,
+	"maintenance-playwright",
+	"--file",
+	"compose.yaml",
 	"--env-file",
 	".env.example",
 ];
-
-function compose(...args: string[]) {
-	execFileSync("docker", [...composeArgs, ...args], {
-		cwd: process.cwd(),
-		env: e2eEnv,
-		stdio: "inherit",
-	});
-}
+const testComposeArgs = [...composeArgs, "--file", "compose.test.yaml"];
 
 async function waitForKeycloak() {
-	const url = `${e2eEnv.OIDC_ISSUER}/.well-known/openid-configuration`;
+	const url = `${e2eEnv.KEYCLOAK_HOST_URL}/realms/maintenance/.well-known/openid-configuration`;
 	const deadline = Date.now() + 120_000;
 	while (Date.now() < deadline) {
 		try {
@@ -32,8 +30,24 @@ async function waitForKeycloak() {
 	throw new Error(`Keycloak did not become ready: ${url}`);
 }
 
-compose("down", "--volumes", "--remove-orphans");
-compose("up", "--detach", "--wait", "postgres", "keycloak");
+execFileSync(
+	"docker",
+	[...testComposeArgs, "down", "--volumes", "--remove-orphans"],
+	{
+		cwd: process.cwd(),
+		env: composeEnvironment,
+		stdio: "inherit",
+	},
+);
+execFileSync(
+	"docker",
+	[...testComposeArgs, "up", "--detach", "--wait", "postgres", "keycloak"],
+	{
+		cwd: process.cwd(),
+		env: composeEnvironment,
+		stdio: "inherit",
+	},
+);
 await waitForKeycloak();
 execFileSync("bun", ["run", "db:push"], {
 	cwd: process.cwd(),
@@ -45,31 +59,14 @@ execFileSync("bun", ["run", "e2e/seed.ts"], {
 	env: e2eEnv,
 	stdio: "inherit",
 });
+execFileSync(
+	"docker",
+	[...testComposeArgs, "up", "--detach", "--build", "--wait", "app"],
+	{
+		cwd: process.cwd(),
+		env: composeEnvironment,
+		stdio: "inherit",
+	},
+);
 
-const api = spawn("bun", ["--watch", "src/api-server.ts"], {
-	cwd: process.cwd(),
-	env: e2eEnv,
-	stdio: "inherit",
-});
-api.stdout?.on("data", (chunk) => process.stdout.write(`[api] ${chunk}`));
-api.stderr?.on("data", (chunk) => process.stderr.write(`[api] ${chunk}`));
-const web = spawn("bun", ["run", "dev:web"], {
-	cwd: process.cwd(),
-	env: e2eEnv,
-	stdio: "inherit",
-});
-web.stdout?.on("data", (chunk) => process.stdout.write(`[web] ${chunk}`));
-web.stderr?.on("data", (chunk) => process.stderr.write(`[web] ${chunk}`));
-
-let stopping = false;
-function stop(code = 0) {
-	if (stopping) return;
-	stopping = true;
-	api.kill("SIGTERM");
-	web.kill("SIGTERM");
-	setTimeout(() => process.exit(code), 100).unref();
-}
-process.on("SIGINT", () => stop());
-process.on("SIGTERM", () => stop());
-api.on("exit", (code) => stop(code ?? 1));
-web.on("exit", (code) => stop(code ?? 1));
+await new Promise<void>(() => {});

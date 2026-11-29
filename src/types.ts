@@ -1,12 +1,52 @@
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
+/** A repeating working pattern. Both times null means the whole day. */
+export interface WorkRule {
+	id: string;
+	weekdays: Weekday[];
+	/** "HH:MM", inclusive. */
+	startTime: string | null;
+	/** "HH:MM", exclusive; "24:00" ends at midnight. */
+	endTime: string | null;
+	intervalWeeks: number;
+	/** The pattern applies from this date; its week cycle counts from this date's Monday. */
+	startDate: string;
+	endDate: string | null;
+}
+
+/** A calendar entry that replaces the repeating patterns on one date. */
+export interface WorkException {
+	date: string;
+	working: boolean;
+	startTime: string | null;
+	endTime: string | null;
+}
+
+export interface WorkSchedule {
+	rules: WorkRule[];
+	exceptions: WorkException[];
+}
+
+export const absenceTypeValues = [
+	"vacation",
+	"sick",
+	"accident",
+	"military",
+	"training",
+	"parental",
+	"compensation",
+	"other",
+] as const;
+
+export type AbsenceType = (typeof absenceTypeValues)[number];
+
 interface TeamMember {
 	id: string;
 	name: string;
 	email: string | null;
 	accountLinked: boolean;
 	active: boolean;
-	workingDays: Weekday[];
+	schedule: WorkSchedule;
 }
 
 type TeamMemberDraft = Omit<TeamMember, "accountLinked"> & {
@@ -45,14 +85,17 @@ interface MaintenanceTask {
 	weekdays: Weekday[];
 	intervalWeeks: number;
 	startDate: string;
+	/** Optional "HH:MM" due time; assignees must be working at that time. */
+	time: string | null;
 }
 
-interface Absence {
+export interface Absence {
 	id: string;
 	memberId: string;
+	type: AbsenceType;
 	startDate: string;
 	endDate: string;
-	reason: string;
+	note: string;
 }
 
 export interface OccurrenceRecord {
@@ -80,6 +123,9 @@ export interface PlannedOccurrence {
 	date: string;
 	plannedMemberId: string | null;
 	assignedMemberId: string | null;
+	/** The person who should have done the work but was unavailable. */
+	unavailableMemberId: string | null;
+	absenceType: AbsenceType | null;
 	assignmentSource:
 		| "planned"
 		| "absence"

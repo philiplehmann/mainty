@@ -1,36 +1,58 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import {
+	absenceTypes,
+	isValidTime,
+	validateWorkSchedule,
+} from "../availability";
+import { isValidISODate } from "../dates";
+import { validateUniqueGroupMembers } from "../group-membership";
 import type {
 	AssignmentPolicy,
 	MaintenanceState,
 	OccurrenceRecord,
 	Weekday,
+	WorkSchedule,
 } from "../types";
 import { db } from "./client";
 import {
 	absences,
 	appMetadata,
 	occurrenceRecords,
+	taskGroupMembers,
 	taskGroups,
+	taskPolicyMembers,
 	tasks,
 	teamMembers,
+	workExceptions,
+	workRules,
 } from "./schema";
 
 function same(left: unknown, right: unknown): boolean {
 	return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function policyFromRow(row: {
-	policyMode: "fixed" | "rotation";
-	memberIds: string[];
-	rotationCycle: "week" | "occurrence";
-	anchorDate: string;
-}): AssignmentPolicy {
-	return {
-		mode: row.policyMode,
-		memberIds: row.memberIds,
-		rotationCycle: row.rotationCycle,
-		anchorDate: row.anchorDate,
-	};
+/** Postgres returns "HH:MM:SS"; the app works with "HH:MM". */
+function minutes(value: string | null): string | null {
+	return value?.slice(0, 5) ?? null;
+}
+
+/** Occurrence IDs are "<taskId>:<YYYY-MM-DD>"; task IDs may contain colons. */
+function splitOccurrenceId(id: string): { taskId: string; date: string } {
+	const separator = id.lastIndexOf(":");
+	return { taskId: id.slice(0, separator), date: id.slice(separator + 1) };
+}
+
+/** Groups ordered roster rows by their owner (group or task) ID. */
+function rosters(
+	rows: { ownerId: string; memberId: string }[],
+): Map<string, string[]> {
+	const byOwner = new Map<string, string[]>();
+	for (const row of rows) {
+		const roster = byOwner.get(row.ownerId) ?? [];
+		roster.push(row.memberId);
+		byOwner.set(row.ownerId, roster);
+	}
+	return byOwner;
 }
 
 export async function loadState(): Promise<MaintenanceState> {
@@ -51,10 +73,65 @@ export async function loadState(): Promise<MaintenanceState> {
 		.from(absences)
 		.orderBy(absences.startDate, absences.endDate);
 	const occurrenceRows = await db.select().from(occurrenceRecords);
+	const groupRosters = rosters(
+		await db
+			.select({
+				ownerId: taskGroupMembers.groupId,
+				memberId: taskGroupMembers.memberId,
+			})
+			.from(taskGroupMembers)
+			.orderBy(taskGroupMembers.groupId, taskGroupMembers.position),
+	);
+	const taskRosters = rosters(
+		await db
+			.select({
+				ownerId: taskPolicyMembers.taskId,
+				memberId: taskPolicyMembers.memberId,
+			})
+			.from(taskPolicyMembers)
+			.orderBy(taskPolicyMembers.taskId, taskPolicyMembers.position),
+	);
+	const ruleRows = await db
+		.select()
+		.from(workRules)
+		.orderBy(workRules.memberId, workRules.sortOrder);
+	const exceptionRows = await db
+		.select()
+		.from(workExceptions)
+		.orderBy(workExceptions.memberId, workExceptions.date);
+
+	const schedules = new Map<string, WorkSchedule>();
+	const scheduleFor = (memberId: string) => {
+		let schedule = schedules.get(memberId);
+		if (!schedule) {
+			schedule = { rules: [], exceptions: [] };
+			schedules.set(memberId, schedule);
+		}
+		return schedule;
+	};
+	for (const row of ruleRows) {
+		scheduleFor(row.memberId).rules.push({
+			id: row.id,
+			weekdays: row.weekdays as Weekday[],
+			startTime: minutes(row.startTime),
+			endTime: minutes(row.endTime),
+			intervalWeeks: row.intervalWeeks,
+			startDate: row.startDate,
+			endDate: row.endDate,
+		});
+	}
+	for (const row of exceptionRows) {
+		scheduleFor(row.memberId).exceptions.push({
+			date: row.date,
+			working: row.working,
+			startTime: minutes(row.startTime),
+			endTime: minutes(row.endTime),
+		});
+	}
 
 	const occurrences: Record<string, OccurrenceRecord> = {};
 	for (const row of occurrenceRows) {
-		occurrences[row.occurrenceId] = {
+		occurrences[`${row.taskId}:${row.date}`] = {
 			completed: row.completed,
 			...(row.assigneeOverrideId
 				? { assigneeOverrideId: row.assigneeOverrideId }
@@ -71,12 +148,17 @@ export async function loadState(): Promise<MaintenanceState> {
 			email: row.email,
 			accountLinked: row.userId !== null,
 			active: row.active,
-			workingDays: row.workingDays as Weekday[],
+			schedule: schedules.get(row.id) ?? { rules: [], exceptions: [] },
 		})),
 		groups: groupRows.map((row) => ({
 			id: row.id,
 			name: row.name,
-			policy: policyFromRow(row),
+			policy: {
+				mode: row.policyMode,
+				memberIds: groupRosters.get(row.id) ?? [],
+				rotationCycle: row.rotationCycle,
+				anchorDate: row.anchorDate,
+			},
 		})),
 		tasks: taskRows.map((row) => ({
 			id: row.id,
@@ -84,39 +166,29 @@ export async function loadState(): Promise<MaintenanceState> {
 			description: row.description,
 			groupId: row.groupId,
 			policy:
-				row.policyMode &&
-				row.policyMemberIds &&
-				row.policyRotationCycle &&
-				row.policyAnchorDate
-					? policyFromRow({
-							policyMode: row.policyMode,
-							memberIds: row.policyMemberIds,
+				row.policyMode && row.policyRotationCycle && row.policyAnchorDate
+					? {
+							mode: row.policyMode,
+							memberIds: taskRosters.get(row.id) ?? [],
 							rotationCycle: row.policyRotationCycle,
 							anchorDate: row.policyAnchorDate,
-						})
+						}
 					: null,
 			weekdays: row.weekdays as Weekday[],
 			intervalWeeks: row.intervalWeeks,
 			startDate: row.startDate,
+			time: minutes(row.time),
 		})),
 		absences: absenceRows.map((row) => ({
 			id: row.id,
 			memberId: row.memberId,
+			type: row.type,
 			startDate: row.startDate,
 			endDate: row.endDate,
-			reason: row.reason,
+			note: row.note,
 		})),
 		occurrences,
 	};
-}
-
-function validDate(value: string): boolean {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-	const parsed = new Date(`${value}T00:00:00.000Z`);
-	return (
-		!Number.isNaN(parsed.valueOf()) &&
-		parsed.toISOString().slice(0, 10) === value
-	);
 }
 
 function validatePolicy(
@@ -132,7 +204,7 @@ function validatePolicy(
 	) {
 		return `${label} has an invalid rotation cycle.`;
 	}
-	if (!validDate(policy.anchorDate))
+	if (!isValidISODate(policy.anchorDate))
 		return `${label} has an invalid rotation start date.`;
 	if (
 		policy.memberIds.length === 0 ||
@@ -143,6 +215,15 @@ function validatePolicy(
 	if (policy.memberIds.some((id) => !memberIds.has(id)))
 		return `${label} includes a person who is not in the team.`;
 	return null;
+}
+
+/** Mirrors the database's trimmed-text checks. */
+function isTrimmed(value: string, max: number, allowEmpty = false): boolean {
+	return (
+		value === value.trim() &&
+		value.length <= max &&
+		(allowEmpty || value.length > 0)
+	);
 }
 
 function validateState(state: MaintenanceState): string | null {
@@ -156,30 +237,17 @@ function validateState(state: MaintenanceState): string | null {
 
 	const teamIds = new Set<string>();
 	for (const person of state.team) {
-		if (
-			!person.id ||
-			person.id.length > 120 ||
-			!person.name.trim() ||
-			person.name.length > 80
-		) {
-			return "Every team member needs an ID and a name of 80 characters or fewer.";
+		if (!isTrimmed(person.id, 120) || !isTrimmed(person.name, 80)) {
+			return "Every team member needs an ID and a name of 80 characters or fewer, without surrounding spaces.";
 		}
 		if (person.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(person.email.trim()))
 			return `Team member “${person.name}” has an invalid email address.`;
-		if (
-			person.workingDays.some(
-				(day) => !Number.isInteger(day) || day < 0 || day > 6,
-			) ||
-			new Set(person.workingDays).size !== person.workingDays.length
-		) {
-			return `Team member “${person.name}” has invalid working days.`;
-		}
+		const scheduleError = validateWorkSchedule(person.schedule, person.name);
+		if (scheduleError) return scheduleError;
 		if (teamIds.has(person.id)) return "Team member IDs must be unique.";
 		teamIds.add(person.id);
 		if (person.email && !person.email.trim())
 			return `Team member “${person.name}” has an empty email address.`;
-		if (!person.workingDays)
-			return `Team member “${person.name}” needs working-day availability configured.`;
 		if (person.accountLinked && !person.email)
 			return `Team member “${person.name}” cannot be linked without an email address.`;
 	}
@@ -191,8 +259,8 @@ function validateState(state: MaintenanceState): string | null {
 
 	const groupIds = new Set<string>();
 	for (const group of state.groups) {
-		if (!group.id || !group.name.trim() || group.name.length > 100)
-			return "Every task group needs a name.";
+		if (!isTrimmed(group.id, 120) || !isTrimmed(group.name, 100))
+			return "Every task group needs a name of 100 characters or fewer, without surrounding spaces.";
 		if (groupIds.has(group.id)) return "Task group IDs must be unique.";
 		groupIds.add(group.id);
 		const error = validatePolicy(
@@ -202,14 +270,21 @@ function validateState(state: MaintenanceState): string | null {
 		);
 		if (error) return error;
 	}
+	const groupMembershipError = validateUniqueGroupMembers(
+		state.groups,
+		state.team,
+	);
+	if (groupMembershipError) return groupMembershipError;
 
 	const taskIds = new Set<string>();
 	for (const task of state.tasks) {
-		if (!task.id || !task.title.trim() || task.title.length > 160)
-			return "Every task needs a title of 160 characters or fewer.";
+		if (!isTrimmed(task.id, 120) || !isTrimmed(task.title, 160))
+			return "Every task needs a title of 160 characters or fewer, without surrounding spaces.";
+		if (!isTrimmed(task.description, 1000, true))
+			return `Task “${task.title}” has a description over 1000 characters or with surrounding spaces.`;
 		if (taskIds.has(task.id)) return "Task IDs must be unique.";
 		taskIds.add(task.id);
-		if (!validDate(task.startDate))
+		if (!isValidISODate(task.startDate))
 			return `Task “${task.title}” has an invalid start date.`;
 		if (
 			!Number.isInteger(task.intervalWeeks) ||
@@ -225,6 +300,8 @@ function validateState(state: MaintenanceState): string | null {
 		}
 		if (new Set(task.weekdays).size !== task.weekdays.length)
 			return `Task “${task.title}” has duplicate weekdays.`;
+		if (task.time !== null && !isValidTime(task.time))
+			return `Task “${task.title}” has an invalid time.`;
 		if (task.groupId) {
 			if (!groupIds.has(task.groupId))
 				return `Task “${task.title}” references a missing group.`;
@@ -244,27 +321,29 @@ function validateState(state: MaintenanceState): string | null {
 
 	const absenceIds = new Set<string>();
 	for (const absence of state.absences) {
-		if (!absence.id || absenceIds.has(absence.id))
+		if (!isTrimmed(absence.id, 120) || absenceIds.has(absence.id))
 			return "Absence IDs must be unique.";
 		absenceIds.add(absence.id);
 		if (!teamIds.has(absence.memberId))
 			return "An absence references a person who is not in the team.";
 		if (
-			!validDate(absence.startDate) ||
-			!validDate(absence.endDate) ||
+			!isValidISODate(absence.startDate) ||
+			!isValidISODate(absence.endDate) ||
 			absence.endDate < absence.startDate
 		) {
 			return "Absence dates are invalid or the end date is before the start date.";
 		}
+		if (!absenceTypes.some((option) => option.value === absence.type))
+			return "An absence has an unknown reason.";
+		if (!isTrimmed(absence.note, 180, true))
+			return "Absence notes must be 180 characters or fewer, without surrounding spaces.";
 	}
 
 	for (const [occurrenceId, record] of Object.entries(state.occurrences)) {
-		if (
-			!occurrenceId ||
-			!taskIds.has(occurrenceId.slice(0, occurrenceId.lastIndexOf(":")))
-		) {
+		const { taskId, date } = splitOccurrenceId(occurrenceId);
+		if (!taskIds.has(taskId))
 			return "An occurrence references a task that no longer exists.";
-		}
+		if (!isValidISODate(date)) return "An occurrence has an invalid date.";
 		if (record.assigneeOverrideId && !teamIds.has(record.assigneeOverrideId)) {
 			return "An occurrence override references a person who is not in the team.";
 		}
@@ -316,7 +395,6 @@ export async function saveState(
 						name: person.name,
 						email: person.email?.trim().toLowerCase() ?? null,
 						active: person.active,
-						workingDays: person.workingDays,
 						userId: persisted?.userId ?? null,
 						sortOrder: index,
 					})
@@ -327,76 +405,108 @@ export async function saveState(
 							email: person.email?.trim().toLowerCase() ?? null,
 							userId: persisted?.userId ?? null,
 							active: person.active,
-							workingDays: person.workingDays,
 							sortOrder: index,
 						},
 					});
 			}
-		}
-
-		for (const group of incoming.groups) {
-			const previous = current.groups.find(
-				(candidate) => candidate.id === group.id,
-			);
-			if (!previous || !same(previous, group)) {
+			if (!previous || !same(previous.schedule, person.schedule)) {
+				await tx.delete(workRules).where(eq(workRules.memberId, person.id));
 				await tx
-					.insert(taskGroups)
-					.values({
-						id: group.id,
-						name: group.name,
-						policyMode: group.policy.mode,
-						memberIds: group.policy.memberIds,
-						rotationCycle: group.policy.rotationCycle,
-						anchorDate: group.policy.anchorDate,
-					})
-					.onConflictDoUpdate({
-						target: taskGroups.id,
-						set: {
-							name: group.name,
-							policyMode: group.policy.mode,
-							memberIds: group.policy.memberIds,
-							rotationCycle: group.policy.rotationCycle,
-							anchorDate: group.policy.anchorDate,
-						},
-					});
+					.delete(workExceptions)
+					.where(eq(workExceptions.memberId, person.id));
+				if (person.schedule.rules.length)
+					await tx.insert(workRules).values(
+						person.schedule.rules.map((rule, sortOrder) => ({
+							...rule,
+							memberId: person.id,
+							sortOrder,
+						})),
+					);
+				if (person.schedule.exceptions.length)
+					await tx.insert(workExceptions).values(
+						person.schedule.exceptions.map((exception) => ({
+							...exception,
+							memberId: person.id,
+						})),
+					);
 			}
 		}
+
+		const changedGroups = incoming.groups.filter(
+			(group) =>
+				!same(
+					current.groups.find((candidate) => candidate.id === group.id),
+					group,
+				),
+		);
+		// Clear rosters first: a person may only be in one group at a time, so moving
+		// someone between groups must not briefly list them in both.
+		const rewrittenGroupIds = [
+			...changedGroups.map((group) => group.id),
+			...current.groups
+				.filter(
+					(group) =>
+						!incoming.groups.some((candidate) => candidate.id === group.id),
+				)
+				.map((group) => group.id),
+		];
+		if (rewrittenGroupIds.length)
+			await tx
+				.delete(taskGroupMembers)
+				.where(inArray(taskGroupMembers.groupId, rewrittenGroupIds));
+		for (const group of changedGroups) {
+			const values = {
+				name: group.name,
+				policyMode: group.policy.mode,
+				rotationCycle: group.policy.rotationCycle,
+				anchorDate: group.policy.anchorDate,
+			};
+			await tx
+				.insert(taskGroups)
+				.values({ id: group.id, ...values })
+				.onConflictDoUpdate({ target: taskGroups.id, set: values });
+		}
+		for (const group of changedGroups)
+			await tx.insert(taskGroupMembers).values(
+				group.policy.memberIds.map((memberId, position) => ({
+					groupId: group.id,
+					memberId,
+					position,
+				})),
+			);
 
 		for (const task of incoming.tasks) {
 			const previous = current.tasks.find(
 				(candidate) => candidate.id === task.id,
 			);
 			if (!previous || !same(previous, task)) {
+				const values = {
+					title: task.title,
+					description: task.description,
+					groupId: task.groupId,
+					policyMode: task.policy?.mode ?? null,
+					policyRotationCycle: task.policy?.rotationCycle ?? null,
+					policyAnchorDate: task.policy?.anchorDate ?? null,
+					weekdays: task.weekdays,
+					intervalWeeks: task.intervalWeeks,
+					startDate: task.startDate,
+					time: task.time,
+				};
 				await tx
 					.insert(tasks)
-					.values({
-						id: task.id,
-						title: task.title,
-						description: task.description,
-						groupId: task.groupId,
-						policyMode: task.policy?.mode ?? null,
-						policyMemberIds: task.policy?.memberIds ?? null,
-						policyRotationCycle: task.policy?.rotationCycle ?? null,
-						policyAnchorDate: task.policy?.anchorDate ?? null,
-						weekdays: task.weekdays,
-						intervalWeeks: task.intervalWeeks,
-						startDate: task.startDate,
-					})
-					.onConflictDoUpdate({
-						target: tasks.id,
-						set: {
-							title: task.title,
-							description: task.description,
-							groupId: task.groupId,
-							policyMode: task.policy?.mode ?? null,
-							policyMemberIds: task.policy?.memberIds ?? null,
-							policyRotationCycle: task.policy?.rotationCycle ?? null,
-							policyAnchorDate: task.policy?.anchorDate ?? null,
-							weekdays: task.weekdays,
-							intervalWeeks: task.intervalWeeks,
-							startDate: task.startDate,
-						},
-					});
+					.values({ id: task.id, ...values })
+					.onConflictDoUpdate({ target: tasks.id, set: values });
+				await tx
+					.delete(taskPolicyMembers)
+					.where(eq(taskPolicyMembers.taskId, task.id));
+				if (task.policy)
+					await tx.insert(taskPolicyMembers).values(
+						task.policy.memberIds.map((memberId, position) => ({
+							taskId: task.id,
+							memberId,
+							position,
+						})),
+					);
 			}
 		}
 
@@ -412,9 +522,10 @@ export async function saveState(
 						target: absences.id,
 						set: {
 							memberId: absence.memberId,
+							type: absence.type,
 							startDate: absence.startDate,
 							endDate: absence.endDate,
-							reason: absence.reason,
+							note: absence.note,
 						},
 					});
 			}
@@ -426,12 +537,12 @@ export async function saveState(
 				await tx
 					.insert(occurrenceRecords)
 					.values({
-						occurrenceId,
+						...splitOccurrenceId(occurrenceId),
 						completed: record.completed ?? false,
 						assigneeOverrideId: record.assigneeOverrideId ?? null,
 					})
 					.onConflictDoUpdate({
-						target: occurrenceRecords.occurrenceId,
+						target: [occurrenceRecords.taskId, occurrenceRecords.date],
 						set: {
 							completed: record.completed ?? false,
 							assigneeOverrideId: record.assigneeOverrideId ?? null,
@@ -442,9 +553,15 @@ export async function saveState(
 
 		for (const occurrenceId of Object.keys(current.occurrences)) {
 			if (!(occurrenceId in incoming.occurrences)) {
+				const { taskId, date } = splitOccurrenceId(occurrenceId);
 				await tx
 					.delete(occurrenceRecords)
-					.where(eq(occurrenceRecords.occurrenceId, occurrenceId));
+					.where(
+						and(
+							eq(occurrenceRecords.taskId, taskId),
+							eq(occurrenceRecords.date, date),
+						),
+					);
 			}
 		}
 		for (const absence of current.absences) {

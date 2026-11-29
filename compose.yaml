@@ -2,12 +2,11 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:latest
     restart: unless-stopped
-    command: ["start-dev", "--import-realm"]
+    command: ["start-dev", "--http-port=${KEYCLOAK_INTERNAL_PORT:-8080}", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
-    ports:
-      - "127.0.0.1:${KEYCLOAK_PORT:-8080}:8080"
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:8080}
     volumes:
       - ./keycloak/maintenance-realm.json:/opt/keycloak/data/import/maintenance-realm.json:ro
   postgres:
@@ -17,8 +16,6 @@ services:
       POSTGRES_DB: maintenance
       POSTGRES_USER: maintenance
       POSTGRES_PASSWORD: maintenance
-    ports:
-      - "${POSTGRES_PORT:-15432}:5432"
     volumes:
       - maintenance-postgres:/var/lib/postgresql
     healthcheck:
@@ -26,6 +23,40 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+  app:
+    image: maintenance-playwright-app
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
+      DATABASE_URL: ${APP_DATABASE_URL:-postgres://maintenance:maintenance@postgres:5432/maintenance}
+      PORT: 3000
+      HOST: 0.0.0.0
+      API_PORT: 3000
+      API_HOST: 0.0.0.0
+      NODE_ENV: production
+      OIDC_PROVIDER_ID: ${OIDC_PROVIDER_ID:-maintenance-oidc}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/maintenance}
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-${OIDC_ISSUER:-http://localhost:8080/realms/maintenance}}
+      OIDC_DOMAIN: ${OIDC_DOMAIN:-example.com}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-maintenance-planner}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-maintenance-local-client-secret}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@example.com}
+      PLAYWRIGHT_TEST: ${PLAYWRIGHT_TEST:-0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
 
 volumes:
   maintenance-postgres:

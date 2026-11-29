@@ -5,10 +5,7 @@ import {
 	HeadContent,
 	Link,
 	Outlet,
-	Scripts,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import appCss from "../tailwind.css?url";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 	{
@@ -23,9 +20,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 				},
 				{ title: "Maintenance planner" },
 			],
-			links: [{ rel: "stylesheet", href: appCss }],
 		}),
-		component: RootComponent,
+		component: () => (
+			<>
+				<HeadContent />
+				<QueryClientProvider client={Route.useRouteContext().queryClient}>
+					<Outlet />
+				</QueryClientProvider>
+			</>
+		),
 		notFoundComponent: () => (
 			<main className="grid min-h-screen place-items-center p-6 text-center">
 				<div>
@@ -44,27 +47,3 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 		),
 	},
 );
-
-function RootComponent() {
-	return (
-		<RootDocument>
-			<QueryClientProvider client={Route.useRouteContext().queryClient}>
-				<Outlet />
-			</QueryClientProvider>
-		</RootDocument>
-	);
-}
-
-function RootDocument({ children }: { children: ReactNode }) {
-	return (
-		<html lang="en">
-			<head>
-				<HeadContent />
-			</head>
-			<body className="m-0 min-h-screen bg-stone-50">
-				{children}
-				<Scripts />
-			</body>
-		</html>
-	);
-}

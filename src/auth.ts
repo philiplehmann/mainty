@@ -11,6 +11,7 @@ const providerId = process.env.OIDC_PROVIDER_ID ?? "maintenance-oidc";
 const oidcClientId = process.env.OIDC_CLIENT_ID;
 const oidcClientSecret = process.env.OIDC_CLIENT_SECRET;
 const oidcIssuer = process.env.OIDC_ISSUER;
+const oidcDiscoveryUrl = process.env.OIDC_DISCOVERY_URL;
 const oidcDomain = process.env.OIDC_DOMAIN?.toLowerCase();
 const adminEmails = new Set(
 	(process.env.ADMIN_EMAILS ?? "")
@@ -33,6 +34,8 @@ const oidcConfigured = Boolean(
 export const auth = betterAuth({
 	baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
 	secret: process.env.BETTER_AUTH_SECRET,
+	// E2E runs sign in many times from one client; the shared bucket would throttle them.
+	rateLimit: { enabled: process.env.PLAYWRIGHT_TEST !== "1" },
 	database: drizzleAdapter(db, {
 		provider: "pg",
 		schema: { ...appSchema, ...authSchema },
@@ -41,6 +44,9 @@ export const auth = betterAuth({
 	trustedOrigins: [
 		process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
 		...(oidcIssuer ? [new URL(oidcIssuer).origin] : []),
+		...(oidcDiscoveryUrl ? [new URL(oidcDiscoveryUrl).origin] : []),
+		...(oidcDiscoveryUrl ? [new URL(oidcDiscoveryUrl).origin] : []),
+		...(oidcDiscoveryUrl ? [new URL(oidcDiscoveryUrl).origin] : []),
 	],
 	account: {
 		accountLinking: {
@@ -64,7 +70,7 @@ export const auth = betterAuth({
 								domain: oidcDomain,
 								oidcConfig: {
 									issuer: oidcIssuer,
-									discoveryEndpoint: `${oidcIssuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
+									discoveryEndpoint: `${(oidcDiscoveryUrl ?? oidcIssuer).replace(/\/$/, "")}/.well-known/openid-configuration`,
 									clientId: oidcClientId,
 									clientSecret: oidcClientSecret,
 									pkce: true,

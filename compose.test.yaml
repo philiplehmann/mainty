@@ -1,0 +1,18 @@
+services:
+  app:
+    environment:
+      BETTER_AUTH_URL: http://localhost:3100
+      OIDC_ISSUER: http://host.docker.internal:28080/realms/maintenance
+      OIDC_DISCOVERY_URL: http://keycloak:8080/realms/maintenance
+      PLAYWRIGHT_TEST: "1"
+    ports:
+      - "127.0.0.1:3100:3000"
+  keycloak:
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://host.docker.internal:28080
+    ports:
+      - "127.0.0.1:28080:8080"
+  postgres:
+    ports:
+      - "127.0.0.1:25433:5432"

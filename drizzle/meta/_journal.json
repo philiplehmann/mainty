@@ -15,6 +15,13 @@
       "when": 1791239189553,
       "tag": "0001_verified-schema",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792786365809,
+      "tag": "0002_strict-schema-and-availability",
+      "breakpoints": true
     }
   ]
 }

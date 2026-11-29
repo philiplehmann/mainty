@@ -1,8 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
-import { defaultWorkingDays } from "./db/schema";
-import { fetchMaintenanceState, putMaintenanceState } from "./lib/api";
+import {
+	absenceTypeLabel,
+	absenceTypes,
+	describeRule,
+	describeSchedule,
+	exceptionOn,
+	formatWindow,
+	validateWorkSchedule,
+	weeklySchedule,
+	workingWindowsOn,
+} from "./availability";
+import { validateUniqueGroupMembers } from "./group-membership";
+import {
+	fetchMaintenanceState,
+	putMaintenanceState,
+	sendChange,
+} from "./lib/api";
 import {
 	addDaysISO,
 	buildPlan,
@@ -10,11 +25,16 @@ import {
 	getWeekdayIndex,
 } from "./scheduler";
 import type {
+	Absence,
+	AbsenceType,
 	AssignmentPolicy,
 	MaintenanceState,
 	PlannedOccurrence,
 	Viewer,
 	Weekday,
+	WorkException,
+	WorkRule,
+	WorkSchedule,
 } from "./types";
 
 const weekdayNames = [
@@ -29,7 +49,10 @@ const weekdayNames = [
 const weekdayShort = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 type View = "plan" | "tasks" | "team";
-type DialogState = { kind: "task" | "group"; id?: string } | null;
+type DialogState =
+	| { kind: "task" | "group"; id?: string }
+	| { kind: "schedule" | "absence"; id: string }
+	| null;
 type AppProps = {
 	initialState: MaintenanceState;
 	initialWeek: string;
@@ -302,16 +325,26 @@ function taskSchedule(task: MaintenanceState["tasks"][number]): string {
 		task.intervalWeeks === 1
 			? "Every week"
 			: `Every ${task.intervalWeeks} weeks`;
-	return `${cadence} · ${days}`;
+	return `${cadence} · ${days}${task.time ? ` at ${task.time}` : ""}`;
 }
 
 function newDefaultPolicy(
 	state: MaintenanceState,
 	anchorDate: string,
+	excludeGroupId?: string,
 ): AssignmentPolicy {
 	return {
 		mode: "rotation",
-		memberIds: activeMembers(state).map((person) => person.id),
+		memberIds: activeMembers(state)
+			.filter(
+				(person) =>
+					!state.groups.some(
+						(group) =>
+							group.id !== excludeGroupId &&
+							group.policy.memberIds.includes(person.id),
+					),
+			)
+			.map((person) => person.id),
 		rotationCycle: "week",
 		anchorDate,
 	};
@@ -433,9 +466,11 @@ function SortableRoster({
 function PolicyFields({
 	state,
 	policy,
+	groupId,
 }: {
 	state: MaintenanceState;
 	policy: AssignmentPolicy;
+	groupId?: string;
 }) {
 	const [mode, setMode] = useState<AssignmentPolicy["mode"]>(policy.mode);
 	const [rotationOrder, setRotationOrder] = useState(
@@ -451,6 +486,11 @@ function PolicyFields({
 	);
 	const [rotationCycle, setRotationCycle] = useState(policy.rotationCycle);
 	const people = state.team;
+	const assignedElsewhere = new Set(
+		state.groups
+			.filter((group) => group.id !== groupId)
+			.flatMap((group) => group.policy.memberIds),
+	);
 	const availableBackups = backupOrder.filter((id) => id !== primaryMemberId);
 
 	return (
@@ -490,7 +530,10 @@ function PolicyFields({
 									<input
 										type="checkbox"
 										checked={selected}
-										disabled={!person.active && !selected}
+										disabled={
+											(!person.active && !selected) ||
+											(assignedElsewhere.has(person.id) && !selected)
+										}
 										onChange={(event) => {
 											const checked = event.currentTarget.checked;
 											setRotationOrder((current) =>
@@ -503,6 +546,8 @@ function PolicyFields({
 									/>
 									{person.name}
 									{!person.active && " (inactive)"}
+									{assignedElsewhere.has(person.id) &&
+										" · assigned to another group"}
 								</label>
 							);
 						})}
@@ -556,9 +601,15 @@ function PolicyFields({
 						className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm"
 					>
 						{people.map((person) => (
-							<option value={person.id} key={person.id}>
+							<option
+								value={person.id}
+								key={person.id}
+								disabled={assignedElsewhere.has(person.id)}
+							>
 								{person.name}
 								{person.active ? "" : " (inactive)"}
+								{assignedElsewhere.has(person.id) &&
+									" · assigned to another group"}
 							</option>
 						))}
 					</select>
@@ -583,7 +634,10 @@ function PolicyFields({
 										<input
 											type="checkbox"
 											checked={selected}
-											disabled={!person.active && !selected}
+											disabled={
+												(!person.active && !selected) ||
+												(assignedElsewhere.has(person.id) && !selected)
+											}
 											onChange={(event) => {
 												const checked = event.currentTarget.checked;
 												setBackupOrder((current) =>
@@ -596,6 +650,8 @@ function PolicyFields({
 										/>
 										{person.name}
 										{!person.active && " (inactive)"}
+										{assignedElsewhere.has(person.id) &&
+											" · assigned to another group"}
 									</label>
 								);
 							})}
@@ -688,6 +744,7 @@ function TaskEditor({
 					.sort((a, b) => a - b) as Weekday[],
 				intervalWeeks: Number(formData.get("intervalWeeks")),
 				startDate: String(formData.get("startDate") ?? ""),
+				time: String(formData.get("time") ?? "") || null,
 			});
 		} catch (error) {
 			setFormError(
@@ -763,7 +820,7 @@ function TaskEditor({
 						))}
 					</div>
 				</Field>
-				<div className="grid grid-cols-2 gap-3">
+				<div className="grid grid-cols-3 gap-3">
 					<Field label="Repeat every (weeks)">
 						<input
 							name="intervalWeeks"
@@ -784,7 +841,19 @@ function TaskEditor({
 							className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
 						/>
 					</Field>
+					<Field label="Due time (optional)">
+						<input
+							name="time"
+							type="time"
+							defaultValue={task?.time ?? ""}
+							className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+						/>
+					</Field>
 				</div>
+				<p className="-mt-2 text-[11px] leading-5 text-stone-400">
+					With a due time, only people whose working hours include it are
+					assigned.
+				</p>
 				{!groupId && (
 					<Field label="Assignment policy">
 						<PolicyFields
@@ -830,7 +899,8 @@ function GroupEditor({
 	onCancel: () => void;
 	onSave: (group: MaintenanceState["groups"][number]) => void;
 }) {
-	const policy = group?.policy ?? newDefaultPolicy(state, selectedWeek);
+	const policy =
+		group?.policy ?? newDefaultPolicy(state, selectedWeek, group?.id);
 	function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const formData = new FormData(event.currentTarget);
@@ -862,6 +932,7 @@ function GroupEditor({
 						key={`group-policy-${group?.id ?? "new"}`}
 						state={state}
 						policy={policy}
+						groupId={group?.id}
 					/>
 				</Field>
 				<div className="flex justify-end gap-2 border-t border-stone-100 pt-3">
@@ -913,12 +984,14 @@ function Modal({
 	eyebrow,
 	description,
 	onClose,
+	wide = false,
 }: {
 	children: ReactNode;
 	title: string;
 	eyebrow: string;
 	description: string;
 	onClose: () => void;
+	wide?: boolean;
 }) {
 	useEffect(() => {
 		const listener = (event: KeyboardEvent) => {
@@ -940,7 +1013,7 @@ function Modal({
 				role="dialog"
 				aria-modal="true"
 				aria-labelledby="dialog-title"
-				className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl"
+				className={`max-h-[90vh] w-full ${wide ? "max-w-3xl" : "max-w-xl"} overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl`}
 			>
 				<header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-stone-100 bg-white px-5 py-4">
 					<div>
@@ -988,6 +1061,9 @@ function MaintenanceApp({
 	const state = stateQuery.data;
 	const [view, setView] = useState<View>("plan");
 	const [selectedWeek, setSelectedWeek] = useState(initialWeek);
+	const [planMemberFilter, setPlanMemberFilter] = useState(
+		viewer.teamMemberId ?? "__all",
+	);
 	const [dialog, setDialog] = useState<DialogState>(null);
 	const [saving, setSaving] = useState(false);
 	const [toast, setToast] = useState<{
@@ -1006,16 +1082,39 @@ function MaintenanceApp({
 		() => buildPlan(state, selectedWeek, 1),
 		[state, selectedWeek],
 	);
+	const visiblePlan = useMemo(
+		() =>
+			planMemberFilter === "__all"
+				? currentPlan
+				: currentPlan.filter(
+						(item) =>
+							item.assignedMemberId === planMemberFilter ||
+							(!item.assignedMemberId &&
+								item.plannedMemberId === planMemberFilter),
+					),
+		[currentPlan, planMemberFilter],
+	);
 	const horizonStart = getMondayISO(initialToday);
 	const horizonEnd = addDaysISO(horizonStart, 12 * 7 - 1);
 	const members = activeMembers(state);
-	const _scheduledToday = getWeekdayIndex(initialToday);
+	const horizonPlan = useMemo(
+		() => buildPlan(state, horizonStart, 12),
+		[state, horizonStart],
+	);
 
 	async function save(next: MaintenanceState, message: string): Promise<void> {
-		setSaving(true);
 		next.revision = state.revision;
+		await run(() => saveMutation.mutateAsync(next), message);
+	}
+
+	/** Runs a state-changing request; resolves true when the change was saved. */
+	async function run(
+		request: () => Promise<{ conflict: boolean; state: MaintenanceState }>,
+		message: string,
+	): Promise<boolean> {
+		setSaving(true);
 		try {
-			const result = await saveMutation.mutateAsync(next);
+			const result = await request();
 			if (result.conflict) {
 				queryClient.setQueryData(["maintenance-state"], result.state);
 				setDialog(null);
@@ -1024,11 +1123,12 @@ function MaintenanceApp({
 						"Another planner changed the schedule. It has been refreshed; please apply your change again.",
 					error: true,
 				});
-				return;
+				return false;
 			}
 			queryClient.setQueryData(["maintenance-state"], result.state);
 			setDialog(null);
 			setToast({ message });
+			return true;
 		} catch (error) {
 			setToast({
 				message:
@@ -1037,9 +1137,18 @@ function MaintenanceApp({
 						: "The change could not be saved.",
 				error: true,
 			});
+			return false;
 		} finally {
 			setSaving(false);
 		}
+	}
+
+	function canEditSchedule(memberId: string): boolean {
+		return viewer.isAdmin || viewer.teamMemberId === memberId;
+	}
+
+	function canManageAbsence(absence: Absence): boolean {
+		return viewer.isAdmin || viewer.teamMemberId === absence.memberId;
 	}
 
 	function saveTask(task: MaintenanceState["tasks"][number]) {
@@ -1055,6 +1164,14 @@ function MaintenanceApp({
 		const index = draft.groups.findIndex((item) => item.id === group.id);
 		if (index >= 0) draft.groups[index] = group;
 		else draft.groups.push(group);
+		const membershipError = validateUniqueGroupMembers(
+			draft.groups,
+			draft.team,
+		);
+		if (membershipError) {
+			setToast({ message: membershipError, error: true });
+			return;
+		}
 		void save(draft, index >= 0 ? "Group updated." : "Group created.");
 	}
 
@@ -1169,17 +1286,22 @@ function MaintenanceApp({
 		}
 
 		if (view === "team") {
+			const sortedAbsences = [...state.absences].sort(
+				(left, right) =>
+					left.startDate.localeCompare(right.startDate) ||
+					left.endDate.localeCompare(right.endDate),
+			);
 			return (
 				<>
 					<PageHeading
 						eyebrow="People · Availability"
 						title="Team & absences"
-						subtitle="Set who's available, add time away, and see the effect on the plan ahead."
+						subtitle="Set who's available, when they work, add time away, and see the effect on the plan ahead."
 					/>
 					<div className="team-columns grid grid-cols-[minmax(0,1.05fr)_minmax(340px,.95fr)] items-start gap-4">
 						<Panel
 							title="Team members"
-							subtitle="Inactive people are excluded from rotations and automatic cover."
+							subtitle="Working schedules decide who can take a task on a given day and time. Inactive people are excluded from rotations and automatic cover."
 						>
 							<div className="grid gap-2">
 								{state.team.map((person) => (
@@ -1187,6 +1309,11 @@ function MaintenanceApp({
 										key={person.id}
 										person={person}
 										readOnly={!viewer.isAdmin}
+										onEditSchedule={
+											canEditSchedule(person.id)
+												? () => setDialog({ kind: "schedule", id: person.id })
+												: undefined
+										}
 										onUnlink={
 											viewer.isAdmin
 												? () => {
@@ -1196,38 +1323,18 @@ function MaintenanceApp({
 															)
 														)
 															return;
-														void fetch(
-															`/api/team/${encodeURIComponent(person.id)}/unlink`,
-															{ method: "POST", credentials: "include" },
-														)
-															.then(async (response) => {
-																if (!response.ok)
-																	throw new Error(
-																		"The account could not be unlinked.",
-																	);
-																return response.json() as Promise<{
-																	state: MaintenanceState;
-																}>;
-															})
-															.then((result) =>
-																queryClient.setQueryData(
-																	["maintenance-state"],
-																	result.state,
+														void run(
+															() =>
+																sendChange(
+																	`/api/team/${encodeURIComponent(person.id)}/unlink`,
+																	"POST",
 																),
-															)
-															.catch((error: unknown) =>
-																setToast({
-																	message:
-																		error instanceof Error
-																			? error.message
-																			: "The account could not be unlinked.",
-																	error: true,
-																}),
-															);
+															"Account unlinked.",
+														);
 													}
 												: undefined
 										}
-										onSave={(name, email, active, workingDays) => {
+										onSave={(name, email, active) => {
 											if (!viewer.isAdmin) return;
 											const draft = structuredClone(state);
 											const target = draft.team.find(
@@ -1237,7 +1344,6 @@ function MaintenanceApp({
 											target.name = name;
 											target.email = email || null;
 											target.active = active;
-											target.workingDays = workingDays;
 											void save(draft, "Team member updated.");
 										}}
 									/>
@@ -1259,11 +1365,12 @@ function MaintenanceApp({
 											email: String(data.get("email") ?? "").trim() || null,
 											accountLinked: false,
 											active: true,
-											workingDays: data
-												.getAll("workingDays")
-												.map(Number) as Weekday[],
+											schedule: weeklySchedule(),
 										});
-										void save(draft, `${name} added to the team.`);
+										void save(
+											draft,
+											`${name} added to the team with a Mon–Fri schedule.`,
+										);
 										form.reset();
 									}}
 								>
@@ -1280,10 +1387,6 @@ function MaintenanceApp({
 										placeholder="Email for account link"
 										className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 px-3 text-sm"
 									/>
-									<WeekdayPicker
-										name="workingDays"
-										defaultValue={defaultWorkingDays}
-									/>
 									<Button primary type="submit">
 										<Icon name="plus" size={14} />
 										Add
@@ -1292,8 +1395,8 @@ function MaintenanceApp({
 							)}
 						</Panel>
 						<Panel
-							title="Absence calendar"
-							subtitle="Only task occurrences inside the absence dates are reassigned."
+							title="Absences"
+							subtitle="Holidays, sick days, military service and other time away. Only task occurrences inside the absence dates are reassigned."
 						>
 							{members.length ? (
 								<form
@@ -1301,122 +1404,26 @@ function MaintenanceApp({
 									onSubmit={(event) => {
 										event.preventDefault();
 										const form = event.currentTarget;
-										const data = new FormData(form);
-										const startDate = String(data.get("startDate") ?? "");
-										const endDate = String(data.get("endDate") ?? "");
-										if (endDate < startDate) {
-											setToast({
-												message:
-													"The absence end date must be on or after its start date.",
-												error: true,
-											});
+										const absence = readAbsenceForm(
+											new FormData(form),
+											idFor("absence"),
+											viewer,
+										);
+										if (typeof absence === "string") {
+											setToast({ message: absence, error: true });
 											return;
 										}
-										const memberId = viewer.isAdmin
-											? String(data.get("memberId") ?? "")
-											: (viewer.teamMemberId ?? "");
-										if (!memberId) {
-											setToast({
-												message:
-													"Link a team member account before recording an absence.",
-												error: true,
-											});
-											return;
-										}
-										const absence = {
-											id: idFor("absence"),
-											memberId,
-											startDate,
-											endDate,
-											reason: String(data.get("reason") ?? "").trim(),
-										};
-										void fetch("/api/absences", {
-											method: "POST",
-											credentials: "include",
-											headers: { "Content-Type": "application/json" },
-											body: JSON.stringify(absence),
-										})
-											.then(async (response) => {
-												const result = (await response.json()) as {
-													state?: MaintenanceState;
-													error?: string;
-												};
-												if (!response.ok || !result.state)
-													throw new Error(
-														result.error ?? "The absence could not be saved.",
-													);
-												queryClient.setQueryData(
-													["maintenance-state"],
-													result.state,
-												);
-												setToast({ message: "Absence added." });
-												form.reset();
-											})
-											.catch((error: unknown) =>
-												setToast({
-													message:
-														error instanceof Error
-															? error.message
-															: "The absence could not be saved.",
-													error: true,
-												}),
-											);
+										void run(
+											() => sendChange("/api/absences", "POST", absence),
+											"Absence added.",
+										).then((saved) => saved && form.reset());
 									}}
 								>
-									<Field label="Person">
-										{viewer.isAdmin ? (
-											<select
-												name="memberId"
-												required
-												className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm"
-											>
-												{members.map((person) => (
-													<option key={person.id} value={person.id}>
-														{person.name}
-													</option>
-												))}
-											</select>
-										) : (
-											<div className="flex h-10 items-center rounded-lg border border-stone-200 bg-stone-50 px-3 text-sm text-stone-600">
-												{viewer.name}
-												<input
-													type="hidden"
-													name="memberId"
-													value={viewer.teamMemberId ?? ""}
-												/>
-											</div>
-										)}
-									</Field>
-									<div className="col-span-2 grid grid-cols-2 gap-3">
-										<Field label="From">
-											<input
-												name="startDate"
-												type="date"
-												required
-												defaultValue={initialToday}
-												className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
-											/>
-										</Field>
-										<Field label="Through">
-											<input
-												name="endDate"
-												type="date"
-												required
-												defaultValue={initialToday}
-												className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
-											/>
-										</Field>
-									</div>
-									<div className="full-on-mobile col-span-2">
-										<Field label="Note (optional)">
-											<input
-												name="reason"
-												maxLength={180}
-												placeholder="Vacation, appointment…"
-												className="h-10 w-full rounded-lg border border-stone-200 px-3 text-sm"
-											/>
-										</Field>
-									</div>
+									<AbsenceFields
+										members={members}
+										viewer={viewer}
+										today={initialToday}
+									/>
 									<div className="full-on-mobile col-span-2 flex justify-end">
 										<Button primary type="submit">
 											<Icon name="plus" size={14} />
@@ -1424,39 +1431,40 @@ function MaintenanceApp({
 										</Button>
 									</div>
 								</form>
-							) : viewer.isAdmin ? (
+							) : (
 								<EmptyState>
 									Add an active team member before recording an absence.
 								</EmptyState>
-							) : (
-								<EmptyState>
-									Add an active team member to record an absence.
-								</EmptyState>
 							)}
 							<div className="mt-4 grid gap-2">
-								{state.absences.length ? (
-									[...state.absences]
-										.sort((a, b) => a.startDate.localeCompare(b.startDate))
-										.map((absence) => (
-											<AbsenceRow
-												key={absence.id}
-												state={state}
-												absence={absence}
-												today={initialToday}
-												plan={buildPlan(state, horizonStart, 12)}
-												canManageAbsences={viewer.isAdmin}
-												onDelete={() => {
-													const draft = structuredClone(state);
-													draft.absences = draft.absences.filter(
-														(item) => item.id !== absence.id,
-													);
-													void save(
-														draft,
-														"Absence removed; only affected dates were recalculated.",
-													);
-												}}
-											/>
-										))
+								{sortedAbsences.length ? (
+									sortedAbsences.map((absence) => (
+										<AbsenceRow
+											key={absence.id}
+											state={state}
+											absence={absence}
+											today={initialToday}
+											plan={horizonPlan}
+											onEdit={
+												canManageAbsence(absence)
+													? () => setDialog({ kind: "absence", id: absence.id })
+													: undefined
+											}
+											onDelete={
+												canManageAbsence(absence)
+													? () =>
+															void run(
+																() =>
+																	sendChange(
+																		`/api/absences/${encodeURIComponent(absence.id)}`,
+																		"DELETE",
+																	),
+																"Absence removed; only affected dates were recalculated.",
+															)
+													: undefined
+											}
+										/>
+									))
 								) : (
 									<EmptyState>No absences have been recorded.</EmptyState>
 								)}
@@ -1468,14 +1476,14 @@ function MaintenanceApp({
 		}
 
 		const assignedMembers = new Set(
-			currentPlan.map((item) => item.assignedMemberId).filter(Boolean),
+			visiblePlan.map((item) => item.assignedMemberId).filter(Boolean),
 		);
-		const coverageCount = currentPlan.filter(
+		const coverageCount = visiblePlan.filter(
 			(item) =>
 				item.assignmentSource === "absence" ||
 				item.assignmentSource === "non-working",
 		).length;
-		const uncoveredCount = currentPlan.filter(
+		const uncoveredCount = visiblePlan.filter(
 			(item) => item.assignmentSource === "uncovered",
 		).length;
 		const weekOptions = Array.from({ length: 12 }, (_, index) =>
@@ -1492,7 +1500,7 @@ function MaintenanceApp({
 		);
 		const weekend = [addDaysISO(selectedWeek, 5), addDaysISO(selectedWeek, 6)];
 		const hasWeekendTasks = weekend.some((date) =>
-			currentPlan.some((item) => item.date === date),
+			visiblePlan.some((item) => item.date === date),
 		);
 		return (
 			<>
@@ -1544,6 +1552,24 @@ function MaintenanceApp({
 						)}
 					</div>
 					<label className="flex items-center gap-2 text-xs text-stone-500">
+						<span>Show plan for</span>
+						<select
+							aria-label="Show plan for"
+							value={planMemberFilter}
+							onChange={(event) =>
+								setPlanMemberFilter(event.currentTarget.value)
+							}
+							className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-xs"
+						>
+							<option value="__all">Everyone</option>
+							{members.map((person) => (
+								<option key={person.id} value={person.id}>
+									{person.id === viewer.teamMemberId ? "Me" : person.name}
+								</option>
+							))}
+						</select>
+					</label>
+					<label className="flex items-center gap-2 text-xs text-stone-500">
 						<span>Jump to</span>
 						<select
 							aria-label="Choose a week"
@@ -1562,7 +1588,7 @@ function MaintenanceApp({
 				<div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
 					<Stat
 						icon="tasks"
-						number={currentPlan.length}
+						number={visiblePlan.length}
 						label="scheduled tasks this week"
 						tone="green"
 					/>
@@ -1575,7 +1601,7 @@ function MaintenanceApp({
 					<Stat
 						icon="repeat"
 						number={coverageCount + uncoveredCount}
-						label={`absence changes${uncoveredCount ? ` · ${uncoveredCount} uncovered` : ""}`}
+						label={`cover changes${uncoveredCount ? ` · ${uncoveredCount} uncovered` : ""}`}
 						tone="amber"
 					/>
 				</div>
@@ -1609,7 +1635,7 @@ function MaintenanceApp({
 							date={date}
 							weekday={index}
 							today={initialToday}
-							plan={currentPlan}
+							plan={visiblePlan}
 							state={state}
 							canManageAssignments={viewer.isAdmin}
 							onComplete={toggleComplete}
@@ -1627,7 +1653,7 @@ function MaintenanceApp({
 									date={date}
 									weekday={index + 5}
 									today={initialToday}
-									plan={currentPlan}
+									plan={visiblePlan}
 									state={state}
 									canManageAssignments={viewer.isAdmin}
 									onComplete={toggleComplete}
@@ -1694,6 +1720,14 @@ function MaintenanceApp({
 	const activeDialogGroup =
 		dialog?.kind === "group"
 			? state.groups.find((group) => group.id === dialog.id)
+			: undefined;
+	const activeDialogMember =
+		dialog?.kind === "schedule"
+			? state.team.find((person) => person.id === dialog.id)
+			: undefined;
+	const activeDialogAbsence =
+		dialog?.kind === "absence"
+			? state.absences.find((absence) => absence.id === dialog.id)
 			: undefined;
 	return (
 		<div className="planner-shell min-h-screen grid grid-cols-[248px_minmax(0,1fr)] bg-stone-50 text-slate-800">
@@ -1809,6 +1843,75 @@ function MaintenanceApp({
 					onSave={saveGroup}
 				/>
 			)}
+			{activeDialogMember && (
+				<ScheduleEditor
+					key={`schedule-${activeDialogMember.id}`}
+					person={activeDialogMember}
+					absences={state.absences.filter(
+						(absence) => absence.memberId === activeDialogMember.id,
+					)}
+					today={initialToday}
+					saving={saving}
+					onCancel={() => setDialog(null)}
+					onSave={(schedule) =>
+						void run(
+							() =>
+								sendChange(
+									`/api/team/${encodeURIComponent(activeDialogMember.id)}/schedule`,
+									"PUT",
+									schedule,
+								),
+							`Working schedule saved for ${activeDialogMember.name}.`,
+						)
+					}
+				/>
+			)}
+			{activeDialogAbsence && (
+				<Modal
+					title="Edit absence"
+					eyebrow="Time away"
+					description="Changes apply only to task occurrences inside the absence dates."
+					onClose={() => setDialog(null)}
+				>
+					<form
+						className="grid grid-cols-2 gap-3"
+						onSubmit={(event) => {
+							event.preventDefault();
+							const absence = readAbsenceForm(
+								new FormData(event.currentTarget),
+								activeDialogAbsence.id,
+								viewer,
+							);
+							if (typeof absence === "string") {
+								setToast({ message: absence, error: true });
+								return;
+							}
+							void run(
+								() =>
+									sendChange(
+										`/api/absences/${encodeURIComponent(absence.id)}`,
+										"PUT",
+										absence,
+									),
+								"Absence updated.",
+							);
+						}}
+					>
+						<AbsenceFields
+							members={members}
+							viewer={viewer}
+							today={initialToday}
+							absence={activeDialogAbsence}
+						/>
+						<div className="col-span-2 flex justify-end gap-2 border-t border-stone-100 pt-3">
+							<Button onClick={() => setDialog(null)}>Cancel</Button>
+							<Button primary type="submit" disabled={saving}>
+								Save absence
+							</Button>
+						</div>
+					</form>
+				</Modal>
+			)}
 			{toast && (
 				<div
 					role="status"
@@ -1849,17 +1952,20 @@ function Button({
 	primary = false,
 	onClick,
 	type = "button",
+	disabled = false,
 }: {
 	children: ReactNode;
 	primary?: boolean;
 	onClick?: () => void;
 	type?: "button" | "submit";
+	disabled?: boolean;
 }) {
 	return (
 		<button
 			type={type}
 			onClick={onClick}
-			className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-bold transition ${primary ? "border-emerald-800 bg-emerald-800 text-white hover:bg-emerald-900" : "border-stone-200 bg-white text-stone-600 hover:border-emerald-200 hover:bg-emerald-50/40"}`}
+			disabled={disabled}
+			className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-bold transition disabled:opacity-60 ${primary ? "border-emerald-800 bg-emerald-800 text-white hover:bg-emerald-900" : "border-stone-200 bg-white text-stone-600 hover:border-emerald-200 hover:bg-emerald-50/40"}`}
 		>
 			{children}
 		</button>
@@ -1999,6 +2105,11 @@ function DayCard({
 	const entries = plan.filter((item) => item.date === date);
 	return (
 		<section
+			aria-label={formatDate(date, {
+				weekday: "long",
+				month: "long",
+				day: "numeric",
+			})}
 			className={`min-h-40 overflow-hidden rounded-xl border bg-white ${date === today ? "border-emerald-300 ring-1 ring-emerald-100" : "border-stone-200"}`}
 		>
 			<header className="flex items-center justify-between border-b border-stone-100 bg-stone-50/70 px-3 py-2.5">
@@ -2052,17 +2163,20 @@ function OccurrenceCard({
 	onAssign: (id: string, value: string) => void;
 }) {
 	const record = state.occurrences[item.id];
+	const away = memberName(state, item.unavailableMemberId);
 	const badge =
 		item.assignmentSource === "absence"
-			? `Covering for ${memberName(state, item.plannedMemberId)}`
+			? `Covering for ${away} · ${absenceTypeLabel(item.absenceType ?? "other")}`
 			: item.assignmentSource === "non-working"
-				? record?.assigneeOverrideId
-					? `Non-working day · ${memberName(state, item.assignedMemberId)}`
-					: `Covering · ${memberName(state, item.plannedMemberId)} does not work this day`
+				? item.assignedMemberId === item.unavailableMemberId
+					? `Outside working hours · ${memberName(state, item.assignedMemberId)}`
+					: `Covering · ${away} is not scheduled to work`
 				: item.assignmentSource === "manual"
 					? "Manual assignment"
 					: item.assignmentSource === "uncovered"
-						? "No available cover"
+						? item.absenceType
+							? `No available cover · ${away} is away (${absenceTypeLabel(item.absenceType)})`
+							: "No available cover"
 						: "";
 	const badgeColor =
 		item.assignmentSource === "absence" ||
@@ -2284,16 +2398,13 @@ function MemberRow({
 	onSave,
 	readOnly,
 	onUnlink,
+	onEditSchedule,
 }: {
 	person: MaintenanceState["team"][number];
-	onSave: (
-		name: string,
-		email: string,
-		active: boolean,
-		workingDays: Weekday[],
-	) => void;
+	onSave: (name: string, email: string, active: boolean) => void;
 	readOnly: boolean;
 	onUnlink?: () => void;
+	onEditSchedule?: () => void;
 }) {
 	return (
 		<form
@@ -2304,133 +2415,243 @@ function MemberRow({
 					String(data.get("name") ?? "").trim(),
 					String(data.get("email") ?? "").trim(),
 					data.has("active"),
-					data.getAll("workingDays").map(Number) as Weekday[],
 				);
 			}}
-			className={`member-row grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-lg border p-2.5 ${person.active ? "border-stone-100" : "border-stone-100 bg-stone-50/70"}`}
+			className={`grid gap-2 rounded-lg border p-2.5 ${person.active ? "border-stone-100" : "border-stone-100 bg-stone-50/70"}`}
 		>
-			<input
-				name="name"
-				required
-				maxLength={80}
-				aria-label={`${person.name} name`}
-				defaultValue={person.name}
-				disabled={readOnly}
-				className="h-9 min-w-0 rounded-md border border-stone-200 px-2.5 text-xs font-semibold text-slate-700"
-			/>
-			<input
-				name="email"
-				type="email"
-				aria-label={`${person.name} email`}
-				defaultValue={person.email ?? ""}
-				placeholder="Email"
-				disabled={readOnly}
-				className="h-9 min-w-0 rounded-md border border-stone-200 px-2.5 text-xs"
-			/>
-			<WeekdayPicker
-				name="workingDays"
-				defaultValue={person.workingDays}
-				disabled={readOnly}
-			/>
-			<div className="text-[10px] text-stone-500">
-				{person.accountLinked ? "Account linked" : "Not linked"}
+			<div className="member-row grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+				<input
+					name="name"
+					required
+					maxLength={80}
+					aria-label={`${person.name} name`}
+					defaultValue={person.name}
+					disabled={readOnly}
+					className="h-9 min-w-0 rounded-md border border-stone-200 px-2.5 text-xs font-semibold text-slate-700"
+				/>
+				<input
+					name="email"
+					type="email"
+					aria-label={`${person.name} email`}
+					defaultValue={person.email ?? ""}
+					placeholder="Email"
+					disabled={readOnly}
+					className="h-9 min-w-0 rounded-md border border-stone-200 px-2.5 text-xs"
+				/>
+				<button
+					type="submit"
+					disabled={readOnly}
+					className="rounded-md border border-stone-200 px-2.5 py-2 text-[10px] font-bold text-stone-600 hover:bg-stone-50"
+				>
+					Save
+				</button>
 			</div>
-			{person.accountLinked && onUnlink && (
+			<div className="flex flex-wrap items-center gap-3">
 				<button
 					type="button"
-					onClick={onUnlink}
-					className="text-[10px] font-semibold text-red-700"
+					onClick={onEditSchedule}
+					disabled={!onEditSchedule}
+					aria-label={`Working schedule for ${person.name}`}
+					className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-stone-200 px-2.5 py-1.5 text-left text-[10px] text-stone-600 enabled:hover:border-emerald-200 enabled:hover:bg-emerald-50/40 disabled:cursor-default"
 				>
-					Unlink
+					<Icon name="clock" size={13} />
+					<span className="truncate">{describeSchedule(person.schedule)}</span>
 				</button>
-			)}
-			<label className="flex items-center gap-1.5 whitespace-nowrap text-[10px] text-stone-500">
-				<input
-					name="active"
-					type="checkbox"
-					defaultChecked={person.active}
-					disabled={readOnly}
-					className="accent-emerald-700"
-				/>
-				Active
-			</label>
-			<button
-				type="submit"
-				disabled={readOnly}
-				className="rounded-md border border-stone-200 px-2.5 py-2 text-[10px] font-bold text-stone-600 hover:bg-stone-50"
-			>
-				Save
-			</button>
+				<div className="text-[10px] text-stone-500">
+					{person.accountLinked ? "Account linked" : "Not linked"}
+				</div>
+				{person.accountLinked && onUnlink && (
+					<button
+						type="button"
+						onClick={onUnlink}
+						className="text-[10px] font-semibold text-red-700"
+					>
+						Unlink
+					</button>
+				)}
+				<label className="flex items-center gap-1.5 whitespace-nowrap text-[10px] text-stone-500">
+					<input
+						name="active"
+						type="checkbox"
+						defaultChecked={person.active}
+						disabled={readOnly}
+						className="accent-emerald-700"
+					/>
+					Active
+				</label>
+			</div>
 		</form>
 	);
 }
 
-function WeekdayPicker({
-	name,
-	defaultValue,
-	disabled = false,
+function readAbsenceForm(
+	data: FormData,
+	id: string,
+	viewer: Viewer,
+): Absence | string {
+	const startDate = String(data.get("startDate") ?? "");
+	const endDate = String(data.get("endDate") ?? "");
+	if (endDate < startDate)
+		return "The absence end date must be on or after its start date.";
+	const memberId = viewer.isAdmin
+		? String(data.get("memberId") ?? "")
+		: (viewer.teamMemberId ?? "");
+	if (!memberId)
+		return "Link a team member account before recording an absence.";
+	return {
+		id,
+		memberId,
+		type: String(data.get("type") ?? "other") as AbsenceType,
+		startDate,
+		endDate,
+		note: String(data.get("note") ?? "").trim(),
+	};
+}
+
+function AbsenceFields({
+	members,
+	viewer,
+	today,
+	absence,
 }: {
-	name: string;
-	defaultValue: Weekday[];
-	disabled?: boolean;
+	members: MaintenanceState["team"];
+	viewer: Viewer;
+	today: string;
+	absence?: Absence;
 }) {
+	const options =
+		absence && !members.some((person) => person.id === absence.memberId)
+			? [
+					...members,
+					{
+						id: absence.memberId,
+						name: "Inactive member",
+					} as (typeof members)[number],
+				]
+			: members;
 	return (
-		<fieldset
-			className="flex flex-wrap items-center gap-1.5 border-0 p-0"
-			aria-label="Working days"
-		>
-			{weekdayShort.map((label, day) => (
-				<label
-					key={label}
-					className="flex items-center gap-0.5 text-[9px] text-stone-500"
+		<>
+			<Field label="Person">
+				{viewer.isAdmin ? (
+					<select
+						name="memberId"
+						required
+						defaultValue={absence?.memberId}
+						className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm"
+					>
+						{options.map((person) => (
+							<option key={person.id} value={person.id}>
+								{person.name}
+							</option>
+						))}
+					</select>
+				) : (
+					<div className="flex h-10 items-center rounded-lg border border-stone-200 bg-stone-50 px-3 text-sm text-stone-600">
+						{viewer.name}
+						<input
+							type="hidden"
+							name="memberId"
+							value={viewer.teamMemberId ?? ""}
+						/>
+					</div>
+				)}
+			</Field>
+			<Field label="Reason">
+				<select
+					name="type"
+					required
+					defaultValue={absence?.type ?? "vacation"}
+					className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm"
 				>
+					{absenceTypes.map((option) => (
+						<option key={option.value} value={option.value}>
+							{option.label}
+						</option>
+					))}
+				</select>
+			</Field>
+			<Field label="From">
+				<input
+					name="startDate"
+					type="date"
+					required
+					defaultValue={absence?.startDate ?? today}
+					className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+				/>
+			</Field>
+			<Field label="Through">
+				<input
+					name="endDate"
+					type="date"
+					required
+					defaultValue={absence?.endDate ?? today}
+					className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+				/>
+			</Field>
+			<div className="full-on-mobile col-span-2">
+				<Field label="Note (optional)">
 					<input
-						type="checkbox"
-						name={name}
-						value={day}
-						defaultChecked={defaultValue.includes(day as Weekday)}
-						disabled={disabled}
-						className="accent-emerald-700"
+						name="note"
+						maxLength={180}
+						defaultValue={absence?.note ?? ""}
+						placeholder="Destination, doctor's note received…"
+						className="h-10 w-full rounded-lg border border-stone-200 px-3 text-sm"
 					/>
-					{label}
-				</label>
-			))}
-		</fieldset>
+				</Field>
+			</div>
+		</>
 	);
 }
+
+const absenceTypeTone: Record<AbsenceType, string> = {
+	vacation: "bg-emerald-100 text-emerald-800",
+	sick: "bg-red-100 text-red-800",
+	accident: "bg-red-100 text-red-800",
+	military: "bg-blue-100 text-blue-800",
+	training: "bg-violet-100 text-violet-800",
+	parental: "bg-amber-100 text-amber-800",
+	compensation: "bg-stone-100 text-stone-700",
+	other: "bg-stone-100 text-stone-700",
+};
 
 function AbsenceRow({
 	state,
 	absence,
 	today,
 	plan,
-	canManageAbsences,
+	onEdit,
 	onDelete,
 }: {
 	state: MaintenanceState;
-	absence: MaintenanceState["absences"][number];
+	absence: Absence;
 	today: string;
 	plan: PlannedOccurrence[];
-	canManageAbsences: boolean;
-	onDelete: () => void;
+	onEdit?: () => void;
+	onDelete?: () => void;
 }) {
 	const impacts = plan.filter(
 		(item) =>
-			item.plannedMemberId === absence.memberId &&
+			item.unavailableMemberId === absence.memberId &&
+			item.absenceType !== null &&
 			item.date >= absence.startDate &&
-			item.date <= absence.endDate &&
-			item.assignmentSource !== "planned",
+			item.date <= absence.endDate,
 	).length;
 	const past = absence.endDate < today;
 	return (
 		<article
+			aria-label={`${memberName(state, absence.memberId)} · ${absenceTypeLabel(absence.type)} · ${dateRange(absence.startDate, absence.endDate)}`}
 			className={`flex items-start justify-between gap-3 rounded-lg border border-amber-100 bg-amber-50/40 p-3 ${past ? "opacity-55" : ""}`}
 		>
 			<div>
-				<div className="text-xs font-bold text-stone-700">
+				<div className="flex flex-wrap items-center gap-2 text-xs font-bold text-stone-700">
 					{memberName(state, absence.memberId)}
+					<span
+						className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${absenceTypeTone[absence.type]}`}
+					>
+						{absenceTypeLabel(absence.type)}
+					</span>
 					{past && (
-						<span className="ml-2 rounded-full bg-stone-100 px-2 py-0.5 text-[9px] text-stone-500">
+						<span className="rounded-full bg-stone-100 px-2 py-0.5 text-[9px] text-stone-500">
 							Past
 						</span>
 					)}
@@ -2438,10 +2659,8 @@ function AbsenceRow({
 				<div className="mt-1 text-[10px] text-stone-500">
 					{dateRange(absence.startDate, absence.endDate)}
 				</div>
-				{absence.reason && (
-					<div className="mt-1 text-[10px] text-stone-500">
-						{absence.reason}
-					</div>
+				{absence.note && (
+					<div className="mt-1 text-[10px] text-stone-500">{absence.note}</div>
 				)}
 				{impacts > 0 && (
 					<div className="mt-1.5 text-[9px] font-semibold text-amber-800">
@@ -2450,15 +2669,535 @@ function AbsenceRow({
 					</div>
 				)}
 			</div>
-			{canManageAbsences && (
-				<IconButton
-					icon="trash"
-					label="Remove absence"
-					onClick={onDelete}
-					danger
-				/>
-			)}
+			<div className="flex gap-1">
+				{onEdit && (
+					<IconButton icon="edit" label="Edit absence" onClick={onEdit} />
+				)}
+				{onDelete && (
+					<IconButton
+						icon="trash"
+						label="Remove absence"
+						onClick={onDelete}
+						danger
+					/>
+				)}
+			</div>
 		</article>
+	);
+}
+
+function addMonthsISO(month: string, months: number): string {
+	const [year, monthIndex] = month.split("-").map(Number);
+	return new Date(Date.UTC(year, monthIndex - 1 + months, 1))
+		.toISOString()
+		.slice(0, 10);
+}
+
+function longDate(date: string): string {
+	return formatDate(date, {
+		weekday: "long",
+		month: "long",
+		day: "numeric",
+		year: "numeric",
+	});
+}
+
+function TimeRangeFields({
+	startTime,
+	endTime,
+	onChange,
+}: {
+	startTime: string | null;
+	endTime: string | null;
+	onChange: (range: {
+		startTime: string | null;
+		endTime: string | null;
+	}) => void;
+}) {
+	const allDay = startTime === null && endTime === null;
+	return (
+		<div className="flex flex-wrap items-end gap-3">
+			<label className="flex h-10 items-center gap-2 text-xs font-semibold text-stone-600">
+				<input
+					type="checkbox"
+					checked={allDay}
+					onChange={(event) =>
+						onChange(
+							event.currentTarget.checked
+								? { startTime: null, endTime: null }
+								: { startTime: "08:00", endTime: "17:00" },
+						)
+					}
+					className="accent-emerald-700"
+				/>
+				All day
+			</label>
+			{!allDay && (
+				<>
+					<Field label="From">
+						<input
+							type="time"
+							required
+							value={startTime ?? ""}
+							onChange={(event) =>
+								onChange({
+									startTime: event.currentTarget.value || null,
+									endTime,
+								})
+							}
+							className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+						/>
+					</Field>
+					<Field label="To">
+						<input
+							type="time"
+							required
+							value={endTime ?? ""}
+							onChange={(event) =>
+								onChange({
+									startTime,
+									endTime: event.currentTarget.value || null,
+								})
+							}
+							className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+						/>
+					</Field>
+				</>
+			)}
+		</div>
+	);
+}
+
+function RuleFields({
+	rule,
+	index,
+	onChange,
+	onRemove,
+}: {
+	rule: WorkRule;
+	index: number;
+	onChange: (patch: Partial<WorkRule>) => void;
+	onRemove: () => void;
+}) {
+	return (
+		<fieldset className="grid gap-3 rounded-lg border border-stone-200 p-3">
+			<legend className="px-1 text-[11px] font-bold text-stone-600">
+				Pattern {index + 1} · {describeRule(rule)}
+			</legend>
+			<div className="flex flex-wrap gap-1.5">
+				{weekdayShort.map((label, day) => (
+					<label key={label} className="cursor-pointer">
+						<input
+							className="peer sr-only"
+							type="checkbox"
+							checked={rule.weekdays.includes(day as Weekday)}
+							onChange={(event) =>
+								onChange({
+									weekdays: event.currentTarget.checked
+										? ([...rule.weekdays, day].sort(
+												(left, right) => left - right,
+											) as Weekday[])
+										: rule.weekdays.filter((candidate) => candidate !== day),
+								})
+							}
+						/>
+						<span className="grid h-8 min-w-11 place-items-center rounded-lg border border-stone-200 bg-white px-2 text-xs font-medium text-stone-500 peer-checked:border-emerald-300 peer-checked:bg-emerald-50 peer-checked:text-emerald-800 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-emerald-600">
+							{label}
+						</span>
+					</label>
+				))}
+			</div>
+			<TimeRangeFields
+				startTime={rule.startTime}
+				endTime={rule.endTime}
+				onChange={onChange}
+			/>
+			<div className="grid grid-cols-3 gap-3">
+				<Field label="Repeat every (weeks)">
+					<input
+						type="number"
+						min={1}
+						max={52}
+						required
+						value={rule.intervalWeeks}
+						onChange={(event) =>
+							onChange({ intervalWeeks: Number(event.currentTarget.value) })
+						}
+						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+					/>
+				</Field>
+				<Field label="Valid from">
+					<input
+						type="date"
+						required
+						value={rule.startDate}
+						onChange={(event) =>
+							onChange({ startDate: event.currentTarget.value })
+						}
+						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+					/>
+				</Field>
+				<Field label="Valid until (optional)">
+					<input
+						type="date"
+						value={rule.endDate ?? ""}
+						onChange={(event) =>
+							onChange({ endDate: event.currentTarget.value || null })
+						}
+						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+					/>
+				</Field>
+			</div>
+			<div className="flex items-center justify-between gap-3">
+				<span className="text-[11px] leading-5 text-stone-400">
+					{rule.intervalWeeks > 1
+						? `Works in the week of ${formatDate(getMondayISO(rule.startDate))} and every ${rule.intervalWeeks} weeks after it.`
+						: "Repeats every week."}
+				</span>
+				<button
+					type="button"
+					onClick={onRemove}
+					className="text-[11px] font-semibold text-red-700"
+				>
+					Remove pattern
+				</button>
+			</div>
+		</fieldset>
+	);
+}
+
+function ScheduleCalendar({
+	schedule,
+	absences,
+	today,
+	onChange,
+}: {
+	schedule: WorkSchedule;
+	absences: Absence[];
+	today: string;
+	onChange: (date: string, exception: WorkException | null) => void;
+}) {
+	const [month, setMonth] = useState(`${today.slice(0, 7)}-01`);
+	const [selected, setSelected] = useState<string | null>(null);
+	const nextMonth = addMonthsISO(month, 1);
+	const days: string[] = [];
+	for (
+		let date = getMondayISO(month);
+		date < nextMonth || getWeekdayIndex(date) !== 0;
+		date = addDaysISO(date, 1)
+	)
+		days.push(date);
+	const absenceFor = (date: string) =>
+		absences.find(
+			(absence) => absence.startDate <= date && absence.endDate >= date,
+		);
+	const selectedException = selected
+		? exceptionOn(schedule, selected)
+		: undefined;
+	const selectedAbsence = selected ? absenceFor(selected) : undefined;
+	const patternWindows = selected
+		? workingWindowsOn({ ...schedule, exceptions: [] }, selected)
+		: [];
+	const selectedMode = selectedException
+		? selectedException.working
+			? "working"
+			: "off"
+		: "pattern";
+
+	return (
+		<section aria-labelledby="schedule-calendar-heading" className="grid gap-3">
+			<div className="flex items-center justify-between gap-3">
+				<div>
+					<h3
+						id="schedule-calendar-heading"
+						className="text-sm font-bold text-slate-800"
+					>
+						Calendar
+					</h3>
+					<p className="mt-0.5 text-[11px] text-stone-500">
+						Select a day to add a working day, a day off or different hours.
+					</p>
+				</div>
+				<div className="flex items-center gap-2">
+					<IconButton
+						icon="left"
+						label="Previous month"
+						onClick={() => setMonth(addMonthsISO(month, -1))}
+					/>
+					<strong
+						aria-live="polite"
+						className="min-w-32 text-center text-xs font-bold text-slate-700"
+					>
+						{formatDate(month, { month: "long", year: "numeric" })}
+					</strong>
+					<IconButton
+						icon="right"
+						label="Next month"
+						onClick={() => setMonth(nextMonth)}
+					/>
+				</div>
+			</div>
+			<div className="grid grid-cols-7 gap-1">
+				{weekdayShort.map((label) => (
+					<div
+						key={label}
+						className="text-center text-[9px] font-bold uppercase tracking-[.08em] text-stone-400"
+					>
+						{label}
+					</div>
+				))}
+				{days.map((date) => {
+					const absence = absenceFor(date);
+					const windows = workingWindowsOn(schedule, date);
+					const changed = Boolean(exceptionOn(schedule, date));
+					const status = absence
+						? absenceTypeLabel(absence.type)
+						: windows.length
+							? windows.map(formatWindow).join(", ")
+							: "Off";
+					const tone = absence
+						? "border-amber-200 bg-amber-50 text-amber-800"
+						: windows.length
+							? "border-emerald-100 bg-emerald-50/60 text-emerald-800"
+							: "border-stone-100 bg-stone-50 text-stone-400";
+					return (
+						<button
+							key={date}
+							type="button"
+							aria-label={longDate(date)}
+							aria-pressed={selected === date}
+							onClick={() => setSelected(date)}
+							className={`grid min-h-12 content-start gap-0.5 rounded-md border px-1.5 py-1 text-left ${tone} ${date.startsWith(month.slice(0, 7)) ? "" : "opacity-40"} ${selected === date ? "ring-2 ring-emerald-600" : ""} ${changed ? "border-dashed border-blue-400" : ""}`}
+						>
+							<span className="flex items-center justify-between text-[10px] font-bold">
+								{Number(date.slice(8))}
+								{changed && (
+									<span
+										title="Changed in calendar"
+										className="h-1.5 w-1.5 rounded-full bg-blue-500"
+									/>
+								)}
+							</span>
+							<span className="truncate text-[9px]">{status}</span>
+						</button>
+					);
+				})}
+			</div>
+			{selected && (
+				<fieldset className="grid gap-3 rounded-lg border border-stone-200 p-3">
+					<legend className="px-1 text-[11px] font-bold text-stone-600">
+						{longDate(selected)}
+					</legend>
+					{selectedAbsence && (
+						<p className="text-[11px] font-semibold text-amber-800">
+							Absent · {absenceTypeLabel(selectedAbsence.type)}. Absences always
+							take precedence over the working schedule.
+						</p>
+					)}
+					<div className="flex flex-wrap gap-4 text-xs text-stone-600">
+						<label className="flex items-center gap-1.5">
+							<input
+								type="radio"
+								name="calendar-day-mode"
+								checked={selectedMode === "pattern"}
+								onChange={() => onChange(selected, null)}
+								className="accent-emerald-700"
+							/>
+							Follow pattern (
+							{patternWindows.length
+								? patternWindows.map(formatWindow).join(", ")
+								: "off"}
+							)
+						</label>
+						<label className="flex items-center gap-1.5">
+							<input
+								type="radio"
+								name="calendar-day-mode"
+								checked={selectedMode === "working"}
+								onChange={() =>
+									onChange(selected, {
+										date: selected,
+										working: true,
+										startTime: null,
+										endTime: null,
+									})
+								}
+								className="accent-emerald-700"
+							/>
+							Working
+						</label>
+						<label className="flex items-center gap-1.5">
+							<input
+								type="radio"
+								name="calendar-day-mode"
+								checked={selectedMode === "off"}
+								onChange={() =>
+									onChange(selected, {
+										date: selected,
+										working: false,
+										startTime: null,
+										endTime: null,
+									})
+								}
+								className="accent-emerald-700"
+							/>
+							Day off
+						</label>
+					</div>
+					{selectedException?.working && (
+						<TimeRangeFields
+							startTime={selectedException.startTime}
+							endTime={selectedException.endTime}
+							onChange={(range) =>
+								onChange(selected, { ...selectedException, ...range })
+							}
+						/>
+					)}
+				</fieldset>
+			)}
+		</section>
+	);
+}
+
+function ScheduleEditor({
+	person,
+	absences,
+	today,
+	saving,
+	onCancel,
+	onSave,
+}: {
+	person: MaintenanceState["team"][number];
+	absences: Absence[];
+	today: string;
+	saving: boolean;
+	onCancel: () => void;
+	onSave: (schedule: WorkSchedule) => void;
+}) {
+	const [draft, setDraft] = useState<WorkSchedule>(() =>
+		structuredClone(person.schedule),
+	);
+	const [error, setError] = useState("");
+
+	function updateRule(id: string, patch: Partial<WorkRule>) {
+		setDraft((current) => ({
+			...current,
+			rules: current.rules.map((rule) =>
+				rule.id === id ? { ...rule, ...patch } : rule,
+			),
+		}));
+	}
+
+	function setException(date: string, exception: WorkException | null) {
+		setDraft((current) => ({
+			...current,
+			exceptions: [
+				...current.exceptions.filter((entry) => entry.date !== date),
+				...(exception ? [exception] : []),
+			].sort((left, right) => left.date.localeCompare(right.date)),
+		}));
+	}
+
+	return (
+		<Modal
+			title={`Working schedule · ${person.name}`}
+			eyebrow="Availability"
+			description="Repeating patterns set the usual working days and hours. Calendar changes replace them on single dates."
+			onClose={onCancel}
+			wide
+		>
+			<form
+				onSubmit={(event) => {
+					event.preventDefault();
+					const validationError = validateWorkSchedule(draft, person.name);
+					setError(validationError ?? "");
+					if (!validationError) onSave(draft);
+				}}
+				className="grid gap-5"
+			>
+				<section
+					aria-labelledby="schedule-patterns-heading"
+					className="grid gap-3"
+				>
+					<div className="flex items-center justify-between gap-3">
+						<div>
+							<h3
+								id="schedule-patterns-heading"
+								className="text-sm font-bold text-slate-800"
+							>
+								Repeating patterns
+							</h3>
+							<p className="mt-0.5 text-[11px] leading-5 text-stone-500">
+								For alternating weeks, add two patterns that repeat every 2
+								weeks and start one week apart.
+							</p>
+						</div>
+						<Button
+							onClick={() =>
+								setDraft((current) => ({
+									...current,
+									rules: [
+										...current.rules,
+										{
+											id: idFor("rule"),
+											weekdays: [0, 1, 2, 3, 4],
+											startTime: null,
+											endTime: null,
+											intervalWeeks: 1,
+											startDate: getMondayISO(today),
+											endDate: null,
+										},
+									],
+								}))
+							}
+						>
+							<Icon name="plus" size={14} />
+							Add pattern
+						</Button>
+					</div>
+					{draft.rules.length ? (
+						draft.rules.map((rule, index) => (
+							<RuleFields
+								key={rule.id}
+								rule={rule}
+								index={index}
+								onChange={(patch) => updateRule(rule.id, patch)}
+								onRemove={() =>
+									setDraft((current) => ({
+										...current,
+										rules: current.rules.filter(
+											(candidate) => candidate.id !== rule.id,
+										),
+									}))
+								}
+							/>
+						))
+					) : (
+						<EmptyState>
+							No repeating pattern. Only working days added in the calendar
+							count.
+						</EmptyState>
+					)}
+				</section>
+				<ScheduleCalendar
+					schedule={draft}
+					absences={absences}
+					today={today}
+					onChange={setException}
+				/>
+				{error && (
+					<p role="alert" className="text-xs font-semibold text-red-700">
+						{error}
+					</p>
+				)}
+				<div className="flex justify-end gap-2 border-t border-stone-100 pt-3">
+					<Button onClick={onCancel}>Cancel</Button>
+					<Button primary type="submit" disabled={saving}>
+						Save schedule
+					</Button>
+				</div>
+			</form>
+		</Modal>
 	);
 }
 

@@ -1,6 +1,6 @@
 # Maintenance planner
 
-Maintenance planning app with a Vite-powered TanStack Start/React frontend and a Bun/Elysia REST API backed by Drizzle and PostgreSQL. The frontend loads session and planning data through the API using TanStack Query. The app starts with an empty plan: administrators configure team members, availability, tasks, groups, and rotations in the UI. `Technical maintenance.xlsx` is not imported or used to seed defaults. New members start with Monday–Friday availability, editable by an administrator.
+Maintenance planning app with a Vite-built TanStack Router/React SPA and a Bun/Elysia REST API backed by Drizzle and PostgreSQL. The frontend loads session and planning data through the API using TanStack Query. The app starts with an empty plan: administrators configure team members, availability, tasks, groups, and rotations in the UI. `Technical maintenance.xlsx` is not imported or used to seed defaults. New members start with a Monday–Friday, all-day working schedule that an administrator or the member can change.
 
 ## Requirements
 
@@ -19,9 +19,11 @@ bun run db:push
 bun run dev
 ```
 
-Open <http://localhost:3000>. Vite serves TanStack Start with HMR and proxies `/api` to Elysia at port 3001. Fresh databases have no people or tasks; the first administrator configures the plan in the app.
+Open <http://localhost:3000>. Vite serves the SPA with HMR and proxies `/api` to the standalone Elysia API on port 3001. Fresh databases have no people or tasks; the first administrator configures the plan in the app.
 
 The example uses host port `15432` to avoid colliding with other local PostgreSQL services. Change `POSTGRES_PORT` and `DATABASE_URL` together if needed.
+
+Host port mappings live in `compose.local.yaml`, not `compose.yaml`. `.env.example` sets `COMPOSE_FILE=compose.yaml:compose.local.yaml` so plain `docker compose` commands include them. Without it, PostgreSQL isn't reachable from the host and `db:push` fails while pulling the schema.
 
 ### Local Keycloak
 
@@ -56,6 +58,7 @@ Required environment variables:
 | `BETTER_AUTH_SECRET` | Random Better Auth secret (at least 32 characters) |
 | `OIDC_PROVIDER_ID` | Stable provider ID used in callback URL |
 | `OIDC_ISSUER` | OIDC issuer URL with discovery at `/.well-known/openid-configuration` |
+| `OIDC_DISCOVERY_URL` | Optional discovery URL override when the issuer URL is not reachable from the app runtime |
 | `OIDC_DOMAIN` | Email domain accepted for SSO discovery/sign-in |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC client credentials |
 | `ADMIN_EMAILS` | Comma-separated administrator email allowlist |
@@ -63,22 +66,42 @@ Required environment variables:
 ## Authorization
 
 - Signed-in administrators can read and configure the plan, manage the roster and account emails, and change individual assignments.
-- Linked team members can read the plan and mark occurrences complete. Team members cannot change member identity or roster email, scheduling policy, absences, or manual assignee overrides.
+- Linked team members can read the plan, mark occurrences complete, edit their own working schedule, and add, edit, or remove their own absences. Team members cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
 - `/api/state` reads and writes require an authorized session. The API independently enforces role restrictions and ignores any submitted user-link state.
 
-## Working days and scheduling
+## Availability and scheduling
 
-Member working days and task scheduled weekdays are configured independently. Automatic coverage considers active roster members who work on the occurrence’s weekday and are not absent. A planned owner’s unavailable day keeps the rotation slot fixed; eligible cover fills only that occurrence. Explicit assignments to an active member on their non-working day remain visible with a warning. When no eligible cover exists, the occurrence is shown as uncovered.
+Each member has a working schedule made of:
+
+- **Repeating patterns** – weekdays, all day or a time window, repeating every 1–52 weeks from a start date, optionally until an end date. Several patterns combine, e.g. Mon–Thu 08:00–17:00 plus Fri 08:00–12:00, or two every-2-weeks patterns one week apart for alternating weeks.
+- **Calendar changes** – a working day, a day off, or different hours on a single date. They replace the patterns on that date.
+
+Absences have a reason (holiday, sick, accident, military/civil service, training, parental leave, time off in lieu, other), an inclusive date range and an optional note. They always take precedence over the working schedule and over manual assignments.
+
+Tasks can have an optional due time. A member can take an occurrence when they are active, not absent, and working that day – and, for timed tasks, working at that time. A planned owner who is unavailable keeps the rotation slot; the next available roster member covers only that occurrence, and the plan shows why (for example “Covering for Ada · Sick”). Explicit assignments outside someone's working hours remain visible with a warning. When nobody is available, the occurrence is shown as uncovered.
+
+### Data integrity
+
+The database enforces the same rules as the app, so invalid data cannot be written even outside the API:
+
+- Enums for absence reasons, assignment modes and rotation cycles; native `date`/`time` columns.
+- Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions, and a unique constraint that keeps each person in at most one group. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
+- Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
+- Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
+
+Migration `0002` converts existing data (roster arrays, `team_members.working_days`, the former `occurrence_id` key); apply it with `drizzle-kit migrate` on databases that hold data. `db:push` alone drops the old columns without copying them.
 
 ## Commands
 
 - `bun run dev` — apply Drizzle schema and run Vite + Elysia with watch/HMR.
-- `bun run build` — build the TanStack Start frontend for Bun with Vite/Nitro.
-- `bun run start` — run the Elysia REST API and built TanStack Start service.
+- `bun run build` — build the Vite frontend SPA in `dist/client`.
+- `bun run start` — build the frontend and run one Elysia process that serves the static SPA and API.
+- `docker compose --env-file .env build app` — build the production image containing the frontend and API.
+- `docker compose --env-file .env up -d app` — run the built app image with PostgreSQL; configure OIDC and a secure Better Auth secret in `.env` first.
 - `bun run db:push` — apply the app and Better Auth/SSO schemas to PostgreSQL.
 - `bun run db:generate` — generate Drizzle migrations from app and auth schemas.
 - `bun run test` — run scheduler tests.
-- `bun run test:e2e` — start an isolated PostgreSQL + Keycloak Compose stack, apply schema, run Chromium sign-in/permission tests, then tear the stack down.
+- `bun run test:e2e` — build and start the production app image with an isolated PostgreSQL + Keycloak Compose stack, apply schema, run Chromium sign-in/permission tests against the image, then tear the stack down.
 - `bun run test:e2e:install` — install Playwright's Chromium browser for E2E tests.
 - `bun run lint` / `bun run lint:fix` — check or apply Biome formatting/lint fixes.
 - `bun run knip` — find unused dependencies, files, and exports.
@@ -87,4 +110,4 @@ Member working days and task scheduled weekdays are configured independently. Au
 - `hk check --all` — run Biome, type-check, unit tests, and Knip across the repo.
 - `bun run typecheck` — type-check the project.
 
-In production, route browser page traffic to port 3000 and `/api/*` traffic to the Elysia server on port 3001 under the same public origin so Better Auth cookies remain same-origin. Configure `API_ORIGIN` as a routable backend URL for Start's server-side API calls when the web and API processes run on separate machines or containers.
+Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. For production Compose deployment, expose the app on port 3000, set the required environment variables in `.env`, and configure your deployment OIDC provider and PostgreSQL service.

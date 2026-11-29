@@ -16,14 +16,19 @@ export default defineConfig({
 	projects: [
 		{
 			name: "chromium",
-			use: { ...devices["Desktop Chrome"] },
+			use: {
+				...devices["Desktop Chrome"],
+				launchOptions: {
+					args: ["--host-resolver-rules=MAP host.docker.internal 127.0.0.1"],
+				},
+			},
 		},
 	],
 	webServer: {
 		command: "bun run e2e/start-stack.ts",
-		url: "http://127.0.0.1:3100",
+		url: "http://127.0.0.1:3100/health",
 		reuseExistingServer: false,
-		timeout: 30_000,
+		timeout: 120_000,
 		env: e2eEnv,
 	},
 	globalTeardown: "./e2e/global-teardown.ts",

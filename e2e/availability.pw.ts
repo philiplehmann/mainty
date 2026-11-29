@@ -1,0 +1,453 @@
+import { expect, type Page, test } from "@playwright/test";
+import { signIn } from "./auth";
+
+const memberId = "playwright-member";
+const dailyTask = "Daily availability check";
+const eveningTask = "Evening check";
+
+function addDays(date: string, days: number): string {
+	const value = new Date(`${date}T00:00:00.000Z`);
+	value.setUTCDate(value.getUTCDate() + days);
+	return value.toISOString().slice(0, 10);
+}
+
+const today = new Date().toISOString().slice(0, 10);
+const thisMonday = addDays(
+	today,
+	-((new Date(`${today}T00:00:00.000Z`).getUTCDay() + 6) % 7),
+);
+
+/** Monday of the week `offset` weeks after the current one. */
+function weekStart(offset: number): string {
+	return addDays(thisMonday, offset * 7);
+}
+
+function format(date: string, options: Intl.DateTimeFormatOptions): string {
+	return new Intl.DateTimeFormat("en-US", options).format(
+		new Date(`${date}T12:00:00`),
+	);
+}
+
+function absenceName(type: string, start: string, end: string): string {
+	return `Playwright Member · ${type} · ${format(start, { month: "short", day: "numeric" })} – ${format(end, { month: "short", day: "numeric", year: "numeric" })}`;
+}
+
+/** Restores the default Mon–Fri, all-day schedule through the API. */
+async function resetSchedule(page: Page) {
+	const status = await page.evaluate(async (id) => {
+		const response = await fetch(`/api/team/${id}/schedule`, {
+			method: "PUT",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				rules: [
+					{
+						id: "weekly",
+						weekdays: [0, 1, 2, 3, 4],
+						startTime: null,
+						endTime: null,
+						intervalWeeks: 1,
+						startDate: "2000-01-03",
+						endDate: null,
+					},
+				],
+				exceptions: [],
+			}),
+		});
+		return response.status;
+	}, memberId);
+	expect(status).toBe(200);
+	await page.reload();
+	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
+async function openTeam(page: Page) {
+	await page.getByRole("button", { name: "Team & absences" }).click();
+}
+
+async function openWeek(page: Page, offset: number) {
+	await page.getByRole("button", { name: "Plan ahead" }).click();
+	await page
+		.getByRole("combobox", { name: "Show plan for" })
+		.selectOption("__all");
+	await page
+		.getByRole("combobox", { name: "Choose a week" })
+		.selectOption(weekStart(offset));
+}
+
+function occurrence(page: Page, date: string, task: string) {
+	return page
+		.getByRole("region", {
+			name: format(date, { weekday: "long", month: "long", day: "numeric" }),
+		})
+		.getByRole("article")
+		.filter({ hasText: task });
+}
+
+async function expectAssignee(
+	page: Page,
+	date: string,
+	task: string,
+	name: string,
+) {
+	await expect(
+		occurrence(page, date, task)
+			.getByRole("combobox", { name: `Assignment for ${task}` })
+			.locator("option:checked"),
+	).toHaveText(`Automatic · ${name}`);
+}
+
+async function openOwnSchedule(page: Page) {
+	await openTeam(page);
+	await page
+		.getByRole("button", { name: "Working schedule for Playwright Member" })
+		.click();
+	return page.getByRole("dialog", {
+		name: "Working schedule · Playwright Member",
+	});
+}
+
+test("an administrator records military service and the plan shows typed cover", async ({
+	page,
+}) => {
+	await signIn(page, "admin@example.com", "admin123");
+	await resetSchedule(page);
+	const wednesday = addDays(weekStart(2), 2);
+
+	await openTeam(page);
+	const form = page.locator("form.absence-form");
+	await form.getByLabel("Person").selectOption(memberId);
+	await form.getByLabel("Reason").selectOption("military");
+	await form.getByLabel("From", { exact: true }).fill(wednesday);
+	await form.getByLabel("Through").fill(wednesday);
+	await form.getByLabel("Note (optional)").fill("Refresher course");
+	await form.getByRole("button", { name: "Add absence" }).click();
+	await expect(page.getByRole("status")).toHaveText("Absence added.");
+	const row = page.getByRole("article", {
+		name: absenceName("Military / civil service", wednesday, wednesday),
+	});
+	await expect(row).toContainText("Refresher course");
+
+	await openWeek(page, 2);
+	await expect(occurrence(page, wednesday, dailyTask)).toContainText(
+		"Covering for Playwright Member · Military / civil service",
+	);
+	await expectAssignee(page, wednesday, dailyTask, "Cover Colleague");
+	await expectAssignee(
+		page,
+		addDays(wednesday, -1),
+		dailyTask,
+		"Playwright Member",
+	);
+});
+
+test("a team member records a sick day, changes it to a holiday and removes it", async ({
+	page,
+}) => {
+	await signIn(page, "member@example.com", "member123");
+	await resetSchedule(page);
+	const tuesday = addDays(weekStart(3), 1);
+	const wednesday = addDays(tuesday, 1);
+
+	await openTeam(page);
+	const form = page.locator("form.absence-form");
+	await form.getByLabel("Reason").selectOption("sick");
+	await form.getByLabel("From", { exact: true }).fill(tuesday);
+	await form.getByLabel("Through").fill(tuesday);
+	await form.getByRole("button", { name: "Add absence" }).click();
+	const sickRow = page.getByRole("article", {
+		name: absenceName("Sick", tuesday, tuesday),
+	});
+	await expect(sickRow).toBeVisible();
+
+	await sickRow.getByRole("button", { name: "Edit absence" }).click();
+	const dialog = page.getByRole("dialog", { name: "Edit absence" });
+	await dialog.getByLabel("Reason").selectOption("vacation");
+	await dialog.getByLabel("Through").fill(wednesday);
+	await dialog.getByRole("button", { name: "Save absence" }).click();
+	await expect(page.getByRole("status")).toHaveText("Absence updated.");
+	await expect(sickRow).toHaveCount(0);
+	const holidayRow = page.getByRole("article", {
+		name: absenceName("Holiday", tuesday, wednesday),
+	});
+	await expect(holidayRow).toBeVisible();
+
+	await openWeek(page, 3);
+	for (const date of [tuesday, wednesday]) {
+		await expect(occurrence(page, date, dailyTask)).toContainText(
+			"Covering for Playwright Member · Holiday",
+		);
+		await expectAssignee(page, date, dailyTask, "Cover Colleague");
+	}
+
+	await openTeam(page);
+	await holidayRow.getByRole("button", { name: "Remove absence" }).click();
+	await expect(holidayRow).toHaveCount(0);
+	await openWeek(page, 3);
+	await expectAssignee(page, tuesday, dailyTask, "Playwright Member");
+});
+
+test("working hours hand a timed task outside them to cover", async ({
+	page,
+}) => {
+	await signIn(page, "member@example.com", "member123");
+	await resetSchedule(page);
+	const monday = weekStart(4);
+
+	await openWeek(page, 4);
+	await expectAssignee(page, monday, eveningTask, "Playwright Member");
+
+	const dialog = await openOwnSchedule(page);
+	const pattern = dialog.getByRole("group", { name: /^Pattern 1/ });
+	await pattern.getByRole("checkbox", { name: "All day" }).uncheck();
+	await pattern.getByLabel("From", { exact: true }).fill("08:00");
+	await pattern.getByLabel("To", { exact: true }).fill("17:00");
+	await expect(pattern).toHaveAccessibleName(
+		"Pattern 1 · Mon–Fri · 08:00–17:00",
+	);
+	await dialog.getByRole("button", { name: "Save schedule" }).click();
+	await expect(page.getByRole("status")).toHaveText(
+		"Working schedule saved for Playwright Member.",
+	);
+	await expect(
+		page.getByRole("button", {
+			name: "Working schedule for Playwright Member",
+		}),
+	).toHaveText("Mon–Fri · 08:00–17:00");
+
+	await openWeek(page, 4);
+	await expect(occurrence(page, monday, eveningTask)).toContainText(
+		"Covering · Playwright Member is not scheduled to work",
+	);
+	await expectAssignee(page, monday, eveningTask, "Cover Colleague");
+	await expectAssignee(page, monday, dailyTask, "Playwright Member");
+});
+
+test("alternating-week patterns decide which weeks someone works", async ({
+	page,
+}) => {
+	await signIn(page, "admin@example.com", "admin123");
+	await resetSchedule(page);
+	const weekA = weekStart(5);
+	const weekB = weekStart(6);
+
+	await openTeam(page);
+	await page
+		.getByRole("button", { name: "Working schedule for Playwright Member" })
+		.click();
+	const dialog = page.getByRole("dialog", {
+		name: "Working schedule · Playwright Member",
+	});
+	const first = dialog.getByRole("group", { name: /^Pattern 1/ });
+	await first.getByLabel("Repeat every (weeks)").fill("2");
+	await first.getByLabel("Valid from").fill(weekA);
+
+	await dialog.getByRole("button", { name: "Add pattern" }).click();
+	const second = dialog.getByRole("group", { name: /^Pattern 2/ });
+	for (const day of ["Mon", "Tue", "Wed", "Thu"]) {
+		// The weekday checkboxes are visually hidden behind their chip labels.
+		await second.getByText(day, { exact: true }).click();
+		await expect(second.getByRole("checkbox", { name: day })).not.toBeChecked();
+	}
+	await second.getByLabel("Repeat every (weeks)").fill("2");
+	await second.getByLabel("Valid from").fill(weekB);
+	await expect(second).toHaveAccessibleName("Pattern 2 · Fri · every 2 weeks");
+	await dialog.getByRole("button", { name: "Save schedule" }).click();
+	await expect(
+		page.getByRole("button", {
+			name: "Working schedule for Playwright Member",
+		}),
+	).toHaveText("Mon–Fri · every 2 weeks + Fri · every 2 weeks");
+
+	await openWeek(page, 5);
+	await expectAssignee(page, weekA, dailyTask, "Playwright Member");
+	await expectAssignee(page, addDays(weekA, 4), dailyTask, "Playwright Member");
+	await page.getByRole("button", { name: "Next week" }).click();
+	await expect(occurrence(page, weekB, dailyTask)).toContainText(
+		"Covering · Playwright Member is not scheduled to work",
+	);
+	await expectAssignee(page, weekB, dailyTask, "Cover Colleague");
+	await expectAssignee(page, addDays(weekB, 4), dailyTask, "Playwright Member");
+});
+
+test("calendar changes add a day off and an extra working day", async ({
+	page,
+}) => {
+	await signIn(page, "member@example.com", "member123");
+	await resetSchedule(page);
+	const thursday = addDays(weekStart(7), 3);
+	const saturday = addDays(weekStart(7), 5);
+	const longDate = (date: string) =>
+		format(date, {
+			weekday: "long",
+			month: "long",
+			day: "numeric",
+			year: "numeric",
+		});
+
+	const dialog = await openOwnSchedule(page);
+	for (const [date, mode, status] of [
+		[thursday, "Day off", "Off"],
+		[saturday, "Working", "All day"],
+	] as const) {
+		const day = dialog.getByRole("button", { name: longDate(date) });
+		while ((await day.count()) === 0)
+			await dialog.getByRole("button", { name: "Next month" }).click();
+		await day.click();
+		await expect(day).toHaveAttribute("aria-pressed", "true");
+		await dialog.getByRole("radio", { name: mode, exact: true }).check();
+		await expect(day).toContainText(status);
+	}
+	await dialog.getByRole("button", { name: "Save schedule" }).click();
+	await expect(
+		page.getByRole("button", {
+			name: "Working schedule for Playwright Member",
+		}),
+	).toHaveText("Mon–Fri · 2 calendar changes");
+
+	await openWeek(page, 7);
+	await expect(occurrence(page, thursday, dailyTask)).toContainText(
+		"Covering · Playwright Member is not scheduled to work",
+	);
+	await expectAssignee(page, thursday, dailyTask, "Cover Colleague");
+	await expectAssignee(
+		page,
+		addDays(thursday, 1),
+		dailyTask,
+		"Playwright Member",
+	);
+	await expectAssignee(page, saturday, dailyTask, "Playwright Member");
+	await expectAssignee(
+		page,
+		addDays(saturday, 1),
+		dailyTask,
+		"Cover Colleague",
+	);
+});
+
+test("team members cannot change a colleague's schedule or absences", async ({
+	page,
+}) => {
+	await signIn(page, "member@example.com", "member123");
+	await openTeam(page);
+	await expect(
+		page.getByRole("button", { name: "Working schedule for Cover Colleague" }),
+	).toBeDisabled();
+
+	const statuses = await page.evaluate(async () => {
+		const send = (path: string, method: string, body?: unknown) =>
+			fetch(path, {
+				method,
+				headers: { "Content-Type": "application/json" },
+				body: body === undefined ? undefined : JSON.stringify(body),
+			}).then((response) => response.status);
+		const own = {
+			id: `permission-${crypto.randomUUID()}`,
+			memberId: "playwright-member",
+			type: "training",
+			startDate: "2027-03-01",
+			endDate: "2027-03-01",
+			note: "",
+		};
+		return {
+			colleagueSchedule: await send("/api/team/cover-member/schedule", "PUT", {
+				rules: [],
+				exceptions: [],
+			}),
+			colleagueAbsence: await send("/api/absences", "POST", {
+				...own,
+				id: `colleague-${crypto.randomUUID()}`,
+				memberId: "cover-member",
+			}),
+			ownAbsence: await send("/api/absences", "POST", own),
+			moveToColleague: await send(`/api/absences/${own.id}`, "PUT", {
+				...own,
+				memberId: "cover-member",
+			}),
+			removeOwn: await send(`/api/absences/${own.id}`, "DELETE"),
+		};
+	});
+	expect(statuses).toEqual({
+		colleagueSchedule: 403,
+		colleagueAbsence: 403,
+		ownAbsence: 200,
+		moveToColleague: 403,
+		removeOwn: 200,
+	});
+});
+
+test("the API rejects malformed schedules, absences and plan data", async ({
+	page,
+}) => {
+	await signIn(page, "admin@example.com", "admin123");
+	const statuses = await page.evaluate(async (id) => {
+		const send = (path: string, method: string, body: unknown) =>
+			fetch(path, {
+				method,
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+			}).then((response) => response.status);
+		const rule = {
+			id: "weekly",
+			weekdays: [0, 1, 2, 3, 4],
+			startTime: null,
+			endTime: null,
+			intervalWeeks: 1,
+			startDate: "2026-01-05",
+			endDate: null,
+		};
+		const schedule = (patch: object) =>
+			send(`/api/team/${id}/schedule`, "PUT", {
+				rules: [{ ...rule, ...patch }],
+				exceptions: [],
+			});
+		const absence = (patch: object) =>
+			send("/api/absences", "POST", {
+				id: `bad-${crypto.randomUUID()}`,
+				memberId: id,
+				type: "vacation",
+				startDate: "2027-04-01",
+				endDate: "2027-04-01",
+				note: "",
+				...patch,
+			});
+		const state = await fetch("/api/state").then((response) => response.json());
+		const withMember = (patch: object) =>
+			send("/api/state", "PUT", {
+				...state,
+				team: state.team.map((member: { id: string }) =>
+					member.id === id ? { ...member, ...patch } : member,
+				),
+			});
+		return {
+			weekdayOutOfRange: await schedule({ weekdays: [7] }),
+			duplicateWeekday: await schedule({ weekdays: [1, 1] }),
+			startTimeOnly: await schedule({ startTime: "08:00" }),
+			invertedHours: await schedule({ startTime: "17:00", endTime: "08:00" }),
+			badTime: await schedule({ startTime: "8am", endTime: "17:00" }),
+			zeroInterval: await schedule({ intervalWeeks: 0 }),
+			fractionalInterval: await schedule({ intervalWeeks: 1.5 }),
+			impossibleDate: await schedule({ startDate: "2026-02-30" }),
+			unknownReason: await absence({ type: "holiday" }),
+			reversedDates: await absence({ endDate: "2027-03-01" }),
+			longNote: await absence({ note: "x".repeat(181) }),
+			paddedName: await withMember({ name: " Playwright Member " }),
+			valid: await schedule({}),
+		};
+	}, memberId);
+	// 422: rejected by the request schema; 400: rejected by the app's own validation.
+	expect(statuses).toEqual({
+		weekdayOutOfRange: 422,
+		duplicateWeekday: 422,
+		startTimeOnly: 400,
+		invertedHours: 400,
+		badTime: 422,
+		zeroInterval: 422,
+		fractionalInterval: 422,
+		impossibleDate: 400,
+		unknownReason: 422,
+		reversedDates: 400,
+		longNote: 422,
+		paddedName: 400,
+		valid: 200,
+	});
+});

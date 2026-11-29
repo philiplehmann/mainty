@@ -1,28 +1,5 @@
 import { expect, test } from "@playwright/test";
-
-async function signIn(
-	page: import("@playwright/test").Page,
-	email: string,
-	password: string,
-) {
-	await page.goto("/");
-	await page
-		.getByRole("button", { name: "Continue with organization SSO" })
-		.click();
-	await page.waitForURL("**/realms/maintenance/protocol/openid-connect/auth**");
-	await page.locator("#username").fill(email);
-	await page.locator("#password").fill(password);
-	await page.locator("#kc-login").click();
-	await page.waitForURL("http://localhost:3100/**");
-	await expect
-		.poll(async () =>
-			page.evaluate(async () =>
-				fetch("/api/test/identity").then((response) => response.status),
-			),
-		)
-		.toBe(200);
-	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-}
+import { signIn } from "./auth";
 
 test("loads the planner shell and renders sign-in when unauthenticated", async ({
 	page,
@@ -68,6 +45,9 @@ test("Keycloak administrator signs in and reaches the planner", async ({
 	await signIn(page, "admin@example.com", "admin123");
 	await expect(page.getByText("Administrator", { exact: false })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+	await expect(
+		page.getByRole("combobox", { name: "Show plan for" }),
+	).toHaveValue("__all");
 
 	const session = await page.evaluate(async () => {
 		const response = await fetch("/api/session");
@@ -82,6 +62,15 @@ test("verified roster email links the Keycloak member and opens planner access",
 	await signIn(page, "member@example.com", "member123");
 	await expect(page.getByText("Team member", { exact: false })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+	await expect(
+		page.getByRole("combobox", { name: "Show plan for" }),
+	).toHaveValue("playwright-member");
+	await page
+		.getByRole("combobox", { name: "Show plan for" })
+		.selectOption("__all");
+	await expect(
+		page.getByRole("combobox", { name: "Show plan for" }),
+	).toHaveValue("__all");
 
 	const [session, _state, linkedAccount] = await page.evaluate(async () => {
 		return Promise.all([

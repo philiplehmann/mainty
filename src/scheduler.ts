@@ -1,87 +1,38 @@
+import { absenceOn, isWorkingAt } from "./availability";
+import {
+	addDaysISO,
+	getMondayISO,
+	getWeekdayIndex,
+	weeksBetween,
+} from "./dates";
 import type {
+	AbsenceType,
 	AssignmentPolicy,
 	MaintenanceState,
 	PlannedOccurrence,
 	Weekday,
 } from "./types";
 
-const DAY_MS = 86_400_000;
-const WEEK_MS = 7 * DAY_MS;
+export { addDaysISO, getMondayISO, getWeekdayIndex };
 
-function utcDate(value: string): Date {
-	const [year, month, day] = value.split("-").map(Number);
-	return new Date(Date.UTC(year, month - 1, day));
-}
+type Unavailability =
+	| { kind: "inactive" }
+	| { kind: "absence"; absenceType: AbsenceType }
+	| { kind: "non-working" };
 
-function toISODate(date: Date): string {
-	return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
-}
-
-export function addDaysISO(value: string, days: number): string {
-	const date = utcDate(value);
-	date.setUTCDate(date.getUTCDate() + days);
-	return toISODate(date);
-}
-
-export function getMondayISO(value: string | Date): string {
-	const date =
-		typeof value === "string"
-			? utcDate(value)
-			: new Date(
-					Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()),
-				);
-	const daysSinceMonday = (date.getUTCDay() + 6) % 7;
-	date.setUTCDate(date.getUTCDate() - daysSinceMonday);
-	return toISODate(date);
-}
-
-function mondayIndex(date: string): Weekday {
-	return ((utcDate(date).getUTCDay() + 6) % 7) as Weekday;
-}
-
-export function getWeekdayIndex(date: string): Weekday {
-	return mondayIndex(date);
-}
-
-function weeksBetween(startMonday: string, endMonday: string): number {
-	return Math.floor(
-		(utcDate(endMonday).getTime() - utcDate(startMonday).getTime()) / WEEK_MS,
-	);
-}
-
-function isAbsent(
+/** Why a member cannot take an occurrence, or null when they can. */
+function unavailability(
 	state: MaintenanceState,
 	memberId: string,
 	date: string,
-): boolean {
-	return state.absences.some(
-		(absence) =>
-			absence.memberId === memberId &&
-			absence.startDate <= date &&
-			absence.endDate >= date,
-	);
-}
-
-function isAvailable(
-	state: MaintenanceState,
-	memberId: string,
-	date: string,
-): boolean {
+	time: string | null,
+): Unavailability | null {
 	const member = state.team.find((candidate) => candidate.id === memberId);
-	return Boolean(
-		member?.active &&
-			member.workingDays.includes(mondayIndex(date)) &&
-			!isAbsent(state, memberId, date),
-	);
-}
-
-function isNotAbsentAndActive(
-	state: MaintenanceState,
-	memberId: string,
-	date: string,
-): boolean {
-	const member = state.team.find((candidate) => candidate.id === memberId);
-	return Boolean(member?.active && !isAbsent(state, memberId, date));
+	if (!member?.active) return { kind: "inactive" };
+	const absence = absenceOn(state.absences, memberId, date);
+	if (absence) return { kind: "absence", absenceType: absence.type };
+	if (!isWorkingAt(member.schedule, date, time)) return { kind: "non-working" };
+	return null;
 }
 
 function getPolicy(
@@ -103,7 +54,7 @@ function occurrenceOrdinal(
 ): number {
 	const weekdays = [...task.weekdays].sort((left, right) => left - right);
 	const activeWeeksBefore = Math.ceil(taskWeekIndex / intervalWeeks);
-	const firstWeekDay = mondayIndex(task.startDate);
+	const firstWeekDay = getWeekdayIndex(task.startDate);
 	const firstWeekOccurrences = weekdays.filter(
 		(day) => day >= firstWeekDay,
 	).length;
@@ -122,10 +73,11 @@ function chooseAvailableMember(
 	roster: string[],
 	startingIndex: number,
 	date: string,
+	time: string | null,
 ): string | null {
 	for (let offset = 0; offset < roster.length; offset += 1) {
 		const memberId = roster[(startingIndex + offset) % roster.length];
-		if (isAvailable(state, memberId, date)) return memberId;
+		if (!unavailability(state, memberId, date, time)) return memberId;
 	}
 	return null;
 }
@@ -152,25 +104,20 @@ export function buildPlan(
 		);
 		if (roster.length === 0) continue;
 
-		const taskAnchorMonday = getMondayISO(task.startDate);
-		const policyAnchorMonday = getMondayISO(policy.anchorDate);
 		const selectedWeekdays = new Set<number>(task.weekdays);
 
 		for (let offset = 0; offset < dayCount; offset += 1) {
 			const date = addDaysISO(startMonday, offset);
 			if (date < task.startDate || date < policy.anchorDate) continue;
 
-			const weekday = mondayIndex(date);
+			const weekday = getWeekdayIndex(date);
 			if (!selectedWeekdays.has(weekday)) continue;
 
-			const taskWeekIndex = weeksBetween(taskAnchorMonday, getMondayISO(date));
+			const taskWeekIndex = weeksBetween(task.startDate, date);
 			if (taskWeekIndex < 0 || taskWeekIndex % task.intervalWeeks !== 0)
 				continue;
 
-			const policyWeekIndex = weeksBetween(
-				policyAnchorMonday,
-				getMondayISO(date),
-			);
+			const policyWeekIndex = weeksBetween(policy.anchorDate, date);
 			if (policyWeekIndex < 0) continue;
 
 			const rotationIndex =
@@ -188,33 +135,44 @@ export function buildPlan(
 			const plannedMemberId = roster[plannedIndex];
 			const id = `${task.id}:${date}`;
 			const record = state.occurrences[id];
-			const overrideId = record?.assigneeOverrideId;
-			let assignedMemberId: string | null = null;
-			let assignmentSource: PlannedOccurrence["assignmentSource"] = "planned";
+			// Overrides pointing at removed or inactive people fall back to the plan.
+			const overrideId =
+				record?.assigneeOverrideId &&
+				state.team.some(
+					(member) => member.id === record.assigneeOverrideId && member.active,
+				)
+					? record.assigneeOverrideId
+					: null;
+			const intendedMemberId = overrideId ?? plannedMemberId;
+			const intendedBlock = unavailability(
+				state,
+				intendedMemberId,
+				date,
+				task.time,
+			);
+			let assignedMemberId: string | null;
+			let assignmentSource: PlannedOccurrence["assignmentSource"];
 
-			if (overrideId && isNotAbsentAndActive(state, overrideId, date)) {
+			if (overrideId && intendedBlock?.kind !== "absence") {
+				// An explicit assignment wins over working hours, but not over absences.
 				assignedMemberId = overrideId;
-				assignmentSource = isAvailable(state, overrideId, date)
-					? "manual"
-					: "non-working";
+				assignmentSource = intendedBlock ? "non-working" : "manual";
 			} else {
 				const overrideIndex = overrideId ? roster.indexOf(overrideId) : -1;
-				const fallbackIndex = overrideIndex >= 0 ? overrideIndex : plannedIndex;
 				assignedMemberId = chooseAvailableMember(
 					state,
 					roster,
-					fallbackIndex,
+					overrideIndex >= 0 ? overrideIndex : plannedIndex,
 					date,
+					task.time,
 				);
-				assignmentSource = assignedMemberId
-					? assignedMemberId === plannedMemberId && !overrideId
+				assignmentSource = !assignedMemberId
+					? "uncovered"
+					: !intendedBlock
 						? "planned"
-						: !state.team
-									.find((member) => member.id === plannedMemberId)
-									?.workingDays.includes(weekday)
+						: intendedBlock.kind === "non-working"
 							? "non-working"
-							: "absence"
-					: "uncovered";
+							: "absence";
 			}
 
 			occurrences.push({
@@ -227,6 +185,9 @@ export function buildPlan(
 				date,
 				plannedMemberId,
 				assignedMemberId,
+				unavailableMemberId: intendedBlock ? intendedMemberId : null,
+				absenceType:
+					intendedBlock?.kind === "absence" ? intendedBlock.absenceType : null,
 				assignmentSource,
 				completed: record?.completed ?? false,
 			});

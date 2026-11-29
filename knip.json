@@ -1,8 +1,7 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
-	"entry": ["e2e/start-stack.ts"],
+	"entry": ["src/**/*.test.ts"],
 	"ignoreIssues": {
-		"src/scheduler.test.ts": ["files"],
 		"src/types.ts": ["exports"],
 		"src/auth.ts": ["exports"],
 		"src/db/repository.ts": ["exports"],

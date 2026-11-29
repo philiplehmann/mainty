@@ -48,3 +48,28 @@ export function putMaintenanceState(state: MaintenanceState): Promise<{
 		body: JSON.stringify(state),
 	});
 }
+
+/** Sends a targeted change; a 409 conflict resolves with the latest state. */
+export async function sendChange(
+	path: string,
+	method: "POST" | "PUT" | "DELETE",
+	body?: unknown,
+): Promise<{ conflict: boolean; state: MaintenanceState }> {
+	const response = await fetch(apiUrl(path), {
+		method,
+		credentials: "include",
+		headers: {
+			Accept: "application/json",
+			...(body === undefined ? {} : { "Content-Type": "application/json" }),
+		},
+		body: body === undefined ? undefined : JSON.stringify(body),
+	});
+	const result = (await response.json().catch(() => null)) as {
+		conflict?: boolean;
+		state?: MaintenanceState;
+		error?: string;
+	} | null;
+	if (!result?.state || (!response.ok && response.status !== 409))
+		throw new Error(result?.error ?? `Request failed (${response.status}).`);
+	return { conflict: Boolean(result.conflict), state: result.state };
+}
