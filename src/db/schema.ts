@@ -16,12 +16,13 @@ import {
 	unique,
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { absenceTypeValues } from "../types";
+import { absenceTypeValues, orgRoleValues } from "../types";
 import { authUser } from "./auth-schema";
 
 export const absenceType = pgEnum("absence_type", absenceTypeValues);
 export const assignmentMode = pgEnum("assignment_mode", ["fixed", "rotation"]);
 export const rotationCycle = pgEnum("rotation_cycle", ["week", "occurrence"]);
+export const orgRole = pgEnum("org_role", orgRoleValues);
 
 /** Non-empty, no surrounding whitespace, at most `max` characters. */
 function trimmedText(column: AnyPgColumn, max: number): SQL {
@@ -41,35 +42,58 @@ function timeWindow(start: AnyPgColumn, end: AnyPgColumn): SQL {
 	return sql`(${start} IS NULL AND ${end} IS NULL) OR (${start} IS NOT NULL AND ${end} IS NOT NULL AND ${start} < ${end})`;
 }
 
-export const appMetadata = pgTable(
-	"app_metadata",
+/** A tenant: every plan record belongs to exactly one organization. */
+export const organizations = pgTable(
+	"organizations",
 	{
-		id: integer("id").primaryKey(),
+		id: text("id").primaryKey(),
+		name: text("name").notNull(),
+		/** Optimistic-concurrency counter for the organization's plan. */
 		revision: integer("revision").notNull().default(0),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
-		check("app_metadata_singleton", sql`${table.id} = 1`),
-		check("app_metadata_revision", sql`${table.revision} >= 0`),
+		check("organizations_id", trimmedText(table.id, 120)),
+		check("organizations_name", trimmedText(table.name, 100)),
+		check("organizations_revision", sql`${table.revision} >= 0`),
 	],
 );
+
+function organizationId() {
+	return text("organization_id")
+		.notNull()
+		.references(() => organizations.id, { onDelete: "cascade" });
+}
 
 export const teamMembers = pgTable(
 	"team_members",
 	{
 		id: text("id").primaryKey(),
+		organizationId: organizationId(),
 		name: text("name").notNull(),
 		email: text("email"),
 		userId: text("user_id").references(() => authUser.id, {
 			onDelete: "set null",
 		}),
+		role: orgRole("role").notNull().default("member"),
 		active: boolean("active").notNull().default(true),
 		sortOrder: integer("sort_order").notNull().default(0),
 	},
 	(table) => [
-		uniqueIndex("team_members_user_id_unique").on(table.userId),
-		uniqueIndex("team_members_email_lower_unique").on(
+		uniqueIndex("team_members_org_user_unique").on(
+			table.organizationId,
+			table.userId,
+		),
+		uniqueIndex("team_members_org_email_lower_unique").on(
+			table.organizationId,
 			sql`lower(${table.email})`,
 		),
+		uniqueIndex("team_members_one_owner")
+			.on(table.organizationId)
+			.where(sql`${table.role} = 'owner'`),
+		index("team_members_user_idx").on(table.userId),
 		check("team_members_id", trimmedText(table.id, 120)),
 		check("team_members_name", trimmedText(table.name, 80)),
 		check(
@@ -81,6 +105,10 @@ export const teamMembers = pgTable(
 			"team_members_linked_email",
 			sql`${table.userId} IS NULL OR ${table.email} IS NOT NULL`,
 		),
+		check(
+			"team_members_owner_linked",
+			sql`${table.role} <> 'owner' OR (${table.userId} IS NOT NULL AND ${table.active})`,
+		),
 	],
 );
 
@@ -88,12 +116,14 @@ export const taskGroups = pgTable(
 	"task_groups",
 	{
 		id: text("id").primaryKey(),
+		organizationId: organizationId(),
 		name: text("name").notNull(),
 		policyMode: assignmentMode("policy_mode").notNull(),
 		rotationCycle: rotationCycle("rotation_cycle").notNull(),
 		anchorDate: date("anchor_date", { mode: "string" }).notNull(),
 	},
 	(table) => [
+		index("task_groups_org_idx").on(table.organizationId),
 		check("task_groups_id", trimmedText(table.id, 120)),
 		check("task_groups_name", trimmedText(table.name, 100)),
 	],
@@ -123,6 +153,7 @@ export const tasks = pgTable(
 	"maintenance_tasks",
 	{
 		id: text("id").primaryKey(),
+		organizationId: organizationId(),
 		title: text("title").notNull(),
 		description: text("description").notNull().default(""),
 		groupId: text("group_id").references(() => taskGroups.id, {
@@ -137,6 +168,7 @@ export const tasks = pgTable(
 		time: time("time_of_day"),
 	},
 	(table) => [
+		index("maintenance_tasks_org_idx").on(table.organizationId),
 		index("maintenance_tasks_group_idx").on(table.groupId),
 		check("maintenance_tasks_id", trimmedText(table.id, 120)),
 		check("maintenance_tasks_title", trimmedText(table.title, 160)),
@@ -184,6 +216,7 @@ export const absences = pgTable(
 	"absences",
 	{
 		id: text("id").primaryKey(),
+		organizationId: organizationId(),
 		memberId: text("member_id")
 			.notNull()
 			.references(() => teamMembers.id, { onDelete: "cascade" }),
@@ -194,6 +227,7 @@ export const absences = pgTable(
 		note: text("reason").notNull().default(""),
 	},
 	(table) => [
+		index("absences_org_idx").on(table.organizationId),
 		index("absences_member_date_idx").on(
 			table.memberId,
 			table.startDate,
@@ -288,10 +322,12 @@ export const teams = pgTable(
 	"teams",
 	{
 		id: text("id").primaryKey(),
+		organizationId: organizationId(),
 		name: text("name").notNull(),
 		shareAbsences: boolean("share_absences").notNull().default(true),
 	},
 	(table) => [
+		index("teams_org_idx").on(table.organizationId),
 		check("teams_id", trimmedText(table.id, 120)),
 		check("teams_name", trimmedText(table.name, 100)),
 	],

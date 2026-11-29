@@ -1,125 +1,158 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { App } from "../App";
-import { fetchMaintenanceState, fetchSession } from "../lib/api";
-import { getMondayISO } from "../scheduler";
+import { createOrganization } from "../lib/api";
+import { sessionQuery } from "../lib/session";
+import { SignInPage } from "../SignInPage";
+import type { OrgRole } from "../types";
 
-const maintenanceStateQuery = {
-	queryKey: ["maintenance-state"] as const,
-	queryFn: fetchMaintenanceState,
-	refetchInterval: 30_000,
+const roleLabels: Record<OrgRole, string> = {
+	owner: "Owner",
+	admin: "Administrator",
+	member: "Team member",
 };
 
 export const Route = createFileRoute("/")({
 	ssr: false,
+	/** `choose` shows the picker even when the user belongs to one organization. */
+	validateSearch: (search: Record<string, unknown>): { choose?: boolean } =>
+		search.choose === true || search.choose === "true" ? { choose: true } : {},
 	component: IndexPage,
 });
 
 function IndexPage() {
-	const queryClient = useQueryClient();
-	const {
-		data: initialState,
-		isPending,
-		error,
-	} = useQuery(maintenanceStateQuery);
-	const { data: session, isPending: sessionPending } = useQuery({
-		queryKey: ["session"],
-		queryFn: () =>
-			fetchSession().catch((cause: unknown) => ({
-				user: null,
-				viewer: null,
-				error:
-					cause instanceof Error
-						? cause.message
-						: "Sign in to access the planner.",
-			})),
-	});
-	const initialToday = new Date().toISOString().slice(0, 10);
-	if (isPending || sessionPending)
-		return (
-			<div className="p-8 text-sm text-stone-500">
-				Loading maintenance plan…
-			</div>
-		);
-	if (!session?.viewer) {
-		if (initialState)
-			queryClient.removeQueries({ queryKey: ["maintenance-state"] });
-		return <SignInPage error={session?.error} />;
-	}
-	if (error || !initialState) {
+	const { choose } = Route.useSearch();
+	const { data: session, isPending, error } = useQuery(sessionQuery);
+	if (isPending)
+		return <div className="p-8 text-sm text-stone-500">Loading…</div>;
+	if (error)
 		return (
 			<div className="p-8 text-sm text-red-700">
 				{error instanceof Error
 					? error.message
-					: "Unable to load the maintenance plan."}
+					: "Unable to load your session."}
 			</div>
 		);
-	}
+	if (!session?.user) return <SignInPage />;
+	const [only] = session.organizations;
+	if (!choose && only && session.organizations.length === 1)
+		return <Navigate to="/o/$orgId" params={{ orgId: only.id }} replace />;
 	return (
-		<App
-			initialState={initialState}
-			initialWeek={getMondayISO(initialToday)}
-			initialToday={initialToday}
-			viewer={session.viewer}
+		<OrganizationPicker
+			email={session.user.email}
+			organizations={session.organizations}
 		/>
 	);
 }
 
-function SignInPage({ error }: { error?: string }) {
-	const [signInError, setSignInError] = useState<string | undefined>(undefined);
+function OrganizationPicker({
+	email,
+	organizations,
+}: {
+	email: string;
+	organizations: { id: string; name: string; role: OrgRole }[];
+}) {
+	const queryClient = useQueryClient();
+	const navigate = Route.useNavigate();
+	const [name, setName] = useState("");
+	const create = useMutation({
+		mutationFn: createOrganization,
+		onSuccess: async ({ organization }) => {
+			await queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey });
+			await navigate({
+				to: "/o/$orgId",
+				params: { orgId: organization.id },
+			});
+		},
+	});
 	return (
-		<main className="grid min-h-screen place-items-center p-6">
-			<section className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-7 shadow-sm">
+		<main className="grid min-h-screen place-items-center bg-stone-50 p-6">
+			<section className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-7 shadow-sm">
 				<p className="text-xs font-bold uppercase tracking-widest text-emerald-700">
 					Maintenance planner
 				</p>
 				<h1 className="mt-2 text-xl font-bold text-slate-800">
-					Sign in to continue
+					Choose an organization
 				</h1>
-				{(signInError ?? error) && (
-					<p className="mt-3 text-sm text-red-700">{signInError ?? error}</p>
+				{organizations.length ? (
+					<ul className="mt-5 grid gap-2 p-0">
+						{organizations.map((organization) => (
+							<li key={organization.id} className="list-none">
+								<Link
+									to="/o/$orgId"
+									params={{ orgId: organization.id }}
+									className="flex items-center justify-between rounded-lg border border-stone-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50/40"
+								>
+									<span className="truncate">{organization.name}</span>
+									<span className="ml-3 whitespace-nowrap text-[11px] font-medium text-stone-500">
+										{roleLabels[organization.role]}
+									</span>
+								</Link>
+							</li>
+						))}
+					</ul>
+				) : (
+					<p className="mt-3 text-sm leading-6 text-stone-500">
+						You don’t belong to an organization yet. Create one below, or ask an
+						administrator to add <strong>{email}</strong> to theirs.
+					</p>
 				)}
+				<form
+					className="mt-6 grid gap-2 border-t border-stone-100 pt-5"
+					onSubmit={(event) => {
+						event.preventDefault();
+						const trimmed = name.trim();
+						if (trimmed) create.mutate(trimmed);
+					}}
+				>
+					<label
+						htmlFor="organization-name"
+						className="text-xs font-semibold text-stone-600"
+					>
+						New organization
+					</label>
+					<div className="flex gap-2">
+						<input
+							id="organization-name"
+							required
+							maxLength={100}
+							value={name}
+							onChange={(event) => setName(event.currentTarget.value)}
+							placeholder="e.g. Facilities Zurich"
+							className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 px-3 text-sm"
+						/>
+						<button
+							type="submit"
+							disabled={create.isPending}
+							className="rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white disabled:opacity-60"
+						>
+							Create
+						</button>
+					</div>
+					{create.error && (
+						<p className="m-0 text-sm text-red-700">
+							{create.error instanceof Error
+								? create.error.message
+								: "The organization could not be created."}
+						</p>
+					)}
+					<p className="m-0 text-[11px] leading-5 text-stone-400">
+						You become its owner and can invite others by adding their email to
+						the team.
+					</p>
+				</form>
 				<button
 					type="button"
 					onClick={async () => {
-						setSignInError(undefined);
-						try {
-							const configResponse = await fetch("/api/config");
-							const config = (await configResponse.json()) as {
-								oidcConfigured: boolean;
-								oidcDomain: string | null;
-							};
-							if (!config.oidcConfigured || !config.oidcDomain)
-								throw new Error("OIDC sign-in is not configured yet.");
-							const result = (await fetch("/api/auth/sign-in/sso", {
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({
-									domain: config.oidcDomain,
-									callbackURL: "/",
-									requestSignUp: true,
-								}),
-							}).then((response) => response.json())) as {
-								url?: string;
-								message?: string;
-							};
-							if (result.url) window.location.assign(result.url);
-							else
-								throw new Error(
-									result.message ?? "OIDC sign-in could not be started.",
-								);
-						} catch (cause) {
-							setSignInError(
-								cause instanceof Error
-									? cause.message
-									: "Could not start sign-in.",
-							);
-						}
+						await fetch("/api/auth/sign-out", {
+							method: "POST",
+							credentials: "include",
+						});
+						window.location.assign("/");
 					}}
-					className="mt-6 w-full rounded-lg bg-emerald-800 px-4 py-3 text-sm font-semibold text-white"
+					className="mt-5 text-xs font-semibold text-stone-500"
 				>
-					Continue with organization SSO
+					Sign out
 				</button>
 			</section>
 		</main>

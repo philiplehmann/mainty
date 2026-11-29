@@ -1,5 +1,31 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./auth";
+
+const orgApi = "/api/orgs/playwright-org";
+
+/** Calls the API from the signed-in page and returns the status and JSON body. */
+function call(
+	page: Page,
+	path: string,
+	method = "GET",
+	body?: unknown,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+	return page.evaluate(
+		async ({ path, method, body }) => {
+			const response = await fetch(path, {
+				method,
+				headers:
+					body === undefined ? {} : { "Content-Type": "application/json" },
+				body: body === undefined ? undefined : JSON.stringify(body),
+			});
+			return {
+				status: response.status,
+				body: await response.json().catch(() => ({})),
+			};
+		},
+		{ path, method, body },
+	);
+}
 
 test("loads the planner shell and renders sign-in when unauthenticated", async ({
 	page,
@@ -20,16 +46,18 @@ test("loads the planner shell and renders sign-in when unauthenticated", async (
 test("REST endpoints return JSON through the Vite dev origin", async ({
 	request,
 }) => {
-	for (const path of ["/api/session", "/api/state", "/api/config"]) {
+	for (const path of ["/api/session", `${orgApi}/state`, "/api/config"]) {
 		const response = await request.get(path);
 		expect(response.headers()["content-type"]).toContain("application/json");
 		const body = await response.json();
 		expect(body).toBeTruthy();
 	}
 
-	const stateResponse = await request.get("/api/state");
+	const stateResponse = await request.get(`${orgApi}/state`);
 	expect(stateResponse.status()).toBe(401);
 	expect(await stateResponse.text()).not.toMatch(/<!doctype html>/i);
+	const orgsResponse = await request.get("/api/orgs");
+	expect(orgsResponse.status()).toBe(401);
 });
 
 test("unknown routes show the app not-found page", async ({ page }) => {
@@ -39,29 +67,36 @@ test("unknown routes show the app not-found page", async ({ page }) => {
 	).toBeVisible();
 });
 
-test("Keycloak administrator signs in and reaches the planner", async ({
-	page,
-}) => {
+test("the seeded owner signs in and reaches the planner", async ({ page }) => {
 	await signIn(page, "admin@example.com", "admin123");
-	await expect(page.getByText("Administrator", { exact: false })).toBeVisible();
-	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+	await page.waitForURL("**/o/playwright-org");
+	await expect(page.getByText("Owner", { exact: false }).first()).toBeVisible();
+	await expect(
+		page.getByRole("combobox", { name: "Switch organization" }),
+	).toHaveValue("playwright-org");
 	await expect(
 		page.getByRole("combobox", { name: "Show plan for" }),
-	).toHaveValue("__all");
+	).toHaveValue("playwright-admin");
 
-	const session = await page.evaluate(async () => {
-		const response = await fetch("/api/session");
-		return response.json();
-	});
-	expect(session.viewer.isAdmin).toBe(true);
+	const session = await call(page, "/api/session");
+	expect(session.body.organizations).toEqual([
+		{
+			id: "playwright-org",
+			name: "Playwright Org",
+			role: "owner",
+			teamMemberId: "playwright-admin",
+		},
+	]);
+	const org = await call(page, `${orgApi}/state`);
+	expect((org.body.viewer as { isAdmin: boolean }).isAdmin).toBe(true);
 });
 
-test("verified roster email links the Keycloak member and opens planner access", async ({
+test("verified roster email links the member to their organization only", async ({
 	page,
 }) => {
 	await signIn(page, "member@example.com", "member123");
+	await page.waitForURL("**/o/playwright-org");
 	await expect(page.getByText("Team member", { exact: false })).toBeVisible();
-	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 	await expect(
 		page.getByRole("combobox", { name: "Show plan for" }),
 	).toHaveValue("playwright-member");
@@ -71,18 +106,57 @@ test("verified roster email links the Keycloak member and opens planner access",
 	await expect(
 		page.getByRole("combobox", { name: "Show plan for" }),
 	).toHaveValue("__all");
+	await expect(page.getByText("Other org secret task")).toHaveCount(0);
 
-	const [session, _state, linkedAccount] = await page.evaluate(async () => {
-		return Promise.all([
-			fetch("/api/session").then((response) => response.json()),
-			fetch("/api/state").then((response) => response.json()),
-			fetch("/api/test/linked-member").then((response) => response.json()),
-		]);
-	});
-	expect(session.viewer?.isAdmin).toBe(false);
-	expect(session.viewer?.teamMemberId).toBe("playwright-member");
-	expect(linkedAccount.linked).toBe(true);
-	expect(linkedAccount.linkedTeamMemberId).toBe("playwright-member");
+	const session = await call(page, "/api/session");
+	expect(session.body.organizations).toEqual([
+		{
+			id: "playwright-org",
+			name: "Playwright Org",
+			role: "member",
+			teamMemberId: "playwright-member",
+		},
+	]);
+	const org = await call(page, `${orgApi}/state`);
+	const viewer = org.body.viewer as { isAdmin: boolean; teamMemberId: string };
+	expect(viewer.isAdmin).toBe(false);
+	expect(viewer.teamMemberId).toBe("playwright-member");
+
+	// Another organization's data and admin actions stay out of reach.
+	expect((await call(page, "/api/orgs/other-org/state")).status).toBe(404);
+	expect(
+		(
+			await call(page, "/api/orgs/other-org/absences", "POST", {
+				id: `cross-${Date.now()}`,
+				memberId: "other-colleague",
+				type: "other",
+				startDate: "2027-01-01",
+				endDate: "2027-01-01",
+				note: "",
+			})
+		).status,
+	).toBe(404);
+	expect(
+		(
+			await call(page, `${orgApi}/members/cover-member/role`, "PUT", {
+				role: "admin",
+			})
+		).status,
+	).toBe(403);
+	expect(
+		(
+			await call(page, `${orgApi}/transfer-ownership`, "POST", {
+				memberId: "playwright-member",
+			})
+		).status,
+	).toBe(403);
+	expect((await call(page, orgApi, "DELETE")).status).toBe(403);
+	await page.goto("/o/other-org");
+	await expect(
+		page.getByText(
+			"This organization doesn’t exist or you’re not a member of it.",
+		),
+	).toBeVisible();
 });
 
 test("team members can record their own absence but cannot manage the roster", async ({
@@ -92,10 +166,15 @@ test("team members can record their own absence but cannot manage the roster", a
 	await page.getByRole("button", { name: "Team & absences" }).click();
 	await expect(page.getByRole("button", { name: "Add absence" })).toBeVisible();
 	await expect(page.getByPlaceholder("Add a team member")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Rename" })).toHaveCount(0);
 
-	const before = await page.evaluate(
-		async () => (await (await fetch("/api/state")).json()).absences.length,
-	);
+	const absenceCount = async () =>
+		(
+			(await call(page, `${orgApi}/state`)).body.state as {
+				absences: unknown[];
+			}
+		).absences.length;
+	const before = await absenceCount();
 	await page.locator('input[name="startDate"]').fill("2026-10-12");
 	await page.locator('input[name="endDate"]').fill("2026-10-12");
 	await expect(page.locator('input[name="memberId"]')).toHaveValue(
@@ -103,31 +182,141 @@ test("team members can record their own absence but cannot manage the roster", a
 	);
 	const saveResponse = page.waitForResponse(
 		(response) =>
-			response.url().endsWith("/api/absences") &&
+			response.url().endsWith(`${orgApi}/absences`) &&
 			response.request().method() === "POST",
 	);
 	await page.getByRole("button", { name: "Add absence" }).click();
 	const saved = await saveResponse;
 	expect(saved.status(), await saved.text()).toBe(200);
-	await expect
-		.poll(async () =>
-			page.evaluate(
-				async () => (await (await fetch("/api/state")).json()).absences.length,
-			),
-		)
-		.toBe(before + 1);
+	await expect.poll(absenceCount).toBe(before + 1);
 
-	const deniedTeamEdit = await page.evaluate(async () => {
-		const state = await fetch("/api/state").then((response) => response.json());
-		const person = state.team.find(
-			(member: { id: string }) => member.id === "playwright-member",
-		);
-		person.email = "attacker@example.com";
-		return fetch("/api/state", {
-			method: "PUT",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify(state),
-		}).then((response) => response.status);
+	const { state } = (await call(page, `${orgApi}/state`)).body as {
+		state: { team: { id: string; email: string; role: string }[] };
+	};
+	const person = state.team.find((member) => member.id === "playwright-member");
+	if (!person) throw new Error("Seeded member is missing.");
+	person.email = "attacker@example.com";
+	expect((await call(page, `${orgApi}/state`, "PUT", state)).status).toBe(403);
+	person.email = "member@example.com";
+	person.role = "owner";
+	expect((await call(page, `${orgApi}/state`, "PUT", state)).status).toBe(403);
+});
+
+test("any user can create an organization and becomes its owner", async ({
+	page,
+}) => {
+	await signIn(page, "member@example.com", "member123");
+	await page
+		.getByRole("combobox", { name: "Switch organization" })
+		.selectOption("__choose");
+	await expect(
+		page.getByRole("heading", { name: "Choose an organization" }),
+	).toBeVisible();
+	const name = `Member Org ${Date.now()}`;
+	await page.getByLabel("New organization").fill(name);
+	await page.getByRole("button", { name: "Create" }).click();
+	await page.waitForURL("**/o/org-*");
+	await expect(page.getByText("Owner", { exact: false }).first()).toBeVisible();
+	const orgId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+
+	const own = await call(page, `/api/orgs/${orgId}/state`);
+	const ownState = own.body.state as {
+		team: { email: string; role: string; accountLinked: boolean }[];
+		tasks: unknown[];
+	};
+	expect(ownState.tasks).toEqual([]);
+	expect(ownState.team).toHaveLength(1);
+	expect(ownState.team[0]).toMatchObject({
+		email: "member@example.com",
+		role: "owner",
+		accountLinked: true,
 	});
-	expect(deniedTeamEdit).toBe(403);
+	// The member is still only a team member in the organization they were added to.
+	const session = await call(page, "/api/session");
+	expect(
+		(session.body.organizations as { id: string; role: string }[]).map(
+			(organization) => [organization.id, organization.role],
+		),
+	).toEqual(
+		expect.arrayContaining([
+			["playwright-org", "member"],
+			[orgId, "owner"],
+		]),
+	);
+
+	page.once("dialog", (dialog) => dialog.accept(name));
+	await page.getByRole("button", { name: "Team & absences" }).click();
+	await page.getByRole("button", { name: "Delete organization" }).click();
+	await expect(
+		page.getByRole("heading", { name: "Choose an organization" }),
+	).toBeVisible();
+	expect((await call(page, `/api/orgs/${orgId}/state`)).status).toBe(404);
+});
+
+test("the owner changes roles and transfers ownership", async ({ page }) => {
+	await signIn(page, "admin@example.com", "admin123");
+	await page.waitForURL("**/o/playwright-org");
+
+	// The owner's email can change (they stay linked); other linked emails stay locked.
+	const withEmail = async (memberId: string, email: string) => {
+		const { state } = (await call(page, `${orgApi}/state`)).body as {
+			state: { team: { id: string; email: string | null }[] };
+		};
+		const member = state.team.find((person) => person.id === memberId);
+		if (member) member.email = email;
+		return call(page, `${orgApi}/state`, "PUT", state);
+	};
+	const renamed = await withEmail("playwright-admin", "owner@example.com");
+	expect(renamed.status).toBe(200);
+	expect(
+		(
+			renamed.body.state as { team: { id: string; accountLinked: boolean }[] }
+		).team.find((person) => person.id === "playwright-admin")?.accountLinked,
+	).toBe(true);
+	expect(
+		(await withEmail("playwright-member", "other@example.com")).status,
+	).toBe(403);
+	expect(
+		(await withEmail("playwright-admin", "admin@example.com")).status,
+	).toBe(200);
+
+	await page.reload();
+	await page.getByRole("button", { name: "Team & absences" }).click();
+	await page
+		.getByRole("combobox", { name: "Playwright Member role" })
+		.selectOption("admin");
+	await expect(
+		page.getByText("Playwright Member is now an administrator."),
+	).toBeVisible();
+
+	page.once("dialog", (dialog) => dialog.accept());
+	await page
+		.getByRole("combobox", { name: "New owner" })
+		.selectOption("playwright-member");
+	await page.getByRole("button", { name: "Transfer ownership" }).click();
+	await expect(
+		page.getByText("Playwright Member now owns the organization."),
+	).toBeVisible();
+	await expect(page.getByText(/ · Administrator$/)).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "Delete organization" }),
+	).toHaveCount(0);
+
+	// Hand ownership back so the other tests keep their seeded roles.
+	await page.context().clearCookies();
+	await signIn(page, "member@example.com", "member123");
+	expect(
+		(
+			await call(page, `${orgApi}/transfer-ownership`, "POST", {
+				memberId: "playwright-admin",
+			})
+		).status,
+	).toBe(200);
+	expect(
+		(
+			await call(page, `${orgApi}/members/playwright-member/role`, "PUT", {
+				role: "member",
+			})
+		).status,
+	).toBe(200);
 });

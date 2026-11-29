@@ -21,6 +21,5 @@ export const e2eEnv = {
 	OIDC_DOMAIN: "example.com",
 	OIDC_CLIENT_ID: "maintenance-planner",
 	OIDC_CLIENT_SECRET: "maintenance-local-client-secret",
-	ADMIN_EMAILS: "admin@example.com",
 	PLAYWRIGHT_TEST: "1",
 };

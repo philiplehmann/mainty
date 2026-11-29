@@ -1,10 +1,23 @@
 import { sql } from "bun";
 
-await sql`INSERT INTO app_metadata (id, revision) VALUES (1, 0) ON CONFLICT (id) DO NOTHING`;
+// An owner must be linked to an account, so the administrator's user exists up
+// front; verified SSO sign-in links the Keycloak identity to it by email.
 await sql`
-	INSERT INTO team_members (id, name, email, active, sort_order)
-	VALUES ('playwright-member', 'Playwright Member', 'member@example.com', true, 0),
-		('cover-member', 'Cover Colleague', NULL, true, 1)
+	INSERT INTO "user" (id, name, email, email_verified)
+	VALUES ('seed-admin-user', 'Playwright Admin', 'admin@example.com', true)
+	ON CONFLICT (id) DO NOTHING
+`;
+await sql`
+	INSERT INTO organizations (id, name) VALUES ('playwright-org', 'Playwright Org'),
+		('other-org', 'Other Org')
+	ON CONFLICT (id) DO NOTHING
+`;
+await sql`
+	INSERT INTO team_members (id, organization_id, name, email, role, active, sort_order, user_id)
+	VALUES ('playwright-member', 'playwright-org', 'Playwright Member', 'member@example.com', 'member', true, 0, NULL),
+		('cover-member', 'playwright-org', 'Cover Colleague', NULL, 'member', true, 1, NULL),
+		('playwright-admin', 'playwright-org', 'Playwright Admin', 'admin@example.com', 'owner', true, 2, 'seed-admin-user'),
+		('other-colleague', 'other-org', 'Other Colleague', NULL, 'member', true, 0, NULL)
 	ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email,
 	active = true, sort_order = EXCLUDED.sort_order
 `;
@@ -17,8 +30,8 @@ await sql`
 `;
 // Playwright Member owns every occurrence; Cover Colleague is the backup.
 await sql`
-	INSERT INTO task_groups (id, name, policy_mode, rotation_cycle, anchor_date)
-	VALUES ('playwright-group', 'Availability checks', 'fixed', 'week', '2026-01-05')
+	INSERT INTO task_groups (id, organization_id, name, policy_mode, rotation_cycle, anchor_date)
+	VALUES ('playwright-group', 'playwright-org', 'Availability checks', 'fixed', 'week', '2026-01-05')
 	ON CONFLICT (id) DO NOTHING
 `;
 await sql`
@@ -27,21 +40,24 @@ await sql`
 	ON CONFLICT DO NOTHING
 `;
 await sql`
-	INSERT INTO maintenance_tasks (id, title, description, group_id, weekdays, interval_weeks, start_date)
-	VALUES ('daily-check', 'Daily availability check', '', 'playwright-group',
+	INSERT INTO maintenance_tasks (id, organization_id, title, description, group_id, weekdays, interval_weeks, start_date)
+	VALUES ('daily-check', 'playwright-org', 'Daily availability check', '', 'playwright-group',
 		ARRAY[0, 1, 2, 3, 4, 5, 6]::smallint[], 1, '2026-01-05')
 	ON CONFLICT (id) DO NOTHING
 `;
 await sql`
-	INSERT INTO maintenance_tasks (id, title, description, policy_mode,
+	INSERT INTO maintenance_tasks (id, organization_id, title, description, policy_mode,
 		policy_rotation_cycle, policy_anchor_date, weekdays, interval_weeks, start_date, time_of_day)
-	VALUES ('evening-check', 'Evening check', '', 'fixed', 'week', '2026-01-05',
-		ARRAY[0]::smallint[], 1, '2026-01-05', '19:00')
+	VALUES ('evening-check', 'playwright-org', 'Evening check', '', 'fixed', 'week', '2026-01-05',
+		ARRAY[0]::smallint[], 1, '2026-01-05', '19:00'),
+		('other-secret-task', 'other-org', 'Other org secret task', '', 'fixed', 'week', '2026-01-05',
+		ARRAY[0]::smallint[], 1, '2026-01-05', NULL)
 	ON CONFLICT (id) DO NOTHING
 `;
 await sql`
 	INSERT INTO task_policy_members (task_id, member_id, position)
-	VALUES ('evening-check', 'playwright-member', 0), ('evening-check', 'cover-member', 1)
+	VALUES ('evening-check', 'playwright-member', 0), ('evening-check', 'cover-member', 1),
+		('other-secret-task', 'other-colleague', 0)
 	ON CONFLICT DO NOTHING
 `;
 await sql.close();

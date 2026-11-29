@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import {
 	absenceTypes,
 	isValidTime,
@@ -15,8 +15,8 @@ import type {
 import { db } from "./client";
 import {
 	absences,
-	appMetadata,
 	occurrenceRecords,
+	organizations,
 	taskGroupMembers,
 	taskGroups,
 	taskPolicyMembers,
@@ -56,24 +56,61 @@ function rosters(
 	return byOwner;
 }
 
-export async function loadState(): Promise<MaintenanceState> {
+export class OrganizationNotFoundError extends Error {
+	constructor() {
+		super("Organization not found.");
+	}
+}
+
+/** Loads one organization's plan. */
+export async function loadState(orgId: string): Promise<MaintenanceState> {
 	// Keep database requests sequential; Bun's native SQL adapter has had issues with
 	// multiple concurrent queries over the same connection pool.
-	const metadataRows = await db
-		.select()
-		.from(appMetadata)
-		.where(eq(appMetadata.id, 1));
+	const [organization] = await db
+		.select({ revision: organizations.revision })
+		.from(organizations)
+		.where(eq(organizations.id, orgId));
+	if (!organization) throw new OrganizationNotFoundError();
+	const orgMemberIds = db
+		.select({ id: teamMembers.id })
+		.from(teamMembers)
+		.where(eq(teamMembers.organizationId, orgId));
+	const orgTaskIds = db
+		.select({ id: tasks.id })
+		.from(tasks)
+		.where(eq(tasks.organizationId, orgId));
+	const orgGroupIds = db
+		.select({ id: taskGroups.id })
+		.from(taskGroups)
+		.where(eq(taskGroups.organizationId, orgId));
+	const orgTeamIds = db
+		.select({ id: teams.id })
+		.from(teams)
+		.where(eq(teams.organizationId, orgId));
 	const memberRows = await db
 		.select()
 		.from(teamMembers)
+		.where(eq(teamMembers.organizationId, orgId))
 		.orderBy(teamMembers.sortOrder, teamMembers.name);
-	const groupRows = await db.select().from(taskGroups).orderBy(taskGroups.name);
-	const taskRows = await db.select().from(tasks).orderBy(tasks.title);
+	const groupRows = await db
+		.select()
+		.from(taskGroups)
+		.where(eq(taskGroups.organizationId, orgId))
+		.orderBy(taskGroups.name);
+	const taskRows = await db
+		.select()
+		.from(tasks)
+		.where(eq(tasks.organizationId, orgId))
+		.orderBy(tasks.title);
 	const absenceRows = await db
 		.select()
 		.from(absences)
+		.where(eq(absences.organizationId, orgId))
 		.orderBy(absences.startDate, absences.endDate);
-	const occurrenceRows = await db.select().from(occurrenceRecords);
+	const occurrenceRows = await db
+		.select()
+		.from(occurrenceRecords)
+		.where(inArray(occurrenceRecords.taskId, orgTaskIds));
 	const groupRosters = rosters(
 		await db
 			.select({
@@ -81,6 +118,7 @@ export async function loadState(): Promise<MaintenanceState> {
 				memberId: taskGroupMembers.memberId,
 			})
 			.from(taskGroupMembers)
+			.where(inArray(taskGroupMembers.groupId, orgGroupIds))
 			.orderBy(taskGroupMembers.groupId, taskGroupMembers.position),
 	);
 	const taskRosters = rosters(
@@ -90,9 +128,14 @@ export async function loadState(): Promise<MaintenanceState> {
 				memberId: taskPolicyMembers.memberId,
 			})
 			.from(taskPolicyMembers)
+			.where(inArray(taskPolicyMembers.taskId, orgTaskIds))
 			.orderBy(taskPolicyMembers.taskId, taskPolicyMembers.position),
 	);
-	const teamRows = await db.select().from(teams).orderBy(teams.name);
+	const teamRows = await db
+		.select()
+		.from(teams)
+		.where(eq(teams.organizationId, orgId))
+		.orderBy(teams.name);
 	const teamRosters = rosters(
 		await db
 			.select({
@@ -100,15 +143,18 @@ export async function loadState(): Promise<MaintenanceState> {
 				memberId: teamMemberships.memberId,
 			})
 			.from(teamMemberships)
+			.where(inArray(teamMemberships.teamId, orgTeamIds))
 			.orderBy(teamMemberships.teamId, teamMemberships.memberId),
 	);
 	const ruleRows = await db
 		.select()
 		.from(workRules)
+		.where(inArray(workRules.memberId, orgMemberIds))
 		.orderBy(workRules.memberId, workRules.sortOrder);
 	const exceptionRows = await db
 		.select()
 		.from(workExceptions)
+		.where(inArray(workExceptions.memberId, orgMemberIds))
 		.orderBy(workExceptions.memberId, workExceptions.date);
 
 	const schedules = new Map<string, WorkSchedule>();
@@ -152,12 +198,13 @@ export async function loadState(): Promise<MaintenanceState> {
 
 	return {
 		schemaVersion: 1,
-		revision: metadataRows[0]?.revision ?? 0,
+		revision: organization.revision,
 		team: memberRows.map((row) => ({
 			id: row.id,
 			name: row.name,
 			email: row.email,
 			accountLinked: row.userId !== null,
+			role: row.role,
 			active: row.active,
 			schedule: schedules.get(row.id) ?? { rules: [], exceptions: [] },
 		})),
@@ -381,7 +428,56 @@ export type SaveStateResult =
 	| { ok: true; state: MaintenanceState }
 	| { ok: false; state: MaintenanceState };
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Record IDs are global primary keys; refuse IDs that another organization already
+ * uses so one tenant can never overwrite, delete or reference another tenant's
+ * rows. Together with validateState (every reference must point into the same
+ * state), this keeps rosters, absences and overrides inside one organization.
+ */
+async function assertIdsBelongTo(
+	tx: Transaction,
+	orgId: string,
+	state: MaintenanceState,
+): Promise<void> {
+	const checks = [
+		{ table: teamMembers, ids: state.team.map((row) => row.id) },
+		{ table: taskGroups, ids: state.groups.map((row) => row.id) },
+		{ table: tasks, ids: state.tasks.map((row) => row.id) },
+		{ table: teams, ids: state.teams.map((row) => row.id) },
+		{ table: absences, ids: state.absences.map((row) => row.id) },
+	];
+	for (const { table, ids } of checks) {
+		if (!ids.length) continue;
+		const [taken] = await tx
+			.select({ id: table.id })
+			.from(table)
+			.where(and(inArray(table.id, ids), ne(table.organizationId, orgId)))
+			.limit(1);
+		if (taken) throw new Error(`The ID “${taken.id}” is already in use.`);
+	}
+}
+
+/** The owner must stay on the roster and active; ownership moves only by transfer. */
+function ownerError(
+	current: MaintenanceState,
+	incoming: MaintenanceState,
+): string | null {
+	for (const owner of current.team.filter(
+		(person) => person.role === "owner",
+	)) {
+		const next = incoming.team.find((person) => person.id === owner.id);
+		if (!next)
+			return `${owner.name} owns this organization and cannot be removed.`;
+		if (!next.active)
+			return `${owner.name} owns this organization and cannot be deactivated.`;
+	}
+	return null;
+}
+
 export async function saveState(
+	orgId: string,
 	incoming: MaintenanceState,
 ): Promise<SaveStateResult> {
 	const validationError = validateState(incoming);
@@ -390,18 +486,22 @@ export async function saveState(
 	let conflict = false;
 	await db.transaction(async (tx) => {
 		const lockedRows = await tx
-			.select({ revision: appMetadata.revision })
-			.from(appMetadata)
-			.where(eq(appMetadata.id, 1))
+			.select({ revision: organizations.revision })
+			.from(organizations)
+			.where(eq(organizations.id, orgId))
 			.for("update");
 		const revision = lockedRows[0]?.revision;
+		if (revision === undefined) throw new OrganizationNotFoundError();
 
-		if (revision === undefined || revision !== incoming.revision) {
+		if (revision !== incoming.revision) {
 			conflict = true;
 			return;
 		}
 
-		const current = await loadState();
+		const current = await loadState(orgId);
+		const ownerProblem = ownerError(current, incoming);
+		if (ownerProblem) throw new Error(ownerProblem);
+		await assertIdsBelongTo(tx, orgId, incoming);
 
 		for (const [index, person] of incoming.team.entries()) {
 			const previousIndex = current.team.findIndex(
@@ -412,11 +512,17 @@ export async function saveState(
 				const [persisted] = await tx
 					.select({ userId: teamMembers.userId })
 					.from(teamMembers)
-					.where(eq(teamMembers.id, person.id));
+					.where(
+						and(
+							eq(teamMembers.id, person.id),
+							eq(teamMembers.organizationId, orgId),
+						),
+					);
 				await tx
 					.insert(teamMembers)
 					.values({
 						id: person.id,
+						organizationId: orgId,
 						name: person.name,
 						email: person.email?.trim().toLowerCase() ?? null,
 						active: person.active,
@@ -432,6 +538,7 @@ export async function saveState(
 							active: person.active,
 							sortOrder: index,
 						},
+						setWhere: eq(teamMembers.organizationId, orgId),
 					});
 			}
 			if (!previous || !same(previous.schedule, person.schedule)) {
@@ -487,8 +594,12 @@ export async function saveState(
 			};
 			await tx
 				.insert(taskGroups)
-				.values({ id: group.id, ...values })
-				.onConflictDoUpdate({ target: taskGroups.id, set: values });
+				.values({ id: group.id, organizationId: orgId, ...values })
+				.onConflictDoUpdate({
+					target: taskGroups.id,
+					set: values,
+					setWhere: eq(taskGroups.organizationId, orgId),
+				});
 		}
 		for (const group of changedGroups)
 			await tx.insert(taskGroupMembers).values(
@@ -518,8 +629,12 @@ export async function saveState(
 				};
 				await tx
 					.insert(tasks)
-					.values({ id: task.id, ...values })
-					.onConflictDoUpdate({ target: tasks.id, set: values });
+					.values({ id: task.id, organizationId: orgId, ...values })
+					.onConflictDoUpdate({
+						target: tasks.id,
+						set: values,
+						setWhere: eq(tasks.organizationId, orgId),
+					});
 				await tx
 					.delete(taskPolicyMembers)
 					.where(eq(taskPolicyMembers.taskId, task.id));
@@ -542,8 +657,12 @@ export async function saveState(
 			const values = { name: team.name, shareAbsences: team.shareAbsences };
 			await tx
 				.insert(teams)
-				.values({ id: team.id, ...values })
-				.onConflictDoUpdate({ target: teams.id, set: values });
+				.values({ id: team.id, organizationId: orgId, ...values })
+				.onConflictDoUpdate({
+					target: teams.id,
+					set: values,
+					setWhere: eq(teams.organizationId, orgId),
+				});
 			await tx
 				.delete(teamMemberships)
 				.where(eq(teamMemberships.teamId, team.id));
@@ -556,7 +675,9 @@ export async function saveState(
 		}
 		for (const team of current.teams) {
 			if (!incoming.teams.some((candidate) => candidate.id === team.id)) {
-				await tx.delete(teams).where(eq(teams.id, team.id));
+				await tx
+					.delete(teams)
+					.where(and(eq(teams.id, team.id), eq(teams.organizationId, orgId)));
 			}
 		}
 
@@ -567,7 +688,7 @@ export async function saveState(
 			if (!previous || !same(previous, absence)) {
 				await tx
 					.insert(absences)
-					.values(absence)
+					.values({ ...absence, organizationId: orgId })
 					.onConflictDoUpdate({
 						target: absences.id,
 						set: {
@@ -577,6 +698,7 @@ export async function saveState(
 							endDate: absence.endDate,
 							note: absence.note,
 						},
+						setWhere: eq(absences.organizationId, orgId),
 					});
 			}
 		}
@@ -616,40 +738,53 @@ export async function saveState(
 		}
 		for (const absence of current.absences) {
 			if (!incoming.absences.some((candidate) => candidate.id === absence.id)) {
-				await tx.delete(absences).where(eq(absences.id, absence.id));
+				await tx
+					.delete(absences)
+					.where(
+						and(
+							eq(absences.id, absence.id),
+							eq(absences.organizationId, orgId),
+						),
+					);
 			}
 		}
 		for (const task of current.tasks) {
 			if (!incoming.tasks.some((candidate) => candidate.id === task.id)) {
-				await tx.delete(tasks).where(eq(tasks.id, task.id));
+				await tx
+					.delete(tasks)
+					.where(and(eq(tasks.id, task.id), eq(tasks.organizationId, orgId)));
 			}
 		}
 		for (const group of current.groups) {
 			if (!incoming.groups.some((candidate) => candidate.id === group.id)) {
-				await tx.delete(taskGroups).where(eq(taskGroups.id, group.id));
+				await tx
+					.delete(taskGroups)
+					.where(
+						and(
+							eq(taskGroups.id, group.id),
+							eq(taskGroups.organizationId, orgId),
+						),
+					);
 			}
 		}
 		for (const person of current.team) {
 			if (!incoming.team.some((candidate) => candidate.id === person.id)) {
-				await tx.delete(teamMembers).where(eq(teamMembers.id, person.id));
+				await tx
+					.delete(teamMembers)
+					.where(
+						and(
+							eq(teamMembers.id, person.id),
+							eq(teamMembers.organizationId, orgId),
+						),
+					);
 			}
 		}
 
 		await tx
-			.update(appMetadata)
+			.update(organizations)
 			.set({ revision: revision + 1 })
-			.where(eq(appMetadata.id, 1));
+			.where(eq(organizations.id, orgId));
 	});
 
-	return conflict
-		? { ok: false, state: await loadState() }
-		: { ok: true, state: await loadState() };
-}
-
-export async function initializeDatabase(): Promise<void> {
-	await db
-		.insert(appMetadata)
-		.values({ id: 1, revision: 0 })
-		.onConflictDoNothing();
-	console.info("Maintenance plan is ready for in-app setup.");
+	return { ok: !conflict, state: await loadState(orgId) };
 }

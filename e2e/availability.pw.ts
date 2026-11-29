@@ -35,24 +35,27 @@ function absenceName(type: string, start: string, end: string): string {
 /** Restores the default Mon–Fri, all-day schedule through the API. */
 async function resetSchedule(page: Page) {
 	const status = await page.evaluate(async (id) => {
-		const response = await fetch(`/api/team/${id}/schedule`, {
-			method: "PUT",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				rules: [
-					{
-						id: "weekly",
-						weekdays: [0, 1, 2, 3, 4],
-						startTime: null,
-						endTime: null,
-						intervalWeeks: 1,
-						startDate: "2000-01-03",
-						endDate: null,
-					},
-				],
-				exceptions: [],
-			}),
-		});
+		const response = await fetch(
+			`/api/orgs/playwright-org/team/${id}/schedule`,
+			{
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					rules: [
+						{
+							id: "weekly",
+							weekdays: [0, 1, 2, 3, 4],
+							startTime: null,
+							endTime: null,
+							intervalWeeks: 1,
+							startDate: "2000-01-03",
+							endDate: null,
+						},
+					],
+					exceptions: [],
+				}),
+			},
+		);
 		return response.status;
 	}, memberId);
 	expect(status).toBe(200);
@@ -349,21 +352,36 @@ test("team members cannot change a colleague's schedule or absences", async ({
 			note: "",
 		};
 		return {
-			colleagueSchedule: await send("/api/team/cover-member/schedule", "PUT", {
-				rules: [],
-				exceptions: [],
-			}),
-			colleagueAbsence: await send("/api/absences", "POST", {
-				...own,
-				id: `colleague-${crypto.randomUUID()}`,
-				memberId: "cover-member",
-			}),
-			ownAbsence: await send("/api/absences", "POST", own),
-			moveToColleague: await send(`/api/absences/${own.id}`, "PUT", {
-				...own,
-				memberId: "cover-member",
-			}),
-			removeOwn: await send(`/api/absences/${own.id}`, "DELETE"),
+			colleagueSchedule: await send(
+				"/api/orgs/playwright-org/team/cover-member/schedule",
+				"PUT",
+				{
+					rules: [],
+					exceptions: [],
+				},
+			),
+			colleagueAbsence: await send(
+				"/api/orgs/playwright-org/absences",
+				"POST",
+				{
+					...own,
+					id: `colleague-${crypto.randomUUID()}`,
+					memberId: "cover-member",
+				},
+			),
+			ownAbsence: await send("/api/orgs/playwright-org/absences", "POST", own),
+			moveToColleague: await send(
+				`/api/orgs/playwright-org/absences/${own.id}`,
+				"PUT",
+				{
+					...own,
+					memberId: "cover-member",
+				},
+			),
+			removeOwn: await send(
+				`/api/orgs/playwright-org/absences/${own.id}`,
+				"DELETE",
+			),
 		};
 	});
 	expect(statuses).toEqual({
@@ -396,12 +414,12 @@ test("the API rejects malformed schedules, absences and plan data", async ({
 			endDate: null,
 		};
 		const schedule = (patch: object) =>
-			send(`/api/team/${id}/schedule`, "PUT", {
+			send(`/api/orgs/playwright-org/team/${id}/schedule`, "PUT", {
 				rules: [{ ...rule, ...patch }],
 				exceptions: [],
 			});
 		const absence = (patch: object) =>
-			send("/api/absences", "POST", {
+			send("/api/orgs/playwright-org/absences", "POST", {
 				id: `bad-${crypto.randomUUID()}`,
 				memberId: id,
 				type: "vacation",
@@ -410,9 +428,11 @@ test("the API rejects malformed schedules, absences and plan data", async ({
 				note: "",
 				...patch,
 			});
-		const state = await fetch("/api/state").then((response) => response.json());
+		const { state } = await fetch("/api/orgs/playwright-org/state").then(
+			(response) => response.json(),
+		);
 		const withMember = (patch: object) =>
-			send("/api/state", "PUT", {
+			send("/api/orgs/playwright-org/state", "PUT", {
 				...state,
 				team: state.team.map((member: { id: string }) =>
 					member.id === id ? { ...member, ...patch } : member,

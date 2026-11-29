@@ -40,24 +40,44 @@ export const absenceTypeValues = [
 
 export type AbsenceType = (typeof absenceTypeValues)[number];
 
+export const orgRoleValues = ["owner", "admin", "member"] as const;
+
+export type OrgRole = (typeof orgRoleValues)[number];
+
+/** An organization the signed-in user belongs to, with their role in it. */
+export interface OrganizationSummary {
+	id: string;
+	name: string;
+	role: OrgRole;
+	teamMemberId: string;
+}
+
 interface TeamMember {
 	id: string;
 	name: string;
 	email: string | null;
 	accountLinked: boolean;
+	/** Managed through the role and ownership endpoints, never through state saves. */
+	role: OrgRole;
 	active: boolean;
 	schedule: WorkSchedule;
 }
 
-type TeamMemberDraft = Omit<TeamMember, "accountLinked"> & {
+type TeamMemberDraft = Omit<TeamMember, "accountLinked" | "role"> & {
 	accountLinked?: boolean;
+	role?: OrgRole;
 };
 
+/** The signed-in user as seen from inside one organization. */
 export interface Viewer {
 	userId: string;
 	name: string;
 	email: string;
-	teamMemberId: string | null;
+	organizationId: string;
+	organizationName: string;
+	teamMemberId: string;
+	role: OrgRole;
+	/** Owners and admins configure the plan. */
 	isAdmin: boolean;
 }
 

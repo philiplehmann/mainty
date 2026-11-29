@@ -1,12 +1,12 @@
 # Maintenance planner
 
-Maintenance planning app with a Vite-built TanStack Router/React SPA and a Bun/Elysia REST API backed by Drizzle and PostgreSQL. The frontend loads session and planning data through the API using TanStack Query. The app starts with an empty plan: administrators configure team members, availability, tasks, groups, and rotations in the UI. `Technical maintenance.xlsx` is not imported or used to seed defaults. New members start with a Monday–Friday, all-day working schedule that an administrator or the member can change.
+Maintenance planning app with a Vite-built TanStack Router/React SPA and a Bun/Elysia REST API backed by Drizzle and PostgreSQL. The frontend loads session and planning data through the API using TanStack Query. Plans are organized into **organizations**: every team member, task, group, team and absence belongs to exactly one organization, and one login can belong to several organizations with a different role in each. Any signed-in user can create an organization and becomes its owner. A new organization starts with an empty plan: its owner and administrators configure team members, availability, tasks, groups, and rotations in the UI. `Technical maintenance.xlsx` is not imported or used to seed defaults. New members start with a Monday–Friday, all-day working schedule that an administrator or the member can change.
 
 ## Requirements
 
 - Bun 1.4.2
 - Docker Compose (for the included PostgreSQL 18.6 service)
-- An OIDC identity provider, Better Auth secret, and administrator email allowlist
+- An OIDC identity provider and a Better Auth secret
 
 ## Local setup
 
@@ -19,7 +19,7 @@ bun run db:push
 bun run dev
 ```
 
-Open <http://localhost:3000>. Vite serves the SPA with HMR and proxies `/api` to the standalone Elysia API on port 3001. Fresh databases have no people or tasks; the first administrator configures the plan in the app.
+Open <http://localhost:3000>. Vite serves the SPA with HMR and proxies `/api` to the standalone Elysia API on port 3001. Fresh databases have no organizations. After signing in, create one; you become its owner and can add people by email.
 
 The example uses host port `15432` to avoid colliding with other local PostgreSQL services. Change `POSTGRES_PORT` and `DATABASE_URL` together if needed.
 
@@ -37,7 +37,7 @@ The Compose stack imports a test realm at <http://localhost:8080>. Sign into the
 - OIDC discovery: <http://localhost:8080/realms/maintenance/.well-known/openid-configuration>
 - App callback: `http://localhost:3000/api/auth/sso/callback/maintenance-oidc`
 
-These credentials are for local development only. Change the Better Auth secret in `.env`. To test a team-member login, create a member with `member@example.com` in the application first. The administrator login is authorized by `ADMIN_EMAILS` without a team entry.
+These credentials are for local development only. Change the Better Auth secret in `.env`. Sign in as `admin@example.com` and create an organization. To test a team-member login, add a member with `member@example.com` to that organization; the member then sees it after signing in.
 
 ## OIDC configuration
 
@@ -47,7 +47,7 @@ Configure the identity provider to use the redirect URI:
 ${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}
 ```
 
-The provider must return a verified email claim. Sign-in links a user to a team record only when that verified email exactly matches the roster email. Email is normalized to lowercase for matching. The linked user ID is assigned by the server; client state cannot set or change it. A matching email with an existing Better Auth user is linked during verified SSO. Allowlisted administrator email addresses can sign in without team records. Other authenticated identities need a matching team record to access plan data.
+The provider must return a verified email claim in `OIDC_DOMAIN`. Any such identity can sign in; what it can see depends on its organization memberships. A roster entry is linked to a user when its email exactly matches the verified email (normalized to lowercase), in every organization that lists that email: at sign-in, and again whenever the app loads the session, so people added after their last sign-in get access without signing in again. A user can be linked to at most one roster entry per organization. The linked user ID is assigned by the server; client state cannot set or change it.
 
 Required environment variables:
 
@@ -61,12 +61,16 @@ Required environment variables:
 | `OIDC_DISCOVERY_URL` | Optional discovery URL override when the issuer URL is not reachable from the app runtime |
 | `OIDC_DOMAIN` | Email domain accepted for SSO discovery/sign-in |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC client credentials |
-| `ADMIN_EMAILS` | Comma-separated administrator email allowlist |
 
 ## Authorization
 
-- Signed-in administrators can read and configure the plan, manage the roster and account emails, and change individual assignments.
-- Linked team members can read the plan, mark occurrences complete, edit their own working schedule, and add, edit, or remove their own absences. Team members cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
+Roles are per organization and stored on the person's roster entry (`team_members.role`):
+
+- **Owner** (exactly one per organization, always active and linked to an account) has every administrator right and can also transfer ownership to another active, signed-in member (the previous owner stays on as administrator) and delete the organization with everything in it. The creator of an organization is its first owner. A linked member's email is locked to their account (unlink to change it), except the owner's: it can be edited while the owner stays linked to the same account.
+- **Administrators** can read and configure the plan, manage the roster and account emails, change individual assignments, rename the organization, and switch other members between administrator and team member.
+- **Team members** can read the plan, mark occurrences complete, edit their own working schedule, and add, edit, or remove their own absences. They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
+
+All plan routes live under `/api/orgs/:orgId/…` and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:orgId/members/:memberId/role`, `POST /api/orgs/:orgId/transfer-ownership`, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
 - `/api/state` reads and writes require an authorized session. The API independently enforces role restrictions and ignores any submitted user-link state.
 
 ## Availability and scheduling
@@ -85,9 +89,12 @@ Tasks can have an optional due time. A member can take an occurrence when they a
 The database enforces the same rules as the app, so invalid data cannot be written even outside the API:
 
 - Enums for absence reasons, assignment modes and rotation cycles; native `date`/`time` columns.
+- `team_members`, `task_groups`, `maintenance_tasks`, `teams` and `absences` carry an `organization_id`; deleting an organization removes its records. Roster emails and account links are unique per organization, and a partial unique index allows only one owner per organization. Record IDs are global primary keys: a save is rejected if it uses an ID that belongs to another organization, and every reference (rosters, absences, team memberships, assignee overrides) must point into the same organization's plan. These cross-organization rules are enforced by the API, not by composite foreign keys, because `drizzle-kit push` cannot introspect them reliably on PostgreSQL 18.
 - Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions. A person can be on several group rosters. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
 - Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
+
+Migration `0005` moves existing single-tenant data into an organization with ID `default` (named “My organization”) and keeps its revision; `0006` drops the old `app_metadata` table. Existing members become team members and the organization has no owner yet: have the previous administrator sign in once, then run `bun run org:set-owner default <their email>` to make them its owner. Apply both with `drizzle-kit migrate` on databases that hold data.
 
 Migration `0002` converts existing data (roster arrays, `team_members.working_days`, the former `occurrence_id` key); apply it with `drizzle-kit migrate` on databases that hold data. `db:push` alone drops the old columns without copying them.
 

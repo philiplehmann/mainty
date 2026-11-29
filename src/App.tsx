@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -13,11 +14,16 @@ import {
 	workingWindowsOn,
 } from "./availability";
 import {
+	deleteOrganization,
 	fetchCalendarLink,
 	fetchMaintenanceState,
+	orgPath,
 	putMaintenanceState,
+	renameOrganization,
 	rotateCalendarLink,
 	sendChange,
+	setMemberRole,
+	transferOwnership,
 } from "./lib/api";
 import {
 	addDaysISO,
@@ -30,6 +36,8 @@ import type {
 	AbsenceType,
 	AssignmentPolicy,
 	MaintenanceState,
+	OrganizationSummary,
+	OrgRole,
 	PlannedOccurrence,
 	Viewer,
 	Weekday,
@@ -59,6 +67,14 @@ type AppProps = {
 	initialWeek: string;
 	initialToday: string;
 	viewer: Viewer;
+	/** Every organization the signed-in user belongs to, for the switcher. */
+	organizations: OrganizationSummary[];
+};
+
+const roleLabels: Record<OrgRole, string> = {
+	owner: "Owner",
+	admin: "Administrator",
+	member: "Team member",
 };
 type IconName =
 	| "calendar"
@@ -1098,22 +1114,24 @@ function TeamRow({
 }
 
 function CalendarLinkPanel({
+	orgId,
 	onError,
 	onNotice,
 }: {
+	orgId: string;
 	onError: (message: string) => void;
 	onNotice: (message: string) => void;
 }) {
 	const queryClient = useQueryClient();
 	const linkQuery = useQuery({
-		queryKey: ["calendar-link"],
-		queryFn: fetchCalendarLink,
+		queryKey: ["calendar-link", orgId],
+		queryFn: () => fetchCalendarLink(orgId),
 		staleTime: Number.POSITIVE_INFINITY,
 	});
 	const rotate = useMutation({
-		mutationFn: rotateCalendarLink,
+		mutationFn: () => rotateCalendarLink(orgId),
 		onSuccess: (result) => {
-			queryClient.setQueryData(["calendar-link"], result);
+			queryClient.setQueryData(["calendar-link", orgId], result);
 			onNotice("New calendar link created. The old link no longer works.");
 		},
 		onError: (error) =>
@@ -1172,6 +1190,149 @@ function CalendarLinkPanel({
 						covers the past 4 weeks and the next 26 weeks.
 					</p>
 				</div>
+			)}
+		</Panel>
+	);
+}
+
+/** Header menu for switching between the user's organizations. */
+function OrganizationSwitcher({
+	current,
+	organizations,
+}: {
+	current: string;
+	organizations: OrganizationSummary[];
+}) {
+	const navigate = useNavigate();
+	return (
+		<label className="mr-auto flex items-center gap-2 text-xs text-stone-500">
+			<span className="font-semibold uppercase tracking-[.12em] text-[10px]">
+				Organization
+			</span>
+			<select
+				aria-label="Switch organization"
+				value={current}
+				onChange={(event) => {
+					const value = event.currentTarget.value;
+					if (value === "__choose")
+						void navigate({ to: "/", search: { choose: true } });
+					else void navigate({ to: "/o/$orgId", params: { orgId: value } });
+				}}
+				className="h-9 max-w-[260px] rounded-lg border border-stone-200 bg-white px-2.5 text-sm font-semibold text-slate-700"
+			>
+				{organizations.map((organization) => (
+					<option key={organization.id} value={organization.id}>
+						{organization.name}
+					</option>
+				))}
+				<option value="__choose">All organizations / new…</option>
+			</select>
+		</label>
+	);
+}
+
+/** Organization name, ownership and deletion; shown to owners and admins. */
+function OrganizationPanel({
+	state,
+	viewer,
+	saving,
+	onRename,
+	onTransfer,
+	onDelete,
+}: {
+	state: MaintenanceState;
+	viewer: Viewer;
+	saving: boolean;
+	onRename: (name: string) => void;
+	onTransfer: (member: MaintenanceState["team"][number]) => void;
+	onDelete: () => void;
+}) {
+	const isOwner = viewer.role === "owner";
+	const candidates = state.team.filter(
+		(person) =>
+			person.active && person.accountLinked && person.role !== "owner",
+	);
+	const owner = state.team.find((person) => person.role === "owner");
+	return (
+		<Panel
+			title="Organization"
+			subtitle={`Owned by ${owner?.name ?? "nobody yet"}. Owners and administrators configure the plan; the owner can hand over ownership or delete the organization.`}
+		>
+			<form
+				className="flex gap-2"
+				onSubmit={(event) => {
+					event.preventDefault();
+					const name = String(
+						new FormData(event.currentTarget).get("name") ?? "",
+					).trim();
+					if (name && name !== viewer.organizationName) onRename(name);
+				}}
+			>
+				<input
+					name="name"
+					required
+					maxLength={100}
+					aria-label="Organization name"
+					defaultValue={viewer.organizationName}
+					key={viewer.organizationName}
+					className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 px-3 text-sm"
+				/>
+				<Button type="submit" disabled={saving}>
+					Rename
+				</Button>
+			</form>
+			{isOwner && (
+				<>
+					<form
+						className="mt-4 flex gap-2 border-t border-stone-100 pt-4"
+						onSubmit={(event) => {
+							event.preventDefault();
+							const memberId = String(
+								new FormData(event.currentTarget).get("memberId") ?? "",
+							);
+							const member = candidates.find(
+								(candidate) => candidate.id === memberId,
+							);
+							if (member) onTransfer(member);
+						}}
+					>
+						<select
+							name="memberId"
+							aria-label="New owner"
+							required
+							disabled={!candidates.length}
+							className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-3 text-sm"
+						>
+							{candidates.length ? (
+								candidates.map((person) => (
+									<option key={person.id} value={person.id}>
+										{person.name}
+									</option>
+								))
+							) : (
+								<option value="">
+									No other active member has signed in yet
+								</option>
+							)}
+						</select>
+						<Button type="submit" disabled={saving || !candidates.length}>
+							Transfer ownership
+						</Button>
+					</form>
+					<div className="mt-4 flex items-center justify-between gap-3 border-t border-stone-100 pt-4">
+						<p className="m-0 text-[11px] leading-5 text-stone-500">
+							Deleting removes every task, group, team, schedule and absence in
+							this organization.
+						</p>
+						<button
+							type="button"
+							onClick={onDelete}
+							className="whitespace-nowrap rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+						>
+							Delete organization
+						</button>
+					</div>
+				</>
 			)}
 		</Panel>
 	);
@@ -1271,27 +1432,31 @@ function MaintenanceApp({
 	initialWeek,
 	initialToday,
 	viewer,
+	organizations,
 }: AppProps) {
 	const queryClient = useQueryClient();
+	const navigate = useNavigate();
+	const orgId = viewer.organizationId;
+	const stateKey = ["maintenance-state", orgId];
 	const stateQuery = useQuery({
-		queryKey: ["maintenance-state"],
-		queryFn: fetchMaintenanceState,
+		queryKey: stateKey,
+		queryFn: () => fetchMaintenanceState(orgId),
 		initialData: initialState,
 		refetchInterval: 30_000,
 	});
 	const state = stateQuery.data;
 	const [view, setView] = useState<View>("plan");
 	const [selectedWeek, setSelectedWeek] = useState(initialWeek);
-	const [planMemberFilter, setPlanMemberFilter] = useState(
-		viewer.teamMemberId ?? "__all",
-	);
+	const [planMemberFilter, setPlanMemberFilter] = useState(viewer.teamMemberId);
 	const [dialog, setDialog] = useState<DialogState>(null);
 	const [saving, setSaving] = useState(false);
 	const [toast, setToast] = useState<{
 		message: string;
 		error?: boolean;
 	} | null>(null);
-	const saveMutation = useMutation({ mutationFn: putMaintenanceState });
+	const saveMutation = useMutation({
+		mutationFn: (next: MaintenanceState) => putMaintenanceState(orgId, next),
+	});
 
 	useEffect(() => {
 		if (!toast) return;
@@ -1337,7 +1502,7 @@ function MaintenanceApp({
 		try {
 			const result = await request();
 			if (result.conflict) {
-				queryClient.setQueryData(["maintenance-state"], result.state);
+				queryClient.setQueryData(stateKey, result.state);
 				setDialog(null);
 				setToast({
 					message:
@@ -1346,7 +1511,7 @@ function MaintenanceApp({
 				});
 				return false;
 			}
-			queryClient.setQueryData(["maintenance-state"], result.state);
+			queryClient.setQueryData(stateKey, result.state);
 			setDialog(null);
 			setToast({ message });
 			return true;
@@ -1361,6 +1526,23 @@ function MaintenanceApp({
 			return false;
 		} finally {
 			setSaving(false);
+		}
+	}
+
+	/** Role and ownership changes can change the viewer's own role, so reload both. */
+	async function runMembershipChange(
+		request: () => Promise<{ state: MaintenanceState }>,
+		message: string,
+	): Promise<void> {
+		const saved = await run(
+			async () => ({ conflict: false, state: (await request()).state }),
+			message,
+		);
+		if (saved) {
+			await queryClient.invalidateQueries({
+				queryKey: ["organization", orgId],
+			});
+			await queryClient.invalidateQueries({ queryKey: ["session"] });
 		}
 	}
 
@@ -1402,6 +1584,30 @@ function MaintenanceApp({
 		const draft = structuredClone(state);
 		draft.teams = draft.teams.filter((candidate) => candidate.id !== team.id);
 		void save(draft, "Team deleted.");
+	}
+
+	async function deleteCurrentOrganization() {
+		if (
+			window.prompt(
+				`This permanently deletes ${viewer.organizationName} with all its tasks, groups, teams, schedules and absences. Type the organization name to confirm.`,
+			) !== viewer.organizationName
+		)
+			return;
+		try {
+			await deleteOrganization(orgId);
+			queryClient.removeQueries({ queryKey: ["organization", orgId] });
+			queryClient.removeQueries({ queryKey: stateKey });
+			await queryClient.invalidateQueries({ queryKey: ["session"] });
+			await navigate({ to: "/", search: { choose: true } });
+		} catch (error) {
+			setToast({
+				message:
+					error instanceof Error
+						? error.message
+						: "The organization could not be deleted.",
+				error: true,
+			});
+		}
 	}
 
 	function changeWeek(days: number) {
@@ -1538,13 +1744,22 @@ function MaintenanceApp({
 										key={person.id}
 										person={person}
 										readOnly={!viewer.isAdmin}
+										onChangeRole={
+											viewer.isAdmin && person.role !== "owner"
+												? (role) =>
+														void runMembershipChange(
+															() => setMemberRole(orgId, person.id, role),
+															`${person.name} is now ${role === "admin" ? "an administrator" : "a team member"}.`,
+														)
+												: undefined
+										}
 										onEditSchedule={
 											canEditSchedule(person.id)
 												? () => setDialog({ kind: "schedule", id: person.id })
 												: undefined
 										}
 										onUnlink={
-											viewer.isAdmin
+											viewer.isAdmin && person.role !== "owner"
 												? () => {
 														if (
 															!window.confirm(
@@ -1555,7 +1770,10 @@ function MaintenanceApp({
 														void run(
 															() =>
 																sendChange(
-																	`/api/team/${encodeURIComponent(person.id)}/unlink`,
+																	orgPath(
+																		orgId,
+																		`/team/${encodeURIComponent(person.id)}/unlink`,
+																	),
 																	"POST",
 																),
 															"Account unlinked.",
@@ -1593,6 +1811,7 @@ function MaintenanceApp({
 											name,
 											email: String(data.get("email") ?? "").trim() || null,
 											accountLinked: false,
+											role: "member",
 											active: true,
 											schedule: weeklySchedule(),
 										});
@@ -1643,7 +1862,12 @@ function MaintenanceApp({
 											return;
 										}
 										void run(
-											() => sendChange("/api/absences", "POST", absence),
+											() =>
+												sendChange(
+													orgPath(orgId, "/absences"),
+													"POST",
+													absence,
+												),
 											"Absence added.",
 										).then((saved) => saved && form.reset());
 									}}
@@ -1685,7 +1909,10 @@ function MaintenanceApp({
 															void run(
 																() =>
 																	sendChange(
-																		`/api/absences/${encodeURIComponent(absence.id)}`,
+																		orgPath(
+																			orgId,
+																			`/absences/${encodeURIComponent(absence.id)}`,
+																		),
 																		"DELETE",
 																	),
 																"Absence removed; only affected dates were recalculated.",
@@ -1740,12 +1967,39 @@ function MaintenanceApp({
 								</EmptyState>
 							)}
 						</Panel>
-						{viewer.teamMemberId && (
+						<div className="grid gap-4">
 							<CalendarLinkPanel
+								orgId={orgId}
 								onError={(message) => setToast({ message, error: true })}
 								onNotice={(message) => setToast({ message })}
 							/>
-						)}
+							{viewer.isAdmin && (
+								<OrganizationPanel
+									state={state}
+									viewer={viewer}
+									saving={saving}
+									onRename={(name) =>
+										void runMembershipChange(async () => {
+											await renameOrganization(orgId, name);
+											return { state };
+										}, "Organization renamed.")
+									}
+									onTransfer={(member) => {
+										if (
+											!window.confirm(
+												`Make ${member.name} the owner of ${viewer.organizationName}? You will stay on as an administrator.`,
+											)
+										)
+											return;
+										void runMembershipChange(
+											() => transferOwnership(orgId, member.id),
+											`${member.name} now owns the organization.`,
+										);
+									}}
+									onDelete={() => void deleteCurrentOrganization()}
+								/>
+							)}
+						</div>
 					</div>
 				</>
 			);
@@ -2049,8 +2303,12 @@ function MaintenanceApp({
 			</aside>
 			<section className="min-w-0">
 				<header className="flex min-h-[68px] items-center justify-end gap-3 border-b border-stone-200/80 bg-white/80 px-8">
+					<OrganizationSwitcher
+						current={viewer.organizationId}
+						organizations={organizations}
+					/>
 					<span className="text-xs text-stone-500">
-						{viewer.name} · {viewer.isAdmin ? "Administrator" : "Team member"}
+						{viewer.name} · {roleLabels[viewer.role]}
 					</span>
 					<button
 						type="button"
@@ -2134,7 +2392,10 @@ function MaintenanceApp({
 						void run(
 							() =>
 								sendChange(
-									`/api/team/${encodeURIComponent(activeDialogMember.id)}/schedule`,
+									orgPath(
+										orgId,
+										`/team/${encodeURIComponent(activeDialogMember.id)}/schedule`,
+									),
 									"PUT",
 									schedule,
 								),
@@ -2166,7 +2427,10 @@ function MaintenanceApp({
 							void run(
 								() =>
 									sendChange(
-										`/api/absences/${encodeURIComponent(absence.id)}`,
+										orgPath(
+											orgId,
+											`/absences/${encodeURIComponent(absence.id)}`,
+										),
 										"PUT",
 										absence,
 									),
@@ -2676,13 +2940,18 @@ function MemberRow({
 	readOnly,
 	onUnlink,
 	onEditSchedule,
+	onChangeRole,
 }: {
 	person: MaintenanceState["team"][number];
 	onSave: (name: string, email: string, active: boolean) => void;
 	readOnly: boolean;
 	onUnlink?: () => void;
 	onEditSchedule?: () => void;
+	/** Absent for the owner and for viewers who may not change roles. */
+	onChangeRole?: (role: Exclude<OrgRole, "owner">) => void;
 }) {
+	const role = person.role ?? "member";
+	const isOwner = role === "owner";
 	return (
 		<form
 			onSubmit={(event) => {
@@ -2691,7 +2960,8 @@ function MemberRow({
 				onSave(
 					String(data.get("name") ?? "").trim(),
 					String(data.get("email") ?? "").trim(),
-					data.has("active"),
+					// The owner's checkbox is disabled and so missing from the form data.
+					isOwner || data.has("active"),
 				);
 			}}
 			className={`grid gap-2 rounded-lg border p-2.5 ${person.active ? "border-stone-100" : "border-stone-100 bg-stone-50/70"}`}
@@ -2734,6 +3004,25 @@ function MemberRow({
 					<Icon name="clock" size={13} />
 					<span className="truncate">{describeSchedule(person.schedule)}</span>
 				</button>
+				{onChangeRole ? (
+					<select
+						aria-label={`${person.name} role`}
+						value={role}
+						onChange={(event) =>
+							onChangeRole(event.currentTarget.value as "admin" | "member")
+						}
+						className="h-7 rounded-md border border-stone-200 bg-white px-1.5 text-[10px] text-stone-600"
+					>
+						<option value="member">{roleLabels.member}</option>
+						<option value="admin">{roleLabels.admin}</option>
+					</select>
+				) : (
+					<span
+						className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${role === "member" ? "bg-stone-100 text-stone-500" : "bg-emerald-50 text-emerald-800"}`}
+					>
+						{roleLabels[role]}
+					</span>
+				)}
 				<div className="text-[10px] text-stone-500">
 					{person.accountLinked ? "Account linked" : "Not linked"}
 				</div>
@@ -2751,7 +3040,8 @@ function MemberRow({
 						name="active"
 						type="checkbox"
 						defaultChecked={person.active}
-						disabled={readOnly}
+						disabled={readOnly || isOwner}
+						title={isOwner ? "The owner is always active." : undefined}
 						className="accent-emerald-700"
 					/>
 					Active
@@ -2772,7 +3062,7 @@ function readAbsenceForm(
 		return "The absence end date must be on or after its start date.";
 	const memberId = viewer.isAdmin
 		? String(data.get("memberId") ?? "")
-		: (viewer.teamMemberId ?? "");
+		: viewer.teamMemberId;
 	if (!memberId)
 		return "Link a team member account before recording an absence.";
 	return {
@@ -2825,11 +3115,7 @@ function AbsenceFields({
 				) : (
 					<div className="flex h-10 items-center rounded-lg border border-stone-200 bg-stone-50 px-3 text-sm text-stone-600">
 						{viewer.name}
-						<input
-							type="hidden"
-							name="memberId"
-							value={viewer.teamMemberId ?? ""}
-						/>
+						<input type="hidden" name="memberId" value={viewer.teamMemberId} />
 					</div>
 				)}
 			</Field>

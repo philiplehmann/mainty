@@ -18,6 +18,7 @@
 		"lint:fix": "biome check --write .",
 		"knip": "knip",
 		"e2e:seed": "bun run e2e/seed.ts",
+		"org:set-owner": "bun run scripts/set-owner.ts",
 		"hooks:install": "hk install",
 		"hooks:validate": "hk validate",
 		"typecheck": "tsc --noEmit",

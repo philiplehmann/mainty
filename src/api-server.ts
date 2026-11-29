@@ -1,12 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
-import {
-	auth,
-	getAuthSession,
-	getOidcDomain,
-	isAdministrator,
-	isOidcConfigured,
-} from "./auth";
+import { auth, getAuthSession, getOidcDomain, isOidcConfigured } from "./auth";
 import { buildFeedEvents } from "./calendar-feed";
 import {
 	findMemberIdByToken,
@@ -14,13 +8,29 @@ import {
 	rotateFeedToken,
 } from "./db/calendar-tokens";
 import { db } from "./db/client";
-import { initializeDatabase, loadState, saveState } from "./db/repository";
-import { appMetadata, teamMembers } from "./db/schema";
+import {
+	createOrganization,
+	deleteOrganization,
+	findMemberOrganization,
+	findMembership,
+	linkRosterEntries,
+	listOrganizationsForUser,
+	renameOrganization,
+	setMemberRole,
+	transferOwnership,
+} from "./db/organizations";
+import {
+	loadState,
+	OrganizationNotFoundError,
+	saveState,
+} from "./db/repository";
+import { organizations, teamMembers } from "./db/schema";
 import { renderCalendar } from "./ical";
 import {
 	type Absence,
 	absenceTypeValues,
 	type MaintenanceState,
+	orgRoleValues,
 	type Viewer,
 	type WorkSchedule,
 } from "./types";
@@ -93,7 +103,13 @@ const memberFields = {
 const stateSchema = t.Object({
 	schemaVersion: t.Literal(1),
 	revision: t.Integer({ minimum: 0 }),
-	team: t.Array(t.Object({ ...memberFields, accountLinked: t.Boolean() })),
+	team: t.Array(
+		t.Object({
+			...memberFields,
+			accountLinked: t.Boolean(),
+			role: t.Optional(t.UnionEnum(orgRoleValues)),
+		}),
+	),
 	groups: t.Array(
 		t.Object({
 			id,
@@ -134,24 +150,58 @@ const stateSchema = t.Object({
 
 const teamMemberSchema = t.Object(memberFields);
 
-await initializeDatabase();
+const organizationName = t.String({ minLength: 1, maxLength: 100 });
 
-async function resolveViewer(headers: Headers): Promise<Viewer | null> {
+interface SignedInUser {
+	id: string;
+	name: string;
+	email: string;
+}
+
+type Denied = { status: 401 | 403 | 404; body: { error: string } };
+
+function isDenied<T extends object>(value: T | Denied): value is Denied {
+	return "status" in value && "body" in value;
+}
+
+async function signedInUser(headers: Headers): Promise<SignedInUser | Denied> {
 	const result = await getAuthSession(headers);
-	if (!result) return null;
-	const { user } = result;
-	const [member] = await db
-		.select()
-		.from(teamMembers)
-		.where(eq(teamMembers.userId, user.id));
-	const admin = isAdministrator(user.email);
-	if (!admin && !member?.active) return null;
+	if (!result)
+		return { status: 401, body: { error: "Sign in to use the planner." } };
+	return result.user;
+}
+
+/** The signed-in user's view of one organization; non-members get a 404. */
+async function resolveViewer(
+	headers: Headers,
+	orgId: string,
+): Promise<Viewer | Denied> {
+	const user = await signedInUser(headers);
+	if (isDenied(user)) return user;
+	const membership = await findMembership(user.id, orgId);
+	if (!membership)
+		return { status: 404, body: { error: "Organization not found." } };
 	return {
 		userId: user.id,
 		name: user.name,
 		email: user.email,
-		teamMemberId: member?.id ?? null,
-		isAdmin: admin,
+		organizationId: membership.id,
+		organizationName: membership.organizationName,
+		teamMemberId: membership.teamMemberId,
+		role: membership.role,
+		isAdmin: membership.role !== "member",
+	};
+}
+
+const crossOrigin: Denied = {
+	status: 403,
+	body: { error: "Cross-origin changes are not allowed." },
+};
+
+function adminsOnly(action: string): Denied {
+	return {
+		status: 403,
+		body: { error: `Only organization administrators may ${action}.` },
 	};
 }
 
@@ -166,14 +216,15 @@ type ChangeResult =
 
 /** Applies a change to the latest state and saves it with conflict detection. */
 async function saveChange(
+	orgId: string,
 	change: (current: MaintenanceState) => MaintenanceState | ChangeResult,
 	fallbackError: string,
 ): Promise<ChangeResult> {
-	const current = await loadState();
+	const current = await loadState(orgId);
 	const next = change(current);
 	if ("status" in next) return next;
 	try {
-		const saved = await saveState(next);
+		const saved = await saveState(orgId, next);
 		return saved.ok
 			? { status: 200, body: { conflict: false, state: saved.state } }
 			: { status: 409, body: { conflict: true, state: saved.state } };
@@ -217,6 +268,109 @@ function localToday(): string {
 	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+/** Same as `account linked` today: what the server, not the client, decides. */
+function managedFieldError(
+	current: MaintenanceState,
+	incoming: MaintenanceState,
+): string | null {
+	for (const member of incoming.team) {
+		const old = current.team.find((candidate) => candidate.id === member.id);
+		if (member.accountLinked !== (old?.accountLinked ?? false))
+			return "Account links are managed by verified sign-in and administrator unlinking.";
+		if (member.role !== undefined && member.role !== (old?.role ?? "member"))
+			return "Roles change through the role and ownership settings.";
+	}
+	return null;
+}
+
+/**
+ * Checks a full-state save against the viewer's role and returns the state to
+ * persist. Team members may only change their own absences and occurrence
+ * completion; everything else is reset to the current state.
+ */
+function prepareStateUpdate(
+	current: MaintenanceState,
+	incoming: MaintenanceState,
+	viewer: Viewer,
+): MaintenanceState | Denied {
+	const forbidden = (error: string): Denied => ({
+		status: 403,
+		body: { error },
+	});
+	const managedError = managedFieldError(current, incoming);
+	if (managedError) return forbidden(managedError);
+	const team = incoming.team.map((member) => ({
+		...member,
+		role:
+			current.team.find((old) => old.id === member.id)?.role ??
+			("member" as const),
+	}));
+	// Unlink first to re-point a linked member at another address. The owner can't
+	// be unlinked, so their email may change while they stay linked to their account.
+	if (
+		team.some((member) => {
+			const previous = current.team.find((old) => old.id === member.id);
+			return (
+				previous?.accountLinked &&
+				previous.role !== "owner" &&
+				previous.email?.toLowerCase() !== member.email?.toLowerCase()
+			);
+		})
+	)
+		return forbidden(
+			"A linked team member's email is locked to the verified account. Unlink the account first to change it.",
+		);
+	if (viewer.isAdmin) return { ...incoming, team };
+
+	if (isStateAdminOnlyChange(current, { ...incoming, team }, viewer))
+		return forbidden(
+			"Only administrators may change team or schedule configuration.",
+		);
+
+	const ownId = viewer.teamMemberId;
+	if (incoming.absences.some((absence) => absence.memberId !== ownId))
+		return forbidden("Team members may only manage their own absences.");
+	const currentOwn = current.absences.filter(
+		(absence) => absence.memberId === ownId,
+	);
+	const currentOwnIds = new Set(currentOwn.map((absence) => absence.id));
+	if (incoming.absences.some((absence) => !currentOwnIds.has(absence.id)))
+		return forbidden(
+			"Team members may not create absences through bulk state updates.",
+		);
+	const submittedOwnById = new Map(
+		incoming.absences.map((absence) => [absence.id, absence]),
+	);
+
+	for (const occurrenceId of new Set([
+		...Object.keys(incoming.occurrences),
+		...Object.keys(current.occurrences),
+	])) {
+		if (
+			incoming.occurrences[occurrenceId]?.assigneeOverrideId !==
+			current.occurrences[occurrenceId]?.assigneeOverrideId
+		)
+			return forbidden(
+				"Only administrators may change occurrence assignments.",
+			);
+	}
+
+	return {
+		...incoming,
+		team: current.team,
+		groups: current.groups,
+		teams: current.teams,
+		tasks: current.tasks,
+		absences: [
+			...current.absences.filter((absence) => absence.memberId !== ownId),
+			...currentOwn.flatMap((absence) => {
+				const submitted = submittedOwnById.get(absence.id);
+				return submitted ? [submitted] : [];
+			}),
+		],
+	};
+}
+
 export const app = new Elysia()
 	.get("/health", () => ({ status: "ok" }))
 	.mount(auth.handler)
@@ -234,72 +388,197 @@ export const app = new Elysia()
 			set.status = 401;
 			return { error: "No signed-in session." };
 		}
-		return { user: session.user, viewer: await resolveViewer(request.headers) };
-	})
-	.get("/api/session", async ({ request, set }) => {
-		const session = await getAuthSession(request.headers);
-		if (!session) return { user: null, viewer: null };
-		const viewer = await resolveViewer(request.headers);
-		if (!viewer) {
-			set.status = 403;
-			return {
-				user: session.user,
-				viewer: null,
-				error: "This account is not authorized for the maintenance planner.",
-			};
-		}
-		return { user: session.user, viewer };
-	})
-	.get("/api/test/linked-member", async ({ request, set }) => {
-		if (process.env.PLAYWRIGHT_TEST !== "1") {
-			set.status = 404;
-			return { error: "Not found." };
-		}
-		const session = await getAuthSession(request.headers);
-		if (!session) {
-			set.status = 401;
-			return { error: "No session." };
-		}
-		const [member] = await db
-			.select()
-			.from(teamMembers)
-			.where(eq(teamMembers.userId, session.user.id));
 		return {
 			user: session.user,
-			linkedTeamMemberId: member?.id ?? null,
-			linked: Boolean(member?.id),
+			organizations: await listOrganizationsForUser(session.user.id),
 		};
 	})
-	.post("/api/team/:memberId/unlink", async ({ params, request, set }) => {
-		const viewer = await resolveViewer(request.headers);
-		if (!viewer) {
-			set.status = 401;
-			return {
-				error: "Sign in with an authorized team or administrator account.",
-			};
-		}
-		if (!viewer.isAdmin) {
-			set.status = 403;
-			return { error: "Only administrators may unlink team accounts." };
-		}
-		await db.transaction(async (tx) => {
-			await tx
-				.update(teamMembers)
-				.set({ userId: null })
-				.where(eq(teamMembers.id, params.memberId));
-			await tx
-				.update(appMetadata)
-				.set({ revision: sql`${appMetadata.revision} + 1` })
-				.where(eq(appMetadata.id, 1));
-		});
-		return { state: await loadState() };
+	.get("/api/session", async ({ request }) => {
+		const session = await getAuthSession(request.headers);
+		if (!session) return { user: null, organizations: [] };
+		const { user } = session;
+		// Pick up roster entries an admin added since the user last signed in.
+		await linkRosterEntries(user.id, user.email);
+		return { user, organizations: await listOrganizationsForUser(user.id) };
 	})
+	.get("/api/orgs", async ({ request, set }) => {
+		const user = await signedInUser(request.headers);
+		if (isDenied(user)) {
+			set.status = user.status;
+			return user.body;
+		}
+		return { organizations: await listOrganizationsForUser(user.id) };
+	})
+	.post(
+		"/api/orgs",
+		async ({ body, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
+			}
+			const user = await signedInUser(request.headers);
+			if (isDenied(user)) {
+				set.status = user.status;
+				return user.body;
+			}
+			const name = body.name.trim();
+			if (!name) {
+				set.status = 400;
+				return { error: "Give the organization a name." };
+			}
+			return { organization: await createOrganization(name, user) };
+		},
+		{ body: t.Object({ name: organizationName }) },
+	)
+	.patch(
+		"/api/orgs/:orgId",
+		async ({ body, params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
+			}
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			const denied = isDenied(viewer)
+				? viewer
+				: viewer.isAdmin
+					? null
+					: adminsOnly("rename the organization");
+			if (denied) {
+				set.status = denied.status;
+				return denied.body;
+			}
+			const name = body.name.trim();
+			if (!name) {
+				set.status = 400;
+				return { error: "Give the organization a name." };
+			}
+			await renameOrganization(params.orgId, name);
+			return { id: params.orgId, name };
+		},
+		{ body: t.Object({ name: organizationName }) },
+	)
+	.delete("/api/orgs/:orgId", async ({ params, request, set }) => {
+		if (!isSameOrigin(request)) {
+			set.status = crossOrigin.status;
+			return crossOrigin.body;
+		}
+		const viewer = await resolveViewer(request.headers, params.orgId);
+		if (isDenied(viewer)) {
+			set.status = viewer.status;
+			return viewer.body;
+		}
+		if (viewer.role !== "owner") {
+			set.status = 403;
+			return { error: "Only the owner may delete the organization." };
+		}
+		await deleteOrganization(params.orgId);
+		return { deleted: true };
+	})
+	.put(
+		"/api/orgs/:orgId/members/:memberId/role",
+		async ({ body, params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
+			}
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			const denied = isDenied(viewer)
+				? viewer
+				: viewer.isAdmin
+					? null
+					: adminsOnly("change roles");
+			if (denied) {
+				set.status = denied.status;
+				return denied.body;
+			}
+			if (!(await setMemberRole(params.orgId, params.memberId, body.role))) {
+				set.status = 404;
+				return {
+					error:
+						"Team member not found, or they own the organization. Transfer ownership to change the owner's role.",
+				};
+			}
+			return { state: await loadState(params.orgId) };
+		},
+		{ body: t.Object({ role: t.UnionEnum(["admin", "member"]) }) },
+	)
+	.post(
+		"/api/orgs/:orgId/transfer-ownership",
+		async ({ body, params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
+			}
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			if (isDenied(viewer)) {
+				set.status = viewer.status;
+				return viewer.body;
+			}
+			if (viewer.role !== "owner") {
+				set.status = 403;
+				return { error: "Only the owner may transfer ownership." };
+			}
+			const error = await transferOwnership(params.orgId, body.memberId);
+			if (error) {
+				set.status = 400;
+				return { error };
+			}
+			return { state: await loadState(params.orgId) };
+		},
+		{ body: t.Object({ memberId: id }) },
+	)
+	.post(
+		"/api/orgs/:orgId/team/:memberId/unlink",
+		async ({ params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
+			}
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			const denied = isDenied(viewer)
+				? viewer
+				: viewer.isAdmin
+					? null
+					: adminsOnly("unlink team accounts");
+			if (denied) {
+				set.status = denied.status;
+				return denied.body;
+			}
+			const memberInOrg = and(
+				eq(teamMembers.id, params.memberId),
+				eq(teamMembers.organizationId, params.orgId),
+			);
+			const [member] = await db
+				.select({ role: teamMembers.role })
+				.from(teamMembers)
+				.where(memberInOrg);
+			if (!member) {
+				set.status = 404;
+				return { error: "Team member not found." };
+			}
+			if (member.role === "owner") {
+				set.status = 400;
+				return {
+					error: "Transfer ownership before unlinking the owner's account.",
+				};
+			}
+			await db.transaction(async (tx) => {
+				await tx.update(teamMembers).set({ userId: null }).where(memberInOrg);
+				await tx
+					.update(organizations)
+					.set({ revision: sql`${organizations.revision} + 1` })
+					.where(eq(organizations.id, params.orgId));
+			});
+			return { state: await loadState(params.orgId) };
+		},
+	)
 	.get("/api/calendar/:file", async ({ params, set }) => {
 		const token = params.file.endsWith(".ics")
 			? params.file.slice(0, -4)
 			: params.file;
 		const memberId = token ? await findMemberIdByToken(token) : null;
-		const state = memberId ? await loadState() : null;
+		const orgId = memberId ? await findMemberOrganization(memberId) : null;
+		const state = orgId ? await loadState(orgId) : null;
 		const member = state?.team.find((candidate) => candidate.id === memberId);
 		if (!state || !member?.active) {
 			set.status = 404;
@@ -320,109 +599,95 @@ export const app = new Elysia()
 			},
 		);
 	})
-	.get("/api/calendar-link", async ({ request, set }) => {
-		const viewer = await resolveViewer(request.headers);
-		if (!viewer) {
-			set.status = 401;
-			return { error: "Sign in with an authorized team account." };
-		}
-		if (!viewer.teamMemberId) {
-			set.status = 404;
-			return { error: "Your account is not linked to a team member." };
+	.get("/api/orgs/:orgId/calendar-link", async ({ params, request, set }) => {
+		const viewer = await resolveViewer(request.headers, params.orgId);
+		if (isDenied(viewer)) {
+			set.status = viewer.status;
+			return viewer.body;
 		}
 		return {
 			url: calendarUrl(await getOrCreateFeedToken(viewer.teamMemberId)),
 		};
 	})
-	.post("/api/calendar-link/rotate", async ({ request, set }) => {
-		if (!isSameOrigin(request)) {
-			set.status = 403;
-			return { error: "Cross-origin changes are not allowed." };
+	.post(
+		"/api/orgs/:orgId/calendar-link/rotate",
+		async ({ params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
+			}
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			if (isDenied(viewer)) {
+				set.status = viewer.status;
+				return viewer.body;
+			}
+			return { url: calendarUrl(await rotateFeedToken(viewer.teamMemberId)) };
+		},
+	)
+	.get("/api/orgs/:orgId/state", async ({ params, request, set }) => {
+		const viewer = await resolveViewer(request.headers, params.orgId);
+		if (isDenied(viewer)) {
+			set.status = viewer.status;
+			return viewer.body;
 		}
-		const viewer = await resolveViewer(request.headers);
-		if (!viewer) {
-			set.status = 401;
-			return { error: "Sign in with an authorized team account." };
-		}
-		if (!viewer.teamMemberId) {
-			set.status = 404;
-			return { error: "Your account is not linked to a team member." };
-		}
-		return { url: calendarUrl(await rotateFeedToken(viewer.teamMemberId)) };
-	})
-	.get("/api/state", async ({ request, set }) => {
-		const viewer = await resolveViewer(request.headers);
-		if (!viewer) {
-			set.status = 401;
-			return {
-				error: "Sign in with an authorized team or administrator account.",
-			};
-		}
-		return loadState();
+		return { state: await loadState(params.orgId), viewer };
 	})
 	.post(
-		"/api/team",
-		async ({ body, request, set }) => {
-			const viewer = await resolveViewer(request.headers);
-			if (!viewer) {
-				set.status = 401;
-				return { error: "Sign in with an authorized administrator account." };
+		"/api/orgs/:orgId/team",
+		async ({ body, params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
 			}
-			if (!viewer.isAdmin) {
-				set.status = 403;
-				return { error: "Only administrators may add team members." };
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			const denied = isDenied(viewer)
+				? viewer
+				: viewer.isAdmin
+					? null
+					: adminsOnly("add team members");
+			if (denied) {
+				set.status = denied.status;
+				return denied.body;
 			}
-			const current = await loadState();
-			const next: MaintenanceState = {
-				...current,
-				revision: current.revision,
-				team: [
-					...current.team,
-					{
-						...body,
-						schedule: body.schedule as WorkSchedule,
-						accountLinked: false,
-					},
-				],
-			};
-			try {
-				const saved = await saveState(next);
-				if (!saved.ok) {
-					set.status = 409;
-					return { conflict: true, state: saved.state };
-				}
-				return { conflict: false, state: saved.state };
-			} catch (error) {
-				set.status = 400;
-				return {
-					error:
-						error instanceof Error
-							? error.message
-							: "Unable to add team member.",
-				};
-			}
+			const result = await saveChange(
+				params.orgId,
+				(current) => ({
+					...current,
+					team: [
+						...current.team,
+						{
+							...body,
+							schedule: body.schedule as WorkSchedule,
+							accountLinked: false,
+							role: "member",
+						},
+					],
+				}),
+				"Unable to add team member.",
+			);
+			set.status = result.status;
+			return result.body;
 		},
 		{ body: teamMemberSchema },
 	)
 	.post(
-		"/api/absences",
-		async ({ body, request, set }) => {
+		"/api/orgs/:orgId/absences",
+		async ({ body, params, request, set }) => {
 			if (!isSameOrigin(request)) {
-				set.status = 403;
-				return { error: "Cross-origin changes are not allowed." };
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
 			}
-			const viewer = await resolveViewer(request.headers);
-			if (!viewer) {
-				set.status = 401;
-				return {
-					error: "Sign in with an authorized team or administrator account.",
-				};
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			if (isDenied(viewer)) {
+				set.status = viewer.status;
+				return viewer.body;
 			}
 			if (!canManageAbsence(viewer, body)) {
 				set.status = 403;
 				return { error: "Team members may only add their own absences." };
 			}
 			const result = await saveChange(
+				params.orgId,
 				(current) => ({ ...current, absences: [...current.absences, body] }),
 				"Unable to add absence.",
 			);
@@ -432,93 +697,104 @@ export const app = new Elysia()
 		{ body: absenceSchema },
 	)
 	.put(
-		"/api/absences/:absenceId",
+		"/api/orgs/:orgId/absences/:absenceId",
 		async ({ body, params, request, set }) => {
 			if (!isSameOrigin(request)) {
-				set.status = 403;
-				return { error: "Cross-origin changes are not allowed." };
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
 			}
-			const viewer = await resolveViewer(request.headers);
-			if (!viewer) {
-				set.status = 401;
-				return {
-					error: "Sign in with an authorized team or administrator account.",
-				};
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			if (isDenied(viewer)) {
+				set.status = viewer.status;
+				return viewer.body;
 			}
-			const result = await saveChange((current) => {
-				const existing = current.absences.find(
-					(absence) => absence.id === params.absenceId,
-				);
-				if (!existing)
-					return { status: 404, body: { error: "Absence not found." } };
-				if (
-					!canManageAbsence(viewer, existing) ||
-					!canManageAbsence(viewer, body)
-				) {
+			const result = await saveChange(
+				params.orgId,
+				(current) => {
+					const existing = current.absences.find(
+						(absence) => absence.id === params.absenceId,
+					);
+					if (!existing)
+						return { status: 404, body: { error: "Absence not found." } };
+					if (
+						!canManageAbsence(viewer, existing) ||
+						!canManageAbsence(viewer, body)
+					) {
+						return {
+							status: 403,
+							body: {
+								error: "Team members may only edit their own absences.",
+							},
+						};
+					}
 					return {
-						status: 403,
-						body: { error: "Team members may only edit their own absences." },
+						...current,
+						absences: current.absences.map((absence) =>
+							absence.id === existing.id
+								? { ...body, id: existing.id }
+								: absence,
+						),
 					};
-				}
-				return {
-					...current,
-					absences: current.absences.map((absence) =>
-						absence.id === existing.id ? { ...body, id: existing.id } : absence,
-					),
-				};
-			}, "Unable to update absence.");
+				},
+				"Unable to update absence.",
+			);
 			set.status = result.status;
 			return result.body;
 		},
 		{ body: absenceSchema },
 	)
-	.delete("/api/absences/:absenceId", async ({ params, request, set }) => {
-		if (!isSameOrigin(request)) {
-			set.status = 403;
-			return { error: "Cross-origin changes are not allowed." };
-		}
-		const viewer = await resolveViewer(request.headers);
-		if (!viewer) {
-			set.status = 401;
-			return {
-				error: "Sign in with an authorized team or administrator account.",
-			};
-		}
-		const result = await saveChange((current) => {
-			const existing = current.absences.find(
-				(absence) => absence.id === params.absenceId,
-			);
-			if (!existing)
-				return { status: 404, body: { error: "Absence not found." } };
-			if (!canManageAbsence(viewer, existing)) {
-				return {
-					status: 403,
-					body: { error: "Team members may only remove their own absences." },
-				};
+	.delete(
+		"/api/orgs/:orgId/absences/:absenceId",
+		async ({ params, request, set }) => {
+			if (!isSameOrigin(request)) {
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
 			}
-			return {
-				...current,
-				absences: current.absences.filter(
-					(absence) => absence.id !== existing.id,
-				),
-			};
-		}, "Unable to remove absence.");
-		set.status = result.status;
-		return result.body;
-	})
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			if (isDenied(viewer)) {
+				set.status = viewer.status;
+				return viewer.body;
+			}
+			const result = await saveChange(
+				params.orgId,
+				(current) => {
+					const existing = current.absences.find(
+						(absence) => absence.id === params.absenceId,
+					);
+					if (!existing)
+						return { status: 404, body: { error: "Absence not found." } };
+					if (!canManageAbsence(viewer, existing)) {
+						return {
+							status: 403,
+							body: {
+								error: "Team members may only remove their own absences.",
+							},
+						};
+					}
+					return {
+						...current,
+						absences: current.absences.filter(
+							(absence) => absence.id !== existing.id,
+						),
+					};
+				},
+				"Unable to remove absence.",
+			);
+			set.status = result.status;
+			return result.body;
+		},
+	)
 	.put(
-		"/api/team/:memberId/schedule",
+		"/api/orgs/:orgId/team/:memberId/schedule",
 		async ({ body, params, request, set }) => {
 			if (!isSameOrigin(request)) {
-				set.status = 403;
-				return { error: "Cross-origin changes are not allowed." };
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
 			}
-			const viewer = await resolveViewer(request.headers);
-			if (!viewer) {
-				set.status = 401;
-				return {
-					error: "Sign in with an authorized team or administrator account.",
-				};
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			if (isDenied(viewer)) {
+				set.status = viewer.status;
+				return viewer.body;
 			}
 			if (!viewer.isAdmin && params.memberId !== viewer.teamMemberId) {
 				set.status = 403;
@@ -526,217 +802,53 @@ export const app = new Elysia()
 					error: "Team members may only change their own working schedule.",
 				};
 			}
-			const result = await saveChange((current) => {
-				if (!current.team.some((member) => member.id === params.memberId))
-					return { status: 404, body: { error: "Team member not found." } };
-				return {
-					...current,
-					team: current.team.map((member) =>
-						member.id === params.memberId
-							? { ...member, schedule: body as WorkSchedule }
-							: member,
-					),
-				};
-			}, "Unable to save the working schedule.");
+			const result = await saveChange(
+				params.orgId,
+				(current) => {
+					if (!current.team.some((member) => member.id === params.memberId))
+						return { status: 404, body: { error: "Team member not found." } };
+					return {
+						...current,
+						team: current.team.map((member) =>
+							member.id === params.memberId
+								? { ...member, schedule: body as WorkSchedule }
+								: member,
+						),
+					};
+				},
+				"Unable to save the working schedule.",
+			);
 			set.status = result.status;
 			return result.body;
 		},
 		{ body: scheduleSchema },
 	)
 	.put(
-		"/api/state",
-		async ({ body, request, set }) => {
+		"/api/orgs/:orgId/state",
+		async ({ body, params, request, set }) => {
 			if (!isSameOrigin(request)) {
-				set.status = 403;
-				return { error: "Cross-origin state changes are not allowed." };
+				set.status = crossOrigin.status;
+				return crossOrigin.body;
 			}
-			const viewer = await resolveViewer(request.headers);
-			if (!viewer) {
-				set.status = 401;
-				return {
-					error: "Sign in with an authorized team or administrator account.",
-				};
+			const viewer = await resolveViewer(request.headers, params.orgId);
+			if (isDenied(viewer)) {
+				set.status = viewer.status;
+				return viewer.body;
 			}
 			try {
-				const incoming = body as MaintenanceState;
-				const current = await loadState();
-				if (
-					incoming.team.some(
-						(member) =>
-							member.accountLinked !==
-							(current.team.find((old) => old.id === member.id)
-								?.accountLinked ?? false),
-					)
-				) {
-					set.status = 403;
-					return {
-						error:
-							"Account links are managed by verified sign-in and administrator unlinking.",
-					};
+				const current = await loadState(params.orgId);
+				const next = prepareStateUpdate(
+					current,
+					body as MaintenanceState,
+					viewer,
+				);
+				if (isDenied(next)) {
+					set.status = next.status;
+					return next.body;
 				}
-				if (
-					!viewer.isAdmin &&
-					incoming.team.some((member) => {
-						const old = current.team.find(
-							(candidate) => candidate.id === member.id,
-						);
-						return (
-							!old || old.email?.toLowerCase() !== member.email?.toLowerCase()
-						);
-					})
-				) {
-					set.status = 403;
-					return {
-						error: "Only administrators may edit roster membership or emails.",
-					};
-				}
-				if (!viewer.isAdmin) {
-					const currentOwn = current.absences.filter(
-						(absence) => absence.memberId === viewer.teamMemberId,
-					);
-					const incomingOwn = incoming.absences.filter(
-						(absence) => absence.memberId === viewer.teamMemberId,
-					);
-					const currentOwnIds = new Set(
-						currentOwn.map((absence) => absence.id),
-					);
-					if (
-						incoming.absences.some(
-							(absence) => absence.memberId !== viewer.teamMemberId,
-						)
-					) {
-						set.status = 403;
-						return {
-							error: "Team members may only manage their own absences.",
-						};
-					}
-					if (incomingOwn.some((absence) => !currentOwnIds.has(absence.id))) {
-						set.status = 403;
-						return {
-							error:
-								"Team members may not create absences through bulk state updates.",
-						};
-					}
-					const submittedOwnById = new Map(
-						incomingOwn.map((absence) => [absence.id, absence]),
-					);
-					const unrelated = current.absences.filter(
-						(absence) => absence.memberId !== viewer.teamMemberId,
-					);
-					incoming.absences = [
-						...unrelated,
-						...currentOwn.flatMap((absence) => {
-							const submitted = submittedOwnById.get(absence.id);
-							return submitted ? [submitted] : [];
-						}),
-					];
-				}
-				if (
-					incoming.team.some((member) => {
-						const previous = current.team.find((old) => old.id === member.id);
-						return (
-							previous?.accountLinked &&
-							previous.email?.toLowerCase() !== member.email?.toLowerCase()
-						);
-					})
-				) {
-					set.status = 403;
-					return {
-						error:
-							"A linked team member's email is locked to the verified account.",
-					};
-				}
-				if (
-					incoming.team.some(
-						(member) =>
-							member.accountLinked !==
-							(current.team.find((old) => old.id === member.id)
-								?.accountLinked ?? false),
-					)
-				) {
-					set.status = 403;
-					return { error: "Account links are managed by verified sign-in." };
-				}
-				if (
-					incoming.team.some(
-						(member) =>
-							member.accountLinked !==
-							(current.team.find((old) => old.id === member.id)
-								?.accountLinked ?? false),
-					)
-				) {
-					set.status = 403;
-					return { error: "Account links are managed by verified sign-in." };
-				}
-				if (
-					incoming.team.length !== current.team.length ||
-					incoming.team.some(
-						(member) => !current.team.some((old) => old.id === member.id),
-					)
-				) {
-					if (!viewer.isAdmin) {
-						set.status = 403;
-						return { error: "Only administrators may manage team membership." };
-					}
-				}
-				if (isStateAdminOnlyChange(current, incoming, viewer)) {
-					set.status = 403;
-					return {
-						error:
-							"Only administrators may change team or schedule configuration.",
-					};
-				}
-				if (!viewer.isAdmin) {
-					incoming.team = current.team.map((member) => ({
-						...member,
-						name:
-							incoming.team.find((changed) => changed.id === member.id)?.name ??
-							member.name,
-						active:
-							incoming.team.find((changed) => changed.id === member.id)
-								?.active ?? member.active,
-						schedule:
-							incoming.team.find((changed) => changed.id === member.id)
-								?.schedule ?? member.schedule,
-					}));
-					incoming.groups = current.groups;
-					incoming.teams = current.teams;
-					incoming.tasks = current.tasks;
-					incoming.occurrences = Object.fromEntries(
-						Object.entries(incoming.occurrences).map(([id, record]) => [
-							id,
-							{
-								...record,
-								assigneeOverrideId: current.occurrences[id]?.assigneeOverrideId,
-							},
-						]),
-					);
-					for (const id of new Set([
-						...Object.keys(incoming.occurrences),
-						...Object.keys(current.occurrences),
-					])) {
-						const submitted = incoming.occurrences[id];
-						const currentRecord = current.occurrences[id];
-						if (
-							submitted?.assigneeOverrideId !==
-							currentRecord?.assigneeOverrideId
-						) {
-							set.status = 403;
-							return {
-								error: "Only administrators may change occurrence assignments.",
-							};
-						}
-						if (submitted && currentRecord) {
-							submitted.assigneeOverrideId = currentRecord.assigneeOverrideId;
-						}
-					}
-				}
-				const result = await saveState(incoming);
-				if (!result.ok) {
-					set.status = 409;
-					return { conflict: true, state: result.state };
-				}
-				return { conflict: false, state: result.state };
+				const result = await saveState(params.orgId, next);
+				if (!result.ok) set.status = 409;
+				return { conflict: !result.ok, state: result.state };
 			} catch (error) {
 				set.status = 400;
 				return {
@@ -748,6 +860,10 @@ export const app = new Elysia()
 		{ body: stateSchema },
 	)
 	.onError(({ code, error, set }) => {
+		if (error instanceof OrganizationNotFoundError) {
+			set.status = 404;
+			return { error: error.message };
+		}
 		console.error("Request failed:", error);
 		if (code === "NOT_FOUND") set.status = 404;
 		else if (code === "VALIDATION") set.status = 400;
