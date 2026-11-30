@@ -135,7 +135,7 @@ async function storeReceipt(
 	if (file.size > MAX_RECEIPT_BYTES)
 		throw new RequestError(413, "Receipts may be at most 10 MB.");
 	const bytes = new Uint8Array(await file.arrayBuffer());
-	const type = sniffReceiptType(bytes);
+	const type = await sniffReceiptType(bytes);
 	if (!type)
 		throw new RequestError(
 			415,

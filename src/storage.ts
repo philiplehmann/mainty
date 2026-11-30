@@ -1,4 +1,5 @@
 import { S3Client } from "bun";
+import { fileTypeFromBuffer } from "file-type";
 
 let client: S3Client | null | undefined;
 
@@ -27,29 +28,24 @@ export function receiptStorage(): S3Client | null {
 
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
-function startsWith(bytes: Uint8Array, signature: number[], offset = 0) {
-	return signature.every((byte, index) => bytes[offset + index] === byte);
-}
-
-const ascii = (text: string) => [...text].map((char) => char.charCodeAt(0));
+const RECEIPT_TYPES: Record<string, string> = {
+	"application/pdf": "application/pdf",
+	"image/jpeg": "image/jpeg",
+	"image/png": "image/png",
+	"image/webp": "image/webp",
+	"image/heic": "image/heic",
+	"image/heif": "image/heic",
+};
 
 /**
- * The receipt's real type from its first bytes, or null if it isn't a
+ * The receipt's real type from its content, or null if it isn't a
  * supported image or PDF. The browser-supplied type is not trusted.
  */
-export function sniffReceiptType(bytes: Uint8Array): string | null {
-	if (startsWith(bytes, ascii("%PDF-"))) return "application/pdf";
-	if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "image/jpeg";
-	if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-		return "image/png";
-	if (startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("WEBP"), 8))
-		return "image/webp";
-	if (startsWith(bytes, ascii("ftyp"), 4)) {
-		const brand = String.fromCharCode(...bytes.slice(8, 12));
-		if (["heic", "heix", "mif1", "msf1", "heif"].includes(brand))
-			return "image/heic";
-	}
-	return null;
+export async function sniffReceiptType(
+	bytes: Uint8Array,
+): Promise<string | null> {
+	const detected = await fileTypeFromBuffer(bytes);
+	return (detected && RECEIPT_TYPES[detected.mime]) ?? null;
 }
 
 /** A display-safe file name without paths or control characters. */
