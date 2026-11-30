@@ -58,12 +58,17 @@ export async function saveSubmittedState(
 	incoming: MaintenanceState,
 	viewer: Viewer,
 ): Promise<ChangeResult> {
-	return saveChange(
-		orgId,
-		actorOf(viewer),
-		(current) => prepareStateUpdate(current, incoming, viewer),
-		"Unable to save the plan.",
-	);
+	const current = await loadState(orgId);
+	// The role checks below compare against `current`. Requiring the submission to
+	// be based on that same revision means saveState's row lock refuses the write
+	// if anything was committed after it, so a stale snapshot can never be saved
+	// over newer changes (such as the caller's own deactivation).
+	if (incoming.revision !== current.revision)
+		return { status: 409, body: { conflict: true, state: current } };
+	const next = prepareStateUpdate(current, incoming, viewer);
+	return isRejection(next)
+		? next
+		: persist(orgId, actorOf(viewer), next, "Unable to save the plan.");
 }
 
 function isStateAdminOnlyChange(
