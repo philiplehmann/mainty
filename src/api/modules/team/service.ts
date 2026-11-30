@@ -1,7 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
+import { recordAudit } from "../../../db/audit";
 import { db } from "../../../db/client";
 import { organizations, teamMembers } from "../../../db/schema";
-import type { MaintenanceState, WorkSchedule } from "../../../types";
+import type { Actor, MaintenanceState, WorkSchedule } from "../../../types";
 import { type ChangeResult, reject, saveChange } from "../state/service";
 
 type NewMember = Omit<
@@ -9,9 +10,10 @@ type NewMember = Omit<
 	"accountLinked" | "role"
 >;
 
-export function addMember(orgId: string, member: NewMember) {
+export function addMember(orgId: string, actor: Actor, member: NewMember) {
 	return saveChange(
 		orgId,
+		actor,
 		(current) => ({
 			...current,
 			team: [
@@ -25,11 +27,13 @@ export function addMember(orgId: string, member: NewMember) {
 
 export function setSchedule(
 	orgId: string,
+	actor: Actor,
 	memberId: string,
 	schedule: WorkSchedule,
 ): Promise<ChangeResult> {
 	return saveChange(
 		orgId,
+		actor,
 		(current) => {
 			if (!current.team.some((member) => member.id === memberId))
 				return reject(404, "Team member not found.");
@@ -47,6 +51,7 @@ export function setSchedule(
 /** Detaches a roster entry from its account. Returns an error, or null. */
 export async function unlinkMember(
 	orgId: string,
+	actor: Actor,
 	memberId: string,
 ): Promise<{ status: 400 | 404; error: string } | null> {
 	const memberInOrg = and(
@@ -54,7 +59,7 @@ export async function unlinkMember(
 		eq(teamMembers.organizationId, orgId),
 	);
 	const [member] = await db
-		.select({ role: teamMembers.role })
+		.select({ role: teamMembers.role, name: teamMembers.name })
 		.from(teamMembers)
 		.where(memberInOrg);
 	if (!member) return { status: 404, error: "Team member not found." };
@@ -65,6 +70,15 @@ export async function unlinkMember(
 		};
 	await db.transaction(async (tx) => {
 		await tx.update(teamMembers).set({ userId: null }).where(memberInOrg);
+		await recordAudit(tx, orgId, actor, [
+			{
+				action: "member.unlinked",
+				entityType: "member",
+				entityId: memberId,
+				summary: `Unlinked the account of ${member.name}`,
+				changes: null,
+			},
+		]);
 		await tx
 			.update(organizations)
 			.set({ revision: sql`${organizations.revision} + 1` })

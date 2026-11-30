@@ -9,3 +9,8 @@ const databaseUrl =
 export const db = drizzle(databaseUrl, {
 	schema: { ...appSchema, ...authSchema },
 });
+
+/** The database or an open transaction. */
+export type Executor =
+	| typeof db
+	| Parameters<Parameters<typeof db.transaction>[0]>[0];

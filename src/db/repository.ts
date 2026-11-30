@@ -1,4 +1,5 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
+import { diffStates } from "../audit-diff";
 import {
 	absenceTypes,
 	isValidTime,
@@ -7,15 +8,18 @@ import {
 } from "../availability";
 import { isValidISODate } from "../dates";
 import type {
+	Actor,
 	AssignmentPolicy,
 	MaintenanceState,
 	OccurrenceRecord,
 	Weekday,
 	WorkSchedule,
 } from "../types";
+import { recordAudit } from "./audit";
 import { db } from "./client";
 import {
 	absences,
+	expenses,
 	occurrenceRecords,
 	organizations,
 	taskGroupMembers,
@@ -25,6 +29,7 @@ import {
 	teamMembers,
 	teamMemberships,
 	teams,
+	timeEntries,
 	workExceptions,
 	workRules,
 } from "./schema";
@@ -500,9 +505,34 @@ function ownerError(
 	return null;
 }
 
+/** People with a timesheet or expenses keep their records; deactivate them instead. */
+async function removedMemberError(
+	tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+	current: MaintenanceState,
+	incoming: MaintenanceState,
+): Promise<string | null> {
+	for (const person of current.team) {
+		if (incoming.team.some((candidate) => candidate.id === person.id)) continue;
+		const [time] = await tx
+			.select({ id: timeEntries.id })
+			.from(timeEntries)
+			.where(eq(timeEntries.memberId, person.id))
+			.limit(1);
+		const [expense] = await tx
+			.select({ id: expenses.id })
+			.from(expenses)
+			.where(eq(expenses.memberId, person.id))
+			.limit(1);
+		if (time || expense)
+			return `${person.name} has tracked time or expenses. Deactivate them instead of removing them.`;
+	}
+	return null;
+}
+
 export async function saveState(
 	orgId: string,
 	incoming: MaintenanceState,
+	actor: Actor,
 ): Promise<SaveStateResult> {
 	const validationError = validateState(incoming);
 	if (validationError) throw new Error(validationError);
@@ -523,7 +553,9 @@ export async function saveState(
 		}
 
 		const current = await loadState(orgId);
-		const ownerProblem = ownerError(current, incoming);
+		const ownerProblem =
+			ownerError(current, incoming) ??
+			(await removedMemberError(tx, current, incoming));
 		if (ownerProblem) throw new Error(ownerProblem);
 		await assertIdsBelongTo(tx, orgId, incoming);
 
@@ -810,6 +842,7 @@ export async function saveState(
 			}
 		}
 
+		await recordAudit(tx, orgId, actor, diffStates(current, incoming));
 		await tx
 			.update(organizations)
 			.set({ revision: revision + 1 })

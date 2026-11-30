@@ -2,6 +2,7 @@ import { Elysia } from "elysia";
 import { loadState } from "../../../db/repository";
 import type { WorkSchedule } from "../../../types";
 import { access } from "../../plugins/access";
+import { actorOf } from "../state/service";
 import { TeamModel } from "./model";
 import { addMember, setSchedule, unlinkMember } from "./service";
 
@@ -9,8 +10,8 @@ export const team = new Elysia({ prefix: "/api/orgs/:orgId/team" })
 	.use(access)
 	.post(
 		"",
-		async ({ body, params, set }) => {
-			const result = await addMember(params.orgId, {
+		async ({ body, params, viewer, set }) => {
+			const result = await addMember(params.orgId, actorOf(viewer), {
 				...body,
 				schedule: body.schedule as WorkSchedule,
 			});
@@ -28,6 +29,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:orgId/team" })
 				});
 			const result = await setSchedule(
 				params.orgId,
+				actorOf(viewer),
 				params.memberId,
 				body as WorkSchedule,
 			);
@@ -38,8 +40,12 @@ export const team = new Elysia({ prefix: "/api/orgs/:orgId/team" })
 	)
 	.post(
 		"/:memberId/unlink",
-		async ({ params, status }) => {
-			const failure = await unlinkMember(params.orgId, params.memberId);
+		async ({ params, viewer, status }) => {
+			const failure = await unlinkMember(
+				params.orgId,
+				actorOf(viewer),
+				params.memberId,
+			);
 			if (failure) return status(failure.status, { error: failure.error });
 			return { state: await loadState(params.orgId) };
 		},

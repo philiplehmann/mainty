@@ -5,7 +5,7 @@ Maintenance planning app with a Vite-built TanStack Router/React SPA and a Bun/E
 ## Requirements
 
 - Bun 1.4.2
-- Docker Compose (for the included PostgreSQL 18.6 service)
+- Docker Compose (for the included PostgreSQL 18.6 and Garage S3 services)
 - An OIDC identity provider and a Better Auth secret
 
 ## Local setup
@@ -13,7 +13,7 @@ Maintenance planning app with a Vite-built TanStack Router/React SPA and a Bun/E
 ```sh
 cp .env.example .env
 # .env.example includes local Keycloak values; replace the Better Auth secret.
-docker compose up -d postgres keycloak
+docker compose up -d postgres keycloak garage
 bun install
 bun run db:push
 bun run dev
@@ -24,6 +24,8 @@ Open <http://localhost:3000>. Vite serves the SPA with HMR and proxies `/api` to
 The example uses host port `15432` to avoid colliding with other local PostgreSQL services. Change `POSTGRES_PORT` and `DATABASE_URL` together if needed.
 
 Host port mappings live in `compose.local.yaml`, not `compose.yaml`. `.env.example` sets `COMPOSE_FILE=compose.yaml:compose.local.yaml` so plain `docker compose` commands include them. Without it, PostgreSQL isn't reachable from the host and `db:push` fails while pulling the schema.
+
+Expense receipts are stored in S3-compatible object storage. Compose runs a single-node [Garage](https://garagehq.deuxfleurs.fr/) that creates the `receipts` bucket and access key on start-up; locally it listens on <http://localhost:13900> (`GARAGE_PORT`). The app reads `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Without them everything else works, but uploading or opening receipts answers 503. Receipts are streamed through the API after an access check, so the bucket never needs to be reachable from browsers. Replace the example key, secret and `GARAGE_RPC_SECRET` outside local development.
 
 ### Local Keycloak
 
@@ -67,8 +69,8 @@ Required environment variables:
 Roles are per organization and stored on the person's roster entry (`team_members.role`):
 
 - **Owner** (exactly one per organization, always active and linked to an account) has every administrator right and can also transfer ownership to another active, signed-in member (the previous owner stays on as administrator) and delete the organization with everything in it. The creator of an organization is its first owner. A linked member's email is locked to their account (unlink to change it), except the owner's: it can be edited while the owner stays linked to the same account.
-- **Administrators** can read and configure the plan, manage the roster and account emails, change individual assignments, rename the organization, and switch other members between administrator and team member.
-- **Team members** can read the plan, mark occurrences complete, edit their own working schedule, and add, edit, or remove their own absences. They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
+- **Administrators** can read and configure the plan, see and correct everyone's time, approve, reject and mark expenses reimbursed, read the audit log, manage the roster and account emails, change individual assignments, rename the organization, and switch other members between administrator and team member.
+- **Team members** can read the plan, mark occurrences complete, edit their own working schedule, add, edit, or remove their own absences, track and correct their own time, and submit their own expenses (editable until approved). They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
 
 All plan routes live under `/api/orgs/:orgId/…` and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:orgId/members/:memberId/role`, `POST /api/orgs/:orgId/transfer-ownership`, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
 - `/api/state` reads and writes require an authorized session. The API independently enforces role restrictions and ignores any submitted user-link state.
@@ -84,6 +86,20 @@ Absences have a reason (holiday, sick, accident, military/civil service, trainin
 
 Tasks can have an optional due time. A member can take an occurrence when they are active, not absent, and working that day – and, for timed tasks, working at that time. A planned owner who is unavailable keeps the rotation slot; the next available roster member covers only that occurrence, and the plan shows why (for example “Covering for Ada · Sick”). Explicit assignments outside someone's working hours remain visible with a warning. When nobody is available, the occurrence is shown as uncovered.
 
+## Time tracking
+
+Members start and stop a timer or add time blocks by hand, each with an optional comment. Entries use the browser's local date and time; a timer that runs past midnight is split at 24:00 (or stopped at midnight if it ran for several days). Entries for one person may not overlap, and each person has at most one running timer.
+
+Overtime is measured against the contract: the member's weekly hours are spread over the working days of each week in their schedule, and absences count as worked for the share of the day they cover (a half-day holiday halves that day's target). Balances run from the first tracked day of the year through yesterday, per month and per year. Without weekly hours, only worked time is shown.
+
+## Expenses
+
+Members submit an expense with date, amount, currency, a comment and an optional receipt (PDF, JPEG, PNG, WebP or HEIC, up to 10 MB; the type is checked from the file's content). Expenses go from *pending* to *approved* or *rejected* (with a reason) and then *reimbursed*. Editing a rejected expense sends it back for review.
+
+## Audit log
+
+Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames, time entries and expenses. Administrators read it on the *Audit log* page (`GET /api/orgs/:orgId/audit`). Entries are never edited or deleted, except together with their organization.
+
 ### Data integrity
 
 The database enforces the same rules as the app, so invalid data cannot be written even outside the API:
@@ -91,6 +107,7 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 - Enums for absence reasons, assignment modes and rotation cycles; native `date`/`time` columns.
 - `team_members`, `task_groups`, `maintenance_tasks`, `teams` and `absences` carry an `organization_id`; deleting an organization removes its records. Roster emails and account links are unique per organization, and a partial unique index allows only one owner per organization. Record IDs are global primary keys: a save is rejected if it uses an ID that belongs to another organization, and every reference (rosters, absences, team memberships, assignee overrides) must point into the same organization's plan. These cross-organization rules are enforced by the API, not by composite foreign keys, because `drizzle-kit push` cannot introspect them reliably on PostgreSQL 18.
 - Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions. A person can be on several group rosters. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
+- People with time entries or expenses cannot be removed from the roster (deactivate them instead); deleting an organization also deletes its receipts from storage.
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
 - Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
 

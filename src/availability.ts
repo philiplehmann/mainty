@@ -125,7 +125,7 @@ export function absenceOn(
 	);
 }
 
-function toMinutes(time: string): number {
+export function toMinutes(time: string): number {
 	const [hours, minutes] = time.split(":").map(Number);
 	return hours * 60 + minutes;
 }
@@ -182,7 +182,7 @@ export function absentAt(
 const DEFAULT_DAY_MINUTES = 8 * 60;
 
 /** Length of a working day whose schedule has no hours ("All day"). */
-function contractDayMinutes(
+export function contractDayMinutes(
 	member: { schedule: WorkSchedule; weeklyHours: number | null },
 	date: string,
 ): number {

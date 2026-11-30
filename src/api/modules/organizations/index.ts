@@ -9,6 +9,7 @@ import {
 } from "../../../db/organizations";
 import { loadState } from "../../../db/repository";
 import { access } from "../../plugins/access";
+import { actorOf } from "../state/service";
 import { OrganizationModel } from "./model";
 
 const nameRequired = { error: "Give the organization a name." };
@@ -33,10 +34,10 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
 	)
 	.patch(
 		"/:orgId",
-		async ({ body, params, status }) => {
+		async ({ body, params, viewer, status }) => {
 			const name = body.name.trim();
 			if (!name) return status(400, nameRequired);
-			await renameOrganization(params.orgId, name);
+			await renameOrganization(params.orgId, actorOf(viewer), name);
 			return { id: params.orgId, name };
 		},
 		{
@@ -54,8 +55,15 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
 	)
 	.put(
 		"/:orgId/members/:memberId/role",
-		async ({ body, params, status }) => {
-			if (!(await setMemberRole(params.orgId, params.memberId, body.role)))
+		async ({ body, params, viewer, status }) => {
+			if (
+				!(await setMemberRole(
+					params.orgId,
+					actorOf(viewer),
+					params.memberId,
+					body.role,
+				))
+			)
 				return status(404, {
 					error:
 						"Team member not found, or they own the organization. Transfer ownership to change the owner's role.",
@@ -66,8 +74,12 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
 	)
 	.post(
 		"/:orgId/transfer-ownership",
-		async ({ body, params, status }) => {
-			const error = await transferOwnership(params.orgId, body.memberId);
+		async ({ body, params, viewer, status }) => {
+			const error = await transferOwnership(
+				params.orgId,
+				actorOf(viewer),
+				body.memberId,
+			);
 			if (error) return status(400, { error });
 			return { state: await loadState(params.orgId) };
 		},

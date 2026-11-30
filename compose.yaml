@@ -23,6 +23,25 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+  # S3-compatible storage for expense receipts. `--default-bucket` creates the
+  # bucket and access key from the GARAGE_DEFAULT_* variables on start-up.
+  garage:
+    image: dxflrs/garage:v2.4.1
+    restart: unless-stopped
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-4f1c6a0e2b7d4c8f9a3e5b1d7c2f8a6e0b4d9c3a7e1f5b2d8c6a0e4f9b3d7c1a}
+      GARAGE_DEFAULT_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-GKmaintenancelocal0000000000001}
+      GARAGE_DEFAULT_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-maintenance-local-garage-secret-0000000000000001}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:-receipts}
+    volumes:
+      - ./garage/garage.toml:/etc/garage.toml:ro
+      - maintenance-garage:/var/lib/garage
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   app:
     image: maintenance-playwright-app
     build:
@@ -45,10 +64,17 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-maintenance-planner}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-maintenance-local-client-secret}
       PLAYWRIGHT_TEST: ${PLAYWRIGHT_TEST:-0}
+      S3_ENDPOINT: ${APP_S3_ENDPOINT:-http://garage:3900}
+      S3_REGION: ${S3_REGION:-garage}
+      S3_BUCKET: ${S3_BUCKET:-receipts}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-GKmaintenancelocal0000000000001}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-maintenance-local-garage-secret-0000000000000001}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
+        condition: service_healthy
+      garage:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -59,3 +85,4 @@ services:
 
 volumes:
   maintenance-postgres:
+  maintenance-garage:

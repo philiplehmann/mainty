@@ -1,5 +1,5 @@
 import type { Absence, Viewer } from "../../../types";
-import { reject, saveChange } from "../state/service";
+import { actorOf, reject, saveChange } from "../state/service";
 
 function canManage(viewer: Viewer, absence: Absence): boolean {
 	return viewer.isAdmin || absence.memberId === viewer.teamMemberId;
@@ -8,6 +8,7 @@ function canManage(viewer: Viewer, absence: Absence): boolean {
 export function addAbsence(orgId: string, viewer: Viewer, absence: Absence) {
 	return saveChange(
 		orgId,
+		actorOf(viewer),
 		(current) =>
 			canManage(viewer, absence)
 				? { ...current, absences: [...current.absences, absence] }
@@ -24,6 +25,7 @@ export function updateAbsence(
 ) {
 	return saveChange(
 		orgId,
+		actorOf(viewer),
 		(current) => {
 			const existing = current.absences.find(({ id }) => id === absenceId);
 			if (!existing) return reject(404, "Absence not found.");
@@ -49,6 +51,7 @@ export function removeAbsence(
 ) {
 	return saveChange(
 		orgId,
+		actorOf(viewer),
 		(current) => {
 			const existing = current.absences.find(({ id }) => id === absenceId);
 			if (!existing) return reject(404, "Absence not found.");

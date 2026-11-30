@@ -1,7 +1,11 @@
 import type {
+	AuditEvent,
+	Expense,
+	ExpenseStatus,
 	MaintenanceState,
 	OrganizationSummary,
 	OrgRole,
+	TimeEntry,
 	Viewer,
 } from "../types";
 
@@ -179,4 +183,97 @@ export function fetchCalendarLink(orgId: string): Promise<{ url: string }> {
 /** Issues a new calendar URL; the previous one stops working. */
 export function rotateCalendarLink(orgId: string): Promise<{ url: string }> {
 	return request(orgPath(orgId, "/calendar-link/rotate"), { method: "POST" });
+}
+
+export function fetchTime(
+	orgId: string,
+	query: { from: string; to: string; memberId?: string },
+): Promise<{ entries: TimeEntry[]; running: TimeEntry | null }> {
+	const params = new URLSearchParams({ from: query.from, to: query.to });
+	if (query.memberId) params.set("memberId", query.memberId);
+	return request(orgPath(orgId, `/time?${params}`));
+}
+
+export function saveTimeEntry(
+	orgId: string,
+	entry: TimeEntry,
+	isNew: boolean,
+): Promise<{ entry: TimeEntry }> {
+	return isNew
+		? jsonRequest(orgPath(orgId, "/time"), "POST", entry)
+		: jsonRequest(
+				orgPath(orgId, `/time/${encodeURIComponent(entry.id)}`),
+				"PUT",
+				entry,
+			);
+}
+
+export function deleteTimeEntry(orgId: string, id: string): Promise<unknown> {
+	return jsonRequest(
+		orgPath(orgId, `/time/${encodeURIComponent(id)}`),
+		"DELETE",
+	);
+}
+
+export function startTimer(
+	orgId: string,
+	input: { date: string; time: string; comment?: string },
+): Promise<{ entry: TimeEntry }> {
+	return jsonRequest(orgPath(orgId, "/time/start"), "POST", input);
+}
+
+export function stopTimer(
+	orgId: string,
+	input: { date: string; time: string },
+): Promise<{ entries: TimeEntry[]; notice: string | null }> {
+	return jsonRequest(orgPath(orgId, "/time/stop"), "POST", input);
+}
+
+export function fetchExpenses(orgId: string): Promise<{ expenses: Expense[] }> {
+	return request(orgPath(orgId, "/expenses"));
+}
+
+/** Creates (no id) or updates an expense from its form, including the receipt file. */
+export function saveExpense(
+	orgId: string,
+	form: FormData,
+	id?: string,
+): Promise<{ expense: Expense }> {
+	return request(
+		orgPath(orgId, id ? `/expenses/${encodeURIComponent(id)}` : "/expenses"),
+		{ method: id ? "PUT" : "POST", body: form },
+	);
+}
+
+export function deleteExpense(orgId: string, id: string): Promise<unknown> {
+	return jsonRequest(
+		orgPath(orgId, `/expenses/${encodeURIComponent(id)}`),
+		"DELETE",
+	);
+}
+
+export function reviewExpense(
+	orgId: string,
+	id: string,
+	review: { status: ExpenseStatus; note: string },
+): Promise<{ expense: Expense }> {
+	return jsonRequest(
+		orgPath(orgId, `/expenses/${encodeURIComponent(id)}/review`),
+		"POST",
+		review,
+	);
+}
+
+export function receiptUrl(orgId: string, id: string): string {
+	return orgPath(orgId, `/expenses/${encodeURIComponent(id)}/receipt`);
+}
+
+export function fetchAudit(
+	orgId: string,
+	query: { before?: number; entityType?: string },
+): Promise<{ events: AuditEvent[]; hasMore: boolean }> {
+	const params = new URLSearchParams();
+	if (query.before) params.set("before", String(query.before));
+	if (query.entityType) params.set("entityType", query.entityType);
+	return request(orgPath(orgId, `/audit?${params}`));
 }

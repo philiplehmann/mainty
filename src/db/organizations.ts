@@ -1,19 +1,21 @@
 import { and, eq, isNull, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { weeklySchedule } from "../availability";
-import type { OrganizationSummary, OrgRole } from "../types";
-import { db } from "./client";
+import { receiptStorage } from "../storage";
+import type { Actor, OrganizationSummary, OrgRole } from "../types";
+import { recordAudit } from "./audit";
+import { db, type Executor } from "./client";
 import {
 	absences,
+	expenses,
 	organizations,
 	taskGroups,
 	tasks,
 	teamMembers,
 	teams,
+	timeEntries,
 	workRules,
 } from "./schema";
-
-type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 interface SignedInUser {
 	id: string;
@@ -116,18 +118,45 @@ export async function createOrganization(
 				sortOrder,
 			})),
 		);
+		await recordAudit(tx, orgId, { userId: user.id, name: user.name }, [
+			{
+				action: "organization.created",
+				entityType: "organization",
+				entityId: orgId,
+				summary: `Created the organization “${name}”`,
+				changes: null,
+			},
+		]);
 	});
 	return { id: orgId, name, role: "owner", teamMemberId: memberId };
 }
 
 export async function renameOrganization(
 	orgId: string,
+	actor: Actor,
 	name: string,
 ): Promise<void> {
-	await db
-		.update(organizations)
-		.set({ name })
-		.where(eq(organizations.id, orgId));
+	await db.transaction(async (tx) => {
+		const [previous] = await tx
+			.select({ name: organizations.name })
+			.from(organizations)
+			.where(eq(organizations.id, orgId))
+			.for("update");
+		if (!previous || previous.name === name) return;
+		await tx
+			.update(organizations)
+			.set({ name })
+			.where(eq(organizations.id, orgId));
+		await recordAudit(tx, orgId, actor, [
+			{
+				action: "organization.renamed",
+				entityType: "organization",
+				entityId: orgId,
+				summary: `Renamed the organization to “${name}”`,
+				changes: { name: { from: previous.name, to: name } },
+			},
+		]);
+	});
 }
 
 /**
@@ -136,23 +165,45 @@ export async function renameOrganization(
  * feeds follow their parents by cascade.
  */
 export async function deleteOrganization(orgId: string): Promise<void> {
+	const receipts = await db
+		.select({ key: expenses.receiptKey })
+		.from(expenses)
+		.where(eq(expenses.organizationId, orgId));
 	await db.transaction(async (tx) => {
 		await tx.delete(tasks).where(eq(tasks.organizationId, orgId));
 		await tx.delete(taskGroups).where(eq(taskGroups.organizationId, orgId));
 		await tx.delete(teams).where(eq(teams.organizationId, orgId));
 		await tx.delete(absences).where(eq(absences.organizationId, orgId));
+		await tx.delete(timeEntries).where(eq(timeEntries.organizationId, orgId));
+		await tx.delete(expenses).where(eq(expenses.organizationId, orgId));
 		await tx.delete(teamMembers).where(eq(teamMembers.organizationId, orgId));
 		await tx.delete(organizations).where(eq(organizations.id, orgId));
 	});
+	const storage = receiptStorage();
+	for (const { key } of receipts)
+		if (key)
+			await storage?.delete(key).catch((error: unknown) => {
+				console.error("Unable to delete receipt", key, error);
+			});
 }
 
 /** Switches a non-owner between admin and member. Returns false if nothing changed. */
 export async function setMemberRole(
 	orgId: string,
+	actor: Actor,
 	memberId: string,
 	role: Exclude<OrgRole, "owner">,
 ): Promise<boolean> {
 	return db.transaction(async (tx) => {
+		const [previous] = await tx
+			.select({ role: teamMembers.role, name: teamMembers.name })
+			.from(teamMembers)
+			.where(
+				and(
+					eq(teamMembers.organizationId, orgId),
+					eq(teamMembers.id, memberId),
+				),
+			);
 		const updated = await tx
 			.update(teamMembers)
 			.set({ role })
@@ -165,6 +216,16 @@ export async function setMemberRole(
 			)
 			.returning({ id: teamMembers.id });
 		if (!updated.length) return false;
+		if (previous && previous.role !== role)
+			await recordAudit(tx, orgId, actor, [
+				{
+					action: "member.role_changed",
+					entityType: "member",
+					entityId: memberId,
+					summary: `Made ${previous.name} ${role === "admin" ? "an administrator" : "a team member"}`,
+					changes: { role: { from: previous.role, to: role } },
+				},
+			]);
 		await bumpRevision(tx, orgId);
 		return true;
 	});
@@ -176,6 +237,7 @@ export async function setMemberRole(
  */
 export async function transferOwnership(
 	orgId: string,
+	actor: Actor,
 	toMemberId: string,
 ): Promise<string | null> {
 	return db.transaction(async (tx) => {
@@ -211,6 +273,15 @@ export async function transferOwnership(
 			.update(teamMembers)
 			.set({ role: "owner" })
 			.where(eq(teamMembers.id, target.id));
+		await recordAudit(tx, orgId, actor, [
+			{
+				action: "organization.ownership_transferred",
+				entityType: "member",
+				entityId: target.id,
+				summary: `Transferred ownership to ${target.name}`,
+				changes: { role: { from: target.role, to: "owner" } },
+			},
+		]);
 		await bumpRevision(tx, orgId);
 		return null;
 	});
@@ -245,6 +316,21 @@ export async function linkRosterEntries(
 				),
 			),
 		)
-		.returning({ organizationId: teamMembers.organizationId });
-	for (const row of rows) await bumpRevision(db, row.organizationId);
+		.returning({
+			organizationId: teamMembers.organizationId,
+			id: teamMembers.id,
+			name: teamMembers.name,
+		});
+	for (const row of rows) {
+		await recordAudit(db, row.organizationId, { userId, name: row.name }, [
+			{
+				action: "member.linked",
+				entityType: "member",
+				entityId: row.id,
+				summary: `Linked ${row.name} to their account through a verified sign-in`,
+				changes: null,
+			},
+		]);
+		await bumpRevision(db, row.organizationId);
+	}
 }

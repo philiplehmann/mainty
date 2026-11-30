@@ -171,3 +171,62 @@ export interface PlannedOccurrence {
 		| "uncovered";
 	completed: boolean;
 }
+
+/** Tracked working time on one date. A null end time is a running timer. */
+export interface TimeEntry {
+	id: string;
+	memberId: string;
+	date: string;
+	/** "HH:MM" */
+	startTime: string;
+	/** "HH:MM", exclusive; "24:00" ends at midnight. Null while running. */
+	endTime: string | null;
+	comment: string;
+}
+
+export const expenseStatusValues = [
+	"pending",
+	"approved",
+	"rejected",
+	"reimbursed",
+] as const;
+
+export type ExpenseStatus = (typeof expenseStatusValues)[number];
+
+export interface Expense {
+	id: string;
+	memberId: string;
+	date: string;
+	amountCents: number;
+	currency: string;
+	comment: string;
+	status: ExpenseStatus;
+	reviewNote: string;
+	reviewedBy: string | null;
+	reviewedAt: string | null;
+	receipt: { name: string; type: string; size: number } | null;
+	createdAt: string;
+}
+
+/** Field-level changes: `{ field: { from, to } }`, or the whole record on create/delete. */
+export type AuditChanges =
+	| { before?: unknown; after?: unknown }
+	| Record<string, { from: unknown; to: unknown }>;
+
+export interface AuditEvent {
+	id: number;
+	at: string;
+	actorUserId: string | null;
+	actorName: string;
+	action: string;
+	entityType: string;
+	entityId: string;
+	summary: string;
+	changes: AuditChanges | null;
+}
+
+/** Who makes a change, for the audit log. */
+export interface Actor {
+	userId: string | null;
+	name: string;
+}

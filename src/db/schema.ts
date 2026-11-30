@@ -1,11 +1,13 @@
 import { type SQL, sql } from "drizzle-orm";
 import {
 	type AnyPgColumn,
+	bigint,
 	boolean,
 	check,
 	date,
 	index,
 	integer,
+	jsonb,
 	numeric,
 	pgEnum,
 	pgTable,
@@ -17,13 +19,18 @@ import {
 	unique,
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { absenceTypeValues, orgRoleValues } from "../types";
+import {
+	absenceTypeValues,
+	expenseStatusValues,
+	orgRoleValues,
+} from "../types";
 import { authUser } from "./auth-schema";
 
 export const absenceType = pgEnum("absence_type", absenceTypeValues);
 export const assignmentMode = pgEnum("assignment_mode", ["fixed", "rotation"]);
 export const rotationCycle = pgEnum("rotation_cycle", ["week", "occurrence"]);
 export const orgRole = pgEnum("org_role", orgRoleValues);
+export const expenseStatus = pgEnum("expense_status", expenseStatusValues);
 
 /** Non-empty, no surrounding whitespace, at most `max` characters. */
 function trimmedText(column: AnyPgColumn, max: number): SQL {
@@ -387,3 +394,118 @@ export const calendarFeeds = pgTable("calendar_feeds", {
 		.notNull()
 		.defaultNow(),
 });
+
+/**
+ * Tracked working time in calendar-local time. A null end time means the timer
+ * is still running; each member has at most one running entry.
+ */
+export const timeEntries = pgTable(
+	"time_entries",
+	{
+		id: text("id").primaryKey(),
+		organizationId: organizationId(),
+		// Restrict: deactivate people with a timesheet instead of deleting them.
+		memberId: text("member_id")
+			.notNull()
+			.references(() => teamMembers.id, { onDelete: "restrict" }),
+		date: date("date", { mode: "string" }).notNull(),
+		startTime: time("start_time").notNull(),
+		endTime: time("end_time"),
+		comment: text("comment").notNull().default(""),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(table) => [
+		index("time_entries_org_date_idx").on(table.organizationId, table.date),
+		index("time_entries_member_date_idx").on(table.memberId, table.date),
+		uniqueIndex("time_entries_one_running")
+			.on(table.memberId)
+			.where(sql`${table.endTime} IS NULL`),
+		check("time_entries_id", trimmedText(table.id, 120)),
+		check(
+			"time_entries_window",
+			sql`${table.endTime} IS NULL OR ${table.startTime} < ${table.endTime}`,
+		),
+		check(
+			"time_entries_comment",
+			sql`${table.comment} = btrim(${table.comment}) AND char_length(${table.comment}) <= 500`,
+		),
+	],
+);
+
+/** Out-of-pocket expenses with an optional receipt in object storage. */
+export const expenses = pgTable(
+	"expenses",
+	{
+		id: text("id").primaryKey(),
+		organizationId: organizationId(),
+		memberId: text("member_id")
+			.notNull()
+			.references(() => teamMembers.id, { onDelete: "restrict" }),
+		date: date("date", { mode: "string" }).notNull(),
+		amountCents: integer("amount_cents").notNull(),
+		currency: text("currency").notNull().default("CHF"),
+		comment: text("comment").notNull(),
+		status: expenseStatus("status").notNull().default("pending"),
+		reviewNote: text("review_note").notNull().default(""),
+		reviewedBy: text("reviewed_by").references(() => teamMembers.id, {
+			onDelete: "set null",
+		}),
+		reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+		receiptKey: text("receipt_key"),
+		receiptName: text("receipt_name"),
+		receiptType: text("receipt_type"),
+		receiptSize: integer("receipt_size"),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(table) => [
+		index("expenses_org_date_idx").on(table.organizationId, table.date),
+		index("expenses_member_idx").on(table.memberId),
+		check("expenses_id", trimmedText(table.id, 120)),
+		check("expenses_amount", sql`${table.amountCents} BETWEEN 1 AND 100000000`),
+		check("expenses_currency", sql`${table.currency} ~ '^[A-Z]{3}$'`),
+		check("expenses_comment", trimmedText(table.comment, 500)),
+		check(
+			"expenses_review_note",
+			sql`${table.reviewNote} = btrim(${table.reviewNote}) AND char_length(${table.reviewNote}) <= 500`,
+		),
+		check(
+			"expenses_receipt",
+			sql`(${table.receiptKey} IS NULL AND ${table.receiptName} IS NULL AND ${table.receiptType} IS NULL AND ${table.receiptSize} IS NULL) OR (${table.receiptKey} IS NOT NULL AND ${table.receiptName} IS NOT NULL AND ${table.receiptType} IS NOT NULL AND ${table.receiptSize} > 0)`,
+		),
+	],
+);
+
+/** Who changed what and when. Rows are only ever inserted. */
+export const auditEvents = pgTable(
+	"audit_events",
+	{
+		id: bigint("id", { mode: "number" })
+			.primaryKey()
+			.generatedAlwaysAsIdentity(),
+		organizationId: organizationId(),
+		at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+		/** Null for changes made by the system. */
+		actorUserId: text("actor_user_id").references(() => authUser.id, {
+			onDelete: "set null",
+		}),
+		/** The actor's name when the change was made. */
+		actorName: text("actor_name").notNull(),
+		action: text("action").notNull(),
+		entityType: text("entity_type").notNull(),
+		entityId: text("entity_id").notNull(),
+		summary: text("summary").notNull(),
+		changes: jsonb("changes").$type<Record<string, unknown>>(),
+	},
+	(table) => [
+		index("audit_events_org_id_idx").on(table.organizationId, table.id),
+		index("audit_events_org_entity_idx").on(
+			table.organizationId,
+			table.entityType,
+			table.id,
+		),
+	],
+);

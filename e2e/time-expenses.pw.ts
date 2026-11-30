@@ -1,0 +1,207 @@
+import { expect, type Page, test } from "@playwright/test";
+import { signIn } from "./auth";
+
+function localDate(date = new Date()): string {
+	const pad = (value: number) => String(value).padStart(2, "0");
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+const today = localDate();
+const png = Buffer.from([
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+
+async function openPage(page: Page, name: string) {
+	await page.getByRole("button", { name, exact: true }).click();
+	await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+}
+
+function entry(page: Page, range: string) {
+	return page.getByRole("article", { name: `${today} ${range}` });
+}
+
+test("a team member starts and stops the timer and corrects time by hand", async ({
+	page,
+}) => {
+	await signIn(page, "member@example.com", "member123");
+	await page.clock.install({ time: new Date(`${today}T08:00:00`) });
+	await page.reload();
+	await openPage(page, "Time tracking");
+
+	await page
+		.getByLabel("What are you working on? (optional)")
+		.fill("Pump inspection");
+	await page.getByRole("button", { name: "Start timer" }).click();
+	await expect(
+		page.getByRole("status", { name: "Timer running" }),
+	).toContainText("Running since 08:00");
+	await page.clock.fastForward("01:30:00");
+	await page.getByRole("button", { name: "Stop timer" }).click();
+	await expect(page.getByRole("status").last()).toHaveText("Timer stopped.");
+	await expect(entry(page, "08:00–09:30")).toContainText("Pump inspection");
+	await expect(page.getByRole("region", { name: "Today" })).toContainText(
+		"1:30 h",
+	);
+
+	await page.getByRole("button", { name: "Add time" }).click();
+	let dialog = page.getByRole("dialog", { name: "Add time" });
+	await dialog.getByLabel("Start").fill("13:00");
+	await dialog.getByLabel("End").fill("17:00");
+	await dialog.getByLabel("What was done (optional)").fill("Filter change");
+	await dialog.getByRole("button", { name: "Save time" }).click();
+	await expect(entry(page, "13:00–17:00")).toContainText("Filter change");
+	await expect(page.getByRole("region", { name: "Today" })).toContainText(
+		"5:30 h",
+	);
+
+	// Overlaps are refused.
+	await page.getByRole("button", { name: "Add time" }).click();
+	dialog = page.getByRole("dialog", { name: "Add time" });
+	await dialog.getByLabel("Start").fill("09:00");
+	await dialog.getByLabel("End").fill("10:00");
+	await dialog.getByRole("button", { name: "Save time" }).click();
+	await expect(page.getByRole("status").last()).toHaveText(
+		"This overlaps the entry from 08:00 to 09:30.",
+	);
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+
+	await entry(page, "13:00–17:00")
+		.getByRole("button", { name: "Edit time" })
+		.click();
+	dialog = page.getByRole("dialog", { name: "Edit time" });
+	await dialog.getByLabel("End").fill("16:30");
+	await dialog.getByRole("button", { name: "Save time" }).click();
+	await expect(entry(page, "13:00–16:30")).toBeVisible();
+	await expect(page.getByRole("region", { name: "Today" })).toContainText(
+		"5:00 h",
+	);
+
+	page.once("dialog", (confirm) => void confirm.accept());
+	await entry(page, "13:00–16:30")
+		.getByRole("button", { name: "Remove time" })
+		.click();
+	await expect(entry(page, "13:00–16:30")).toHaveCount(0);
+
+	// Without contract hours there is no overtime yet.
+	await expect(
+		page.getByText("Playwright Member has no weekly hours yet."),
+	).toBeVisible();
+	// Team members can't see colleagues' time.
+	const status = await page.evaluate(async () =>
+		fetch(
+			"/api/orgs/playwright-org/time?from=2026-01-01&to=2026-12-31&memberId=cover-member",
+		).then((response) => response.status),
+	);
+	expect(status).toBe(403);
+});
+
+test("a team member submits an expense with a receipt and an administrator reimburses it", async ({
+	browser,
+}) => {
+	const member = await browser.newPage();
+	await signIn(member, "member@example.com", "member123");
+	await openPage(member, "Expenses");
+	const form = member.getByRole("form", { name: "Submit an expense" });
+	await form.getByLabel("Amount").fill("12.50");
+	await form.getByLabel("Comment").fill("Replacement fuse");
+
+	// Files that aren't images or PDFs are refused, whatever they are called.
+	await form.getByLabel("Receipt").setInputFiles({
+		name: "receipt.pdf",
+		mimeType: "application/pdf",
+		buffer: Buffer.from("<html><script>alert(1)</script>"),
+	});
+	await form.getByRole("button", { name: "Submit expense" }).click();
+	await expect(member.getByRole("status").last()).toHaveText(
+		"Upload the receipt as a PDF, JPEG, PNG, WebP or HEIC file.",
+	);
+
+	await form.getByLabel("Receipt").setInputFiles({
+		name: "fuse.png",
+		mimeType: "image/png",
+		buffer: png,
+	});
+	await form.getByRole("button", { name: "Submit expense" }).click();
+	await expect(member.getByRole("status").last()).toHaveText(
+		"Expense submitted.",
+	);
+	const row = member.getByRole("article", {
+		name: /Playwright Member · CHF\s12\.50/,
+	});
+	await expect(row).toContainText("Pending");
+	const link = row.getByRole("link", { name: /Receipt: fuse\.png/ });
+	const href = await link.getAttribute("href");
+	if (!href) throw new Error("Expected a receipt link.");
+	const download = await member.request.get(href);
+	expect(download.status()).toBe(200);
+	expect(download.headers()["content-type"]).toBe("image/png");
+	expect(Buffer.from(await download.body())).toEqual(png);
+
+	const admin = await browser.newPage();
+	await signIn(admin, "admin@example.com", "admin123");
+	await openPage(admin, "Expenses");
+	const adminRow = admin.getByRole("article", {
+		name: /Playwright Member · CHF\s12\.50/,
+	});
+	await adminRow.getByRole("button", { name: "Approve" }).click();
+	await expect(adminRow).toContainText("Approved");
+	await adminRow.getByRole("button", { name: "Mark reimbursed" }).click();
+	await expect(adminRow).toContainText("Reimbursed");
+	expect((await admin.request.get(href)).status()).toBe(200);
+
+	// Once approved, the owner can no longer change or remove it.
+	await member.reload();
+	await openPage(member, "Expenses");
+	await expect(row).toContainText("Reimbursed");
+	await expect(row.getByRole("button", { name: "Edit expense" })).toHaveCount(
+		0,
+	);
+	const expenseId = href.split("/").at(-2) ?? "";
+	const removal = await member.evaluate(
+		(id) =>
+			fetch(`/api/orgs/playwright-org/expenses/${id}`, {
+				method: "DELETE",
+			}).then((response) => response.status),
+		expenseId,
+	);
+	expect(removal).toBe(403);
+	await member.close();
+	await admin.close();
+});
+
+test("administrators read the audit log; team members cannot", async ({
+	browser,
+}) => {
+	const admin = await browser.newPage();
+	await signIn(admin, "admin@example.com", "admin123");
+	await openPage(admin, "Audit log");
+	const log = admin.getByRole("list", { name: "Audit log" });
+	await expect(log).toContainText(
+		"Marked as reimbursed the expense of CHF 12.50 for Playwright Member",
+	);
+	await expect(log).toContainText("Started the timer for Playwright Member");
+
+	await admin.getByLabel("Show").selectOption("expense");
+	await expect(log.getByRole("listitem").first()).toContainText(
+		"by Playwright Admin",
+	);
+	await expect(log).not.toContainText("Started the timer");
+	const approval = log
+		.getByRole("listitem")
+		.filter({ hasText: "Approved the expense" });
+	await approval.getByText("Details").click();
+	await expect(approval.getByRole("table")).toContainText("pending");
+	await expect(approval.getByRole("table")).toContainText("approved");
+	await admin.close();
+
+	const member = await browser.newPage();
+	await signIn(member, "member@example.com", "member123");
+	await expect(member.getByRole("button", { name: "Audit log" })).toHaveCount(
+		0,
+	);
+	const status = await member.evaluate(() =>
+		fetch("/api/orgs/playwright-org/audit").then((response) => response.status),
+	);
+	expect(status).toBe(403);
+	await member.close();
+});

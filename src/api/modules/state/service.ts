@@ -1,5 +1,5 @@
 import { loadState, saveState } from "../../../db/repository";
-import type { MaintenanceState, Viewer } from "../../../types";
+import type { Actor, MaintenanceState, Viewer } from "../../../types";
 
 export type Rejection = { status: 400 | 403 | 404; body: { error: string } };
 
@@ -21,11 +21,12 @@ function isRejection(value: object): value is Rejection {
  */
 async function persist(
 	orgId: string,
+	actor: Actor,
 	next: MaintenanceState,
 	fallbackError: string,
 ): Promise<ChangeResult> {
 	try {
-		const saved = await saveState(orgId, next);
+		const saved = await saveState(orgId, next, actor);
 		return saved.ok
 			? { status: 200, body: { conflict: false, state: saved.state } }
 			: { status: 409, body: { conflict: true, state: saved.state } };
@@ -34,14 +35,20 @@ async function persist(
 	}
 }
 
+/** The viewer as the author of a change. */
+export function actorOf(viewer: Pick<Viewer, "userId" | "name">): Actor {
+	return { userId: viewer.userId, name: viewer.name };
+}
+
 /** Applies a change to the latest state and saves it. */
 export async function saveChange(
 	orgId: string,
+	actor: Actor,
 	change: (current: MaintenanceState) => MaintenanceState | Rejection,
 	fallbackError: string,
 ): Promise<ChangeResult> {
 	const next = change(await loadState(orgId));
-	return isRejection(next) ? next : persist(orgId, next, fallbackError);
+	return isRejection(next) ? next : persist(orgId, actor, next, fallbackError);
 }
 
 /** Saves a full plan submitted by the viewer, within what their role allows. */
@@ -52,6 +59,7 @@ export async function saveSubmittedState(
 ): Promise<ChangeResult> {
 	return saveChange(
 		orgId,
+		actorOf(viewer),
 		(current) => prepareStateUpdate(current, incoming, viewer),
 		"Unable to save the plan.",
 	);
