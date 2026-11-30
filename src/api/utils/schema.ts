@@ -1,4 +1,5 @@
 import { t } from "elysia";
+import { STATE_LIMITS } from "../../limits";
 
 // Request schemas mirror the database constraints so bad input fails fast.
 export const id = t.String({ minLength: 1, maxLength: 120 });
@@ -19,7 +20,11 @@ export const intervalWeeks = t.Integer({ minimum: 1, maximum: 52 });
 
 export const policySchema = t.Object({
 	mode: t.UnionEnum(["fixed", "rotation"]),
-	memberIds: t.Array(id, { minItems: 1, uniqueItems: true }),
+	memberIds: t.Array(id, {
+		minItems: 1,
+		maxItems: STATE_LIMITS.team,
+		uniqueItems: true,
+	}),
 	rotationCycle: t.UnionEnum(["week", "occurrence"]),
 	anchorDate: isoDate,
 });

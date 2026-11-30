@@ -89,15 +89,19 @@ export async function findMembership(
 	return row ?? null;
 }
 
-/** The organization a roster entry belongs to. */
+/** The organization a roster entry belongs to, with its current plan revision. */
 export async function findMemberOrganization(
 	memberId: string,
-): Promise<string | null> {
+): Promise<{ organizationId: string; revision: number } | null> {
 	const [row] = await db
-		.select({ organizationId: teamMembers.organizationId })
+		.select({
+			organizationId: teamMembers.organizationId,
+			revision: organizations.revision,
+		})
 		.from(teamMembers)
+		.innerJoin(organizations, eq(organizations.id, teamMembers.organizationId))
 		.where(eq(teamMembers.id, memberId));
-	return row?.organizationId ?? null;
+	return row ?? null;
 }
 
 function rosterName(user: SignedInUser): string {
