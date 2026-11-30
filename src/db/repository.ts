@@ -17,7 +17,7 @@ import type {
 	WorkSchedule,
 } from "../types";
 import { recordAudit } from "./audit";
-import { db } from "./client";
+import { db, type Executor } from "./client";
 import {
 	absences,
 	calendarFeeds,
@@ -71,56 +71,59 @@ export class OrganizationNotFoundError extends Error {
 }
 
 /** Loads one organization's plan. */
-export async function loadState(orgId: string): Promise<MaintenanceState> {
+export async function loadState(
+	orgId: string,
+	executor: Executor = db,
+): Promise<MaintenanceState> {
 	// Keep database requests sequential; Bun's native SQL adapter has had issues with
 	// multiple concurrent queries over the same connection pool.
-	const [organization] = await db
+	const [organization] = await executor
 		.select({ revision: organizations.revision })
 		.from(organizations)
 		.where(eq(organizations.id, orgId));
 	if (!organization) throw new OrganizationNotFoundError();
-	const orgMemberIds = db
+	const orgMemberIds = executor
 		.select({ id: teamMembers.id })
 		.from(teamMembers)
 		.where(eq(teamMembers.organizationId, orgId));
-	const orgTaskIds = db
+	const orgTaskIds = executor
 		.select({ id: tasks.id })
 		.from(tasks)
 		.where(eq(tasks.organizationId, orgId));
-	const orgGroupIds = db
+	const orgGroupIds = executor
 		.select({ id: taskGroups.id })
 		.from(taskGroups)
 		.where(eq(taskGroups.organizationId, orgId));
-	const orgTeamIds = db
+	const orgTeamIds = executor
 		.select({ id: teams.id })
 		.from(teams)
 		.where(eq(teams.organizationId, orgId));
-	const memberRows = await db
+	const memberRows = await executor
 		.select()
 		.from(teamMembers)
 		.where(eq(teamMembers.organizationId, orgId))
 		.orderBy(teamMembers.sortOrder, teamMembers.name);
-	const groupRows = await db
+	const groupRows = await executor
 		.select()
 		.from(taskGroups)
 		.where(eq(taskGroups.organizationId, orgId))
 		.orderBy(taskGroups.name);
-	const taskRows = await db
+	const taskRows = await executor
 		.select()
 		.from(tasks)
 		.where(eq(tasks.organizationId, orgId))
 		.orderBy(tasks.title);
-	const absenceRows = await db
+	const absenceRows = await executor
 		.select()
 		.from(absences)
 		.where(eq(absences.organizationId, orgId))
 		.orderBy(absences.startDate, absences.endDate);
-	const occurrenceRows = await db
+	const occurrenceRows = await executor
 		.select()
 		.from(occurrenceRecords)
 		.where(inArray(occurrenceRecords.taskId, orgTaskIds));
 	const groupRosters = rosters(
-		await db
+		await executor
 			.select({
 				ownerId: taskGroupMembers.groupId,
 				memberId: taskGroupMembers.memberId,
@@ -130,7 +133,7 @@ export async function loadState(orgId: string): Promise<MaintenanceState> {
 			.orderBy(taskGroupMembers.groupId, taskGroupMembers.position),
 	);
 	const taskRosters = rosters(
-		await db
+		await executor
 			.select({
 				ownerId: taskPolicyMembers.taskId,
 				memberId: taskPolicyMembers.memberId,
@@ -139,13 +142,13 @@ export async function loadState(orgId: string): Promise<MaintenanceState> {
 			.where(inArray(taskPolicyMembers.taskId, orgTaskIds))
 			.orderBy(taskPolicyMembers.taskId, taskPolicyMembers.position),
 	);
-	const teamRows = await db
+	const teamRows = await executor
 		.select()
 		.from(teams)
 		.where(eq(teams.organizationId, orgId))
 		.orderBy(teams.name);
 	const teamRosters = rosters(
-		await db
+		await executor
 			.select({
 				ownerId: teamMemberships.teamId,
 				memberId: teamMemberships.memberId,
@@ -154,12 +157,12 @@ export async function loadState(orgId: string): Promise<MaintenanceState> {
 			.where(inArray(teamMemberships.teamId, orgTeamIds))
 			.orderBy(teamMemberships.teamId, teamMemberships.memberId),
 	);
-	const ruleRows = await db
+	const ruleRows = await executor
 		.select()
 		.from(workRules)
 		.where(inArray(workRules.memberId, orgMemberIds))
 		.orderBy(workRules.memberId, workRules.sortOrder);
-	const exceptionRows = await db
+	const exceptionRows = await executor
 		.select()
 		.from(workExceptions)
 		.where(inArray(workExceptions.memberId, orgMemberIds))
@@ -587,7 +590,7 @@ export async function saveState(
 			return;
 		}
 
-		const current = await loadState(orgId);
+		const current = await loadState(orgId, tx);
 		const ownerProblem =
 			ownerError(current, incoming) ??
 			(await removedMemberError(tx, current, incoming));

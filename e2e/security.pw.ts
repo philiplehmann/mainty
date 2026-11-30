@@ -123,3 +123,23 @@ test("plan saves cannot invent occurrence records or grow without bound", async 
 	}).toEqual({ farPast: 400, oversizedTeam: 422 });
 	await admin.close();
 });
+
+test("a plan save must be based on the latest revision", async ({ page }) => {
+	await signIn(page, "member@example.com", "member123");
+	const statuses = await page.evaluate(async () => {
+		const { state } = await fetch("/api/orgs/playwright-org/state").then(
+			(response) => response.json(),
+		);
+		const save = (revision: number) =>
+			fetch("/api/orgs/playwright-org/state", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ ...state, revision }),
+			}).then((response) => response.status);
+		return {
+			ahead: await save(state.revision + 1),
+			behind: await save(Math.max(0, state.revision - 1)),
+		};
+	});
+	expect(statuses).toEqual({ ahead: 409, behind: 409 });
+});
