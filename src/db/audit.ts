@@ -2,7 +2,7 @@ import { and, desc, eq, lt } from "drizzle-orm";
 import type { AuditInput } from "../audit-diff";
 import type { Actor, AuditChanges, AuditEvent } from "../types";
 import { db, type Executor } from "./client";
-import { auditEvents } from "./schema";
+import { auditEvents, teamMembers } from "./schema";
 
 /** Stores audit entries, typically inside the transaction that made the change. */
 export async function recordAudit(
@@ -22,14 +22,27 @@ export async function recordAudit(
 	);
 }
 
-/** Newest first; pass the last ID seen as `before` for the next page. */
+/**
+ * Newest first; pass the last ID seen as `before` for the next page.
+ *
+ * The actor is shown by their roster name in this organization when they are
+ * still on it, so the display does not depend on an account-level name. The
+ * stored name is the fallback for people who have left.
+ */
 export async function listAudit(
 	orgId: string,
 	options: { before?: number; limit: number; entityType?: string },
 ): Promise<AuditEvent[]> {
 	const rows = await db
-		.select()
+		.select({ event: auditEvents, rosterName: teamMembers.name })
 		.from(auditEvents)
+		.leftJoin(
+			teamMembers,
+			and(
+				eq(teamMembers.organizationId, auditEvents.organizationId),
+				eq(teamMembers.userId, auditEvents.actorUserId),
+			),
+		)
 		.where(
 			and(
 				eq(auditEvents.organizationId, orgId),
@@ -41,15 +54,15 @@ export async function listAudit(
 		)
 		.orderBy(desc(auditEvents.id))
 		.limit(options.limit);
-	return rows.map((row) => ({
-		id: row.id,
-		at: row.at.toISOString(),
-		actorUserId: row.actorUserId,
-		actorName: row.actorName,
-		action: row.action,
-		entityType: row.entityType,
-		entityId: row.entityId,
-		summary: row.summary,
-		changes: (row.changes as AuditChanges | null) ?? null,
+	return rows.map(({ event, rosterName }) => ({
+		id: event.id,
+		at: event.at.toISOString(),
+		actorUserId: event.actorUserId,
+		actorName: rosterName ?? event.actorName,
+		action: event.action,
+		entityType: event.entityType,
+		entityId: event.entityId,
+		summary: event.summary,
+		changes: (event.changes as AuditChanges | null) ?? null,
 	}));
 }

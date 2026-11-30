@@ -71,6 +71,13 @@
       "when": 1796017439102,
       "tag": "0009_organization-slugs",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796021439464,
+      "tag": "0010_remove-user-sso-providers",
+      "breakpoints": true
     }
   ]
 }
