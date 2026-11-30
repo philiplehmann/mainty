@@ -1,3 +1,5 @@
+# Local development and e2e stack only. Keycloak runs in dev mode and several
+# credentials fall back to the published example values; do not deploy this file.
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:latest
