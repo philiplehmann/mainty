@@ -19,6 +19,7 @@ import { recordAudit } from "./audit";
 import { db } from "./client";
 import {
 	absences,
+	calendarFeeds,
 	expenses,
 	occurrenceRecords,
 	organizations,
@@ -600,6 +601,11 @@ export async function saveState(
 						},
 						setWhere: eq(teamMembers.organizationId, orgId),
 					});
+				// Deactivation revokes the feed URL, so reactivating issues a new one.
+				if (previous?.active && !person.active)
+					await tx
+						.delete(calendarFeeds)
+						.where(eq(calendarFeeds.memberId, person.id));
 			}
 			if (!previous || !same(previous.schedule, person.schedule)) {
 				await tx.delete(workRules).where(eq(workRules.memberId, person.id));
