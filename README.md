@@ -120,7 +120,7 @@ Migration `0002` converts existing data (roster arrays, `team_members.working_da
 - `bun run build` — build the Vite frontend SPA in `dist/client`.
 - `bun run start` — build the frontend and run one Elysia process that serves the static SPA and API.
 - `docker compose --env-file .env build app` — build the production image containing the frontend and API.
-- `docker compose --env-file .env up -d app` — run the built app image with PostgreSQL; configure OIDC and a secure Better Auth secret in `.env` first.
+- `docker compose --env-file .env up -d app` — run the built app image locally with the Compose PostgreSQL, Garage and Keycloak (development only; see below).
 - `bun run db:push` — apply the app and Better Auth/SSO schemas to PostgreSQL.
 - `bun run db:generate` — generate Drizzle migrations from app and auth schemas.
 - `bun run test` — run scheduler tests.
@@ -140,4 +140,4 @@ The API follows Elysia's feature-module layout in `src/api/`. `index.ts` compose
 
 `plugins/access.ts` provides the `signedIn` and `org` macros. They resolve the user or org viewer, enforce roles, and reject cross-origin changes. Shared schema primitives live in `utils/`.
 
-Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. For production Compose deployment, expose the app on port 3000, set the required environment variables in `.env`, and configure your deployment OIDC provider and PostgreSQL service.
+Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. `compose.yaml` is for local development and tests only: it starts Keycloak in dev mode with an `admin`/`admin` console and falls back to the published example credentials for Garage and PostgreSQL. In production, run the app image on port 3000 behind TLS with its own PostgreSQL, S3 storage and OIDC provider, and set every secret (`BETTER_AUTH_SECRET`, `OIDC_CLIENT_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `DATABASE_URL`) explicitly.
