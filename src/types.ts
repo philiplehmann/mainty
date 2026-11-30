@@ -48,6 +48,8 @@ export type OrgRole = (typeof orgRoleValues)[number];
 export interface OrganizationSummary {
 	id: string;
 	name: string;
+	/** Unique address used in URLs, e.g. `/o/facilities-zurich`. */
+	slug: string;
 	role: OrgRole;
 	teamMemberId: string;
 }
@@ -78,6 +80,7 @@ export interface Viewer {
 	name: string;
 	email: string;
 	organizationId: string;
+	organizationSlug: string;
 	organizationName: string;
 	teamMemberId: string;
 	role: OrgRole;

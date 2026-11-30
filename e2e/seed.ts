@@ -8,8 +8,8 @@ await sql`
 	ON CONFLICT (id) DO NOTHING
 `;
 await sql`
-	INSERT INTO organizations (id, name) VALUES ('playwright-org', 'Playwright Org'),
-		('other-org', 'Other Org')
+	INSERT INTO organizations (id, name, slug) VALUES ('playwright-org', 'Playwright Org', 'playwright-org'),
+		('other-org', 'Other Org', 'other-org')
 	ON CONFLICT (id) DO NOTHING
 `;
 await sql`

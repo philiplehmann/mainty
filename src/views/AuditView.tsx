@@ -110,12 +110,12 @@ function EventRow({ event }: { event: AuditEvent }) {
 	);
 }
 
-export function AuditView({ orgId }: ViewProps) {
+export function AuditView({ org }: ViewProps) {
 	const [entityType, setEntityType] = useState("");
 	const query = useInfiniteQuery({
-		queryKey: ["audit", orgId, entityType],
+		queryKey: ["audit", org, entityType],
 		queryFn: ({ pageParam }) =>
-			fetchAudit(orgId, {
+			fetchAudit(org, {
 				before: pageParam,
 				entityType: entityType || undefined,
 			}),

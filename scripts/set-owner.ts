@@ -2,16 +2,18 @@
  * Makes an existing user the owner of an organization, e.g. the `default`
  * organization created by migration 0005, which starts without an owner.
  * The user must have signed in at least once. Usage:
- *   bun run org:set-owner <organizationId> <email>
+ *   bun run org:set-owner <organization id or slug> <email>
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { authUser } from "../src/db/auth-schema";
 import { db } from "../src/db/client";
 import { organizations, teamMembers } from "../src/db/schema";
 
-const [orgId, rawEmail] = process.argv.slice(2);
-if (!orgId || !rawEmail) {
-	console.error("Usage: bun run org:set-owner <organizationId> <email>");
+const [orgRef, rawEmail] = process.argv.slice(2);
+if (!orgRef || !rawEmail) {
+	console.error(
+		"Usage: bun run org:set-owner <organization id or slug> <email>",
+	);
 	process.exit(1);
 }
 const email = rawEmail.trim().toLowerCase();
@@ -19,11 +21,12 @@ const email = rawEmail.trim().toLowerCase();
 const [organization] = await db
 	.select({ id: organizations.id })
 	.from(organizations)
-	.where(eq(organizations.id, orgId));
+	.where(or(eq(organizations.id, orgRef), eq(organizations.slug, orgRef)));
 if (!organization) {
-	console.error(`Organization “${orgId}” not found.`);
+	console.error(`Organization “${orgRef}” not found.`);
 	process.exit(1);
 }
+const orgId = organization.id;
 const [user] = await db
 	.select({ id: authUser.id, name: authUser.name })
 	.from(authUser)
@@ -73,5 +76,5 @@ await db.transaction(async (tx) => {
 		.set({ revision: sql`${organizations.revision} + 1` })
 		.where(eq(organizations.id, orgId));
 });
-console.info(`${email} now owns “${orgId}”.`);
+console.info(`${email} now owns “${orgRef}”.`);
 process.exit(0);

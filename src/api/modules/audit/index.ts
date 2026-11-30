@@ -2,13 +2,13 @@ import { Elysia, t } from "elysia";
 import { listAudit } from "../../../db/audit";
 import { access } from "../../plugins/access";
 
-export const audit = new Elysia({ prefix: "/api/orgs/:orgId/audit" })
+export const audit = new Elysia({ prefix: "/api/orgs/:org/audit" })
 	.use(access)
 	.get(
 		"",
-		async ({ params, query }) => {
+		async ({ query, viewer }) => {
 			const limit = query.limit ?? 50;
-			const events = await listAudit(params.orgId, {
+			const events = await listAudit(viewer.organizationId, {
 				before: query.before,
 				entityType: query.entityType,
 				limit: limit + 1,

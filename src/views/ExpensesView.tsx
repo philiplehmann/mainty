@@ -214,21 +214,15 @@ function ReviewDialog({
 	);
 }
 
-export function ExpensesView({
-	orgId,
-	viewer,
-	state,
-	today,
-	notify,
-}: ViewProps) {
+export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
 	const queryClient = useQueryClient();
 	const [filter, setFilter] = useState<ExpenseStatus | "all">("all");
 	const [editing, setEditing] = useState<Expense | null>(null);
 	const [rejecting, setRejecting] = useState<Expense | null>(null);
 	const [busy, setBusy] = useState(false);
 	const query = useQuery({
-		queryKey: ["expenses", orgId],
-		queryFn: () => fetchExpenses(orgId),
+		queryKey: ["expenses", org],
+		queryFn: () => fetchExpenses(org),
 	});
 	const expenses = query.data?.expenses ?? [];
 	const members = state.team.filter((member) => member.active);
@@ -242,8 +236,8 @@ export function ExpensesView({
 		try {
 			await action();
 			notify(message);
-			await queryClient.invalidateQueries({ queryKey: ["expenses", orgId] });
-			await queryClient.invalidateQueries({ queryKey: ["audit", orgId] });
+			await queryClient.invalidateQueries({ queryKey: ["expenses", org] });
+			await queryClient.invalidateQueries({ queryKey: ["audit", org] });
 			return true;
 		} catch (error) {
 			notify(errorMessage(error), true);
@@ -287,7 +281,7 @@ export function ExpensesView({
 							event.preventDefault();
 							const form = event.currentTarget;
 							void act(
-								() => saveExpense(orgId, formDataWithoutEmptyFile(form)),
+								() => saveExpense(org, formDataWithoutEmptyFile(form)),
 								"Expense submitted.",
 							).then((saved) => saved && form.reset());
 						}}
@@ -373,7 +367,7 @@ export function ExpensesView({
 											)}
 											{expense.receipt ? (
 												<a
-													href={receiptUrl(orgId, expense.id)}
+													href={receiptUrl(org, expense.id)}
 													target="_blank"
 													rel="noreferrer"
 													className="mt-1.5 inline-block text-[11px] font-semibold text-emerald-700 underline"
@@ -406,7 +400,7 @@ export function ExpensesView({
 														)
 															return;
 														void act(
-															() => deleteExpense(orgId, expense.id),
+															() => deleteExpense(org, expense.id),
 															"Expense removed.",
 														);
 													}}
@@ -422,7 +416,7 @@ export function ExpensesView({
 														onClick={() =>
 															void act(
 																() =>
-																	reviewExpense(orgId, expense.id, {
+																	reviewExpense(org, expense.id, {
 																		status: "approved",
 																		note: "",
 																	}),
@@ -439,7 +433,7 @@ export function ExpensesView({
 													onClick={() =>
 														void act(
 															() =>
-																reviewExpense(orgId, expense.id, {
+																reviewExpense(org, expense.id, {
 																	status: "reimbursed",
 																	note: "",
 																}),
@@ -461,7 +455,7 @@ export function ExpensesView({
 													onClick={() =>
 														void act(
 															() =>
-																reviewExpense(orgId, expense.id, {
+																reviewExpense(org, expense.id, {
 																	status: "pending",
 																	note: "",
 																}),
@@ -500,7 +494,7 @@ export function ExpensesView({
 							event.preventDefault();
 							const data = formDataWithoutEmptyFile(event.currentTarget);
 							void act(
-								() => saveExpense(orgId, data, editing.id),
+								() => saveExpense(org, data, editing.id),
 								"Expense updated.",
 							).then((saved) => saved && setEditing(null));
 						}}
@@ -529,7 +523,7 @@ export function ExpensesView({
 					onCancel={() => setRejecting(null)}
 					onReview={(status, note) =>
 						void act(
-							() => reviewExpense(orgId, rejecting.id, { status, note }),
+							() => reviewExpense(org, rejecting.id, { status, note }),
 							"Expense rejected.",
 						).then((saved) => saved && setRejecting(null))
 					}

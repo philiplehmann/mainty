@@ -231,7 +231,7 @@ function EntryEditor({
 	);
 }
 
-export function TimeView({ orgId, viewer, state, notify }: ViewProps) {
+export function TimeView({ org, viewer, state, notify }: ViewProps) {
 	// The timer records the browser's local date, so "today" must match it.
 	const today = localNow().date;
 	const queryClient = useQueryClient();
@@ -243,9 +243,9 @@ export function TimeView({ orgId, viewer, state, notify }: ViewProps) {
 	const [now, setNow] = useState(() => new Date());
 	const year = month.slice(0, 4);
 	const query = useQuery({
-		queryKey: ["time", orgId, year],
+		queryKey: ["time", org, year],
 		queryFn: () =>
-			fetchTime(orgId, { from: `${year}-01-01`, to: `${year}-12-31` }),
+			fetchTime(org, { from: `${year}-01-01`, to: `${year}-12-31` }),
 		refetchInterval: 60_000,
 	});
 
@@ -274,7 +274,7 @@ export function TimeView({ orgId, viewer, state, notify }: ViewProps) {
 					? (result.notice as string | null)
 					: null;
 			if (notice || message) notify(notice ?? message ?? "");
-			await queryClient.invalidateQueries({ queryKey: ["time", orgId] });
+			await queryClient.invalidateQueries({ queryKey: ["time", org] });
 			return true;
 		} catch (error) {
 			notify(errorMessage(error), true);
@@ -351,10 +351,7 @@ export function TimeView({ orgId, viewer, state, notify }: ViewProps) {
 									primary
 									disabled={busy}
 									onClick={() =>
-										void act(
-											() => stopTimer(orgId, localNow()),
-											"Timer stopped.",
-										)
+										void act(() => stopTimer(org, localNow()), "Timer stopped.")
 									}
 								>
 									Stop timer
@@ -367,7 +364,7 @@ export function TimeView({ orgId, viewer, state, notify }: ViewProps) {
 									event.preventDefault();
 									void act(
 										() =>
-											startTimer(orgId, {
+											startTimer(org, {
 												...localNow(),
 												comment: comment.trim(),
 											}),
@@ -615,7 +612,7 @@ export function TimeView({ orgId, viewer, state, notify }: ViewProps) {
 																if (!window.confirm("Remove this time entry?"))
 																	return;
 																void act(
-																	() => deleteTimeEntry(orgId, entry.id),
+																	() => deleteTimeEntry(org, entry.id),
 																	"Time entry removed.",
 																);
 															}}
@@ -648,7 +645,7 @@ export function TimeView({ orgId, viewer, state, notify }: ViewProps) {
 						void act(
 							() =>
 								saveTimeEntry(
-									orgId,
+									org,
 									{ ...entry, id: entry.id || `time-${crypto.randomUUID()}` },
 									isNew,
 								),

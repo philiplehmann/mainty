@@ -56,6 +56,8 @@ export const organizations = pgTable(
 	{
 		id: text("id").primaryKey(),
 		name: text("name").notNull(),
+		/** Unique address used in browser and API URLs; see `src/slug.ts`. */
+		slug: text("slug").notNull(),
 		/** Optimistic-concurrency counter for the organization's plan. */
 		revision: integer("revision").notNull().default(0),
 		createdAt: timestamp("created_at", { withTimezone: true })
@@ -65,6 +67,11 @@ export const organizations = pgTable(
 	(table) => [
 		check("organizations_id", trimmedText(table.id, 120)),
 		check("organizations_name", trimmedText(table.name, 100)),
+		uniqueIndex("organizations_slug_unique").on(table.slug),
+		check(
+			"organizations_slug",
+			sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(${table.slug}) <= 60`,
+		),
 		check("organizations_revision", sql`${table.revision} >= 0`),
 	],
 );

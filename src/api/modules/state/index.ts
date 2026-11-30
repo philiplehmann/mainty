@@ -5,21 +5,21 @@ import { access } from "../../plugins/access";
 import { StateModel } from "./model";
 import { saveSubmittedState } from "./service";
 
-export const state = new Elysia({ prefix: "/api/orgs/:orgId" })
+export const state = new Elysia({ prefix: "/api/orgs/:org" })
 	.use(access)
 	.get(
 		"/state",
-		async ({ params, viewer }) => ({
-			state: await loadState(params.orgId),
+		async ({ viewer }) => ({
+			state: await loadState(viewer.organizationId),
 			viewer,
 		}),
 		{ org: true },
 	)
 	.put(
 		"/state",
-		async ({ body, params, viewer, set }) => {
+		async ({ body, viewer, set }) => {
 			const result = await saveSubmittedState(
-				params.orgId,
+				viewer.organizationId,
 				body as MaintenanceState,
 				viewer,
 			);

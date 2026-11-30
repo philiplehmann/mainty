@@ -1,6 +1,7 @@
-import { and, eq, isNull, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, isNull, like, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { weeklySchedule } from "../availability";
+import { SLUG_MAX_LENGTH, slugify } from "../slug";
 import { receiptStorage } from "../storage";
 import type { Actor, OrganizationSummary, OrgRole } from "../types";
 import { recordAudit } from "./audit";
@@ -42,6 +43,7 @@ export async function listOrganizationsForUser(
 		.select({
 			id: organizations.id,
 			name: organizations.name,
+			slug: organizations.slug,
 			role: teamMembers.role,
 			teamMemberId: teamMembers.id,
 		})
@@ -51,15 +53,16 @@ export async function listOrganizationsForUser(
 		.orderBy(organizations.name, organizations.id);
 }
 
-/** The user's active membership in one organization, if any. */
+/** The user's active membership in the organization with this slug, if any. */
 export async function findMembership(
 	userId: string,
-	orgId: string,
+	slug: string,
 ): Promise<Membership | null> {
 	const [row] = await db
 		.select({
 			id: organizations.id,
 			name: organizations.name,
+			slug: organizations.slug,
 			organizationName: organizations.name,
 			role: teamMembers.role,
 			teamMemberId: teamMembers.id,
@@ -69,7 +72,7 @@ export async function findMembership(
 		.where(
 			and(
 				eq(teamMembers.userId, userId),
-				eq(teamMembers.organizationId, orgId),
+				eq(organizations.slug, slug),
 				eq(teamMembers.active, true),
 			),
 		);
@@ -92,15 +95,54 @@ function rosterName(user: SignedInUser): string {
 	return name || user.email.split("@")[0] || "Owner";
 }
 
+/** Bun SQL reports the SQLSTATE as `errno`; Drizzle wraps it in `cause`. */
+function isUniqueViolation(error: unknown): boolean {
+	for (let cause = error; cause instanceof Error; cause = cause.cause)
+		if ((cause as { errno?: unknown }).errno === "23505") return true;
+	return false;
+}
+
+/** The name's slug, or the first free `<slug>-2`, `<slug>-3`, … variant. */
+async function freeSlug(executor: Executor, name: string): Promise<string> {
+	const base = slugify(name)
+		.slice(0, SLUG_MAX_LENGTH - 4)
+		.replace(/-+$/, "");
+	const taken = new Set(
+		(
+			await executor
+				.select({ slug: organizations.slug })
+				.from(organizations)
+				.where(like(organizations.slug, `${base}%`))
+		).map((row) => row.slug),
+	);
+	if (!taken.has(base)) return base;
+	for (let suffix = 2; ; suffix++)
+		if (!taken.has(`${base}-${suffix}`)) return `${base}-${suffix}`;
+}
+
 /** Creates an organization with the signed-in user as its linked owner. */
 export async function createOrganization(
 	name: string,
 	user: SignedInUser,
 ): Promise<OrganizationSummary> {
+	// A concurrent create may claim the same slug; pick again once if so.
+	try {
+		return await insertOrganization(name, user);
+	} catch (error) {
+		if (!isUniqueViolation(error)) throw error;
+		return insertOrganization(name, user);
+	}
+}
+
+async function insertOrganization(
+	name: string,
+	user: SignedInUser,
+): Promise<OrganizationSummary> {
 	const orgId = `org-${crypto.randomUUID()}`;
 	const memberId = `member-${crypto.randomUUID()}`;
+	const slug = await freeSlug(db, name);
 	await db.transaction(async (tx) => {
-		await tx.insert(organizations).values({ id: orgId, name });
+		await tx.insert(organizations).values({ id: orgId, name, slug });
 		await tx.insert(teamMembers).values({
 			id: memberId,
 			organizationId: orgId,
@@ -128,7 +170,7 @@ export async function createOrganization(
 			},
 		]);
 	});
-	return { id: orgId, name, role: "owner", teamMemberId: memberId };
+	return { id: orgId, name, slug, role: "owner", teamMemberId: memberId };
 }
 
 export async function renameOrganization(
@@ -157,6 +199,44 @@ export async function renameOrganization(
 			},
 		]);
 	});
+}
+
+/**
+ * Gives the organization a new URL slug (already validated by the caller).
+ * Returns false if another organization uses it.
+ */
+export async function changeOrganizationSlug(
+	orgId: string,
+	actor: Actor,
+	slug: string,
+): Promise<boolean> {
+	try {
+		await db.transaction(async (tx) => {
+			const [previous] = await tx
+				.select({ slug: organizations.slug })
+				.from(organizations)
+				.where(eq(organizations.id, orgId))
+				.for("update");
+			if (!previous || previous.slug === slug) return;
+			await tx
+				.update(organizations)
+				.set({ slug })
+				.where(eq(organizations.id, orgId));
+			await recordAudit(tx, orgId, actor, [
+				{
+					action: "organization.slug_changed",
+					entityType: "organization",
+					entityId: orgId,
+					summary: `Changed the organization's web address to “${slug}”`,
+					changes: { slug: { from: previous.slug, to: slug } },
+				},
+			]);
+		});
+		return true;
+	} catch (error) {
+		if (isUniqueViolation(error)) return false;
+		throw error;
+	}
 }
 
 /**

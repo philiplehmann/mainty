@@ -64,6 +64,13 @@
       "when": 1795983046743,
       "tag": "0008_time-expenses-audit",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796017439102,
+      "tag": "0009_organization-slugs",
+      "breakpoints": true
     }
   ]
 }

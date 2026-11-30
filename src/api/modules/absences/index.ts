@@ -3,12 +3,12 @@ import { access } from "../../plugins/access";
 import { AbsenceModel } from "./model";
 import { addAbsence, removeAbsence, updateAbsence } from "./service";
 
-export const absences = new Elysia({ prefix: "/api/orgs/:orgId/absences" })
+export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
 	.use(access)
 	.post(
 		"",
-		async ({ body, params, viewer, set }) => {
-			const result = await addAbsence(params.orgId, viewer, body);
+		async ({ body, viewer, set }) => {
+			const result = await addAbsence(viewer.organizationId, viewer, body);
 			set.status = result.status;
 			return result.body;
 		},
@@ -18,7 +18,7 @@ export const absences = new Elysia({ prefix: "/api/orgs/:orgId/absences" })
 		"/:absenceId",
 		async ({ body, params, viewer, set }) => {
 			const result = await updateAbsence(
-				params.orgId,
+				viewer.organizationId,
 				viewer,
 				params.absenceId,
 				body,
@@ -32,7 +32,7 @@ export const absences = new Elysia({ prefix: "/api/orgs/:orgId/absences" })
 		"/:absenceId",
 		async ({ params, viewer, set }) => {
 			const result = await removeAbsence(
-				params.orgId,
+				viewer.organizationId,
 				viewer,
 				params.absenceId,
 			);

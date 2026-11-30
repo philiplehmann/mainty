@@ -72,7 +72,7 @@ Roles are per organization and stored on the person's roster entry (`team_member
 - **Administrators** can read and configure the plan, see and correct everyone's time, approve, reject and mark expenses reimbursed, read the audit log, manage the roster and account emails, change individual assignments, rename the organization, and switch other members between administrator and team member.
 - **Team members** can read the plan, mark occurrences complete, edit their own working schedule, add, edit, or remove their own absences, track and correct their own time, and submit their own expenses (editable until approved). They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
 
-All plan routes live under `/api/orgs/:orgId/…` and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:orgId/members/:memberId/role`, `POST /api/orgs/:orgId/transfer-ownership`, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
+All plan routes live under `/api/orgs/:org/…`, where `:org` is the organization's slug (the same one as in the browser URL `/o/:org`), and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:org/members/:memberId/role`, `POST /api/orgs/:org/transfer-ownership`, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
 - `/api/state` reads and writes require an authorized session. The API independently enforces role restrictions and ignores any submitted user-link state.
 
 ## Availability and scheduling
@@ -98,7 +98,7 @@ Members submit an expense with date, amount, currency, a comment and an optional
 
 ## Audit log
 
-Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames, time entries and expenses. Administrators read it on the *Audit log* page (`GET /api/orgs/:orgId/audit`). Entries are never edited or deleted, except together with their organization.
+Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, time entries and expenses. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
 
 ### Data integrity
 
@@ -111,7 +111,7 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
 - Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
 
-Migration `0005` moves existing single-tenant data into an organization with ID `default` (named “My organization”) and keeps its revision; `0006` drops the old `app_metadata` table. Existing members become team members and the organization has no owner yet: have the previous administrator sign in once, then run `bun run org:set-owner default <their email>` to make them its owner. Apply both with `drizzle-kit migrate` on databases that hold data.
+Migration `0005` moves existing single-tenant data into an organization with ID `default` (named “My organization”) and keeps its revision; `0006` drops the old `app_metadata` table. Existing members become team members and the organization has no owner yet: have the previous administrator sign in once, then run `bun run org:set-owner default <their email>` to make them its owner. Apply both with `drizzle-kit migrate` on databases that hold data. Migration `0009` gives every organization a URL slug derived from its name (clashes get a short suffix); owners and administrators can change it under *Team & absences → Organization*, after which links using the old address stop working. `org:set-owner` accepts the organization's id or slug.
 
 Migration `0002` converts existing data (roster arrays, `team_members.working_days`, the former `occurrence_id` key); apply it with `drizzle-kit migrate` on databases that hold data. `db:push` alone drops the old columns without copying them.
 

@@ -25,14 +25,14 @@ export const calendar = new Elysia()
 		});
 	})
 	.get(
-		"/api/orgs/:orgId/calendar-link",
+		"/api/orgs/:org/calendar-link",
 		async ({ viewer }) => ({
 			url: calendarUrl(await getOrCreateFeedToken(viewer.teamMemberId)),
 		}),
 		{ org: true },
 	)
 	.post(
-		"/api/orgs/:orgId/calendar-link/rotate",
+		"/api/orgs/:org/calendar-link/rotate",
 		async ({ viewer }) => ({
 			url: calendarUrl(await rotateFeedToken(viewer.teamMemberId)),
 		}),

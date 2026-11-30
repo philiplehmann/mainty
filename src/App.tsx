@@ -35,11 +35,11 @@ import {
 	fetchMaintenanceState,
 	orgPath,
 	putMaintenanceState,
-	renameOrganization,
 	rotateCalendarLink,
 	sendChange,
 	setMemberRole,
 	transferOwnership,
+	updateOrganization,
 } from "./lib/api";
 import {
 	addDaysISO,
@@ -47,6 +47,7 @@ import {
 	getMondayISO,
 	getWeekdayIndex,
 } from "./scheduler";
+import { isValidSlug, SLUG_MAX_LENGTH, SLUG_PATTERN } from "./slug";
 import type {
 	Absence,
 	AbsenceType,
@@ -918,24 +919,24 @@ function TeamRow({
 }
 
 function CalendarLinkPanel({
-	orgId,
+	org,
 	onError,
 	onNotice,
 }: {
-	orgId: string;
+	org: string;
 	onError: (message: string) => void;
 	onNotice: (message: string) => void;
 }) {
 	const queryClient = useQueryClient();
 	const linkQuery = useQuery({
-		queryKey: ["calendar-link", orgId],
-		queryFn: () => fetchCalendarLink(orgId),
+		queryKey: ["calendar-link", org],
+		queryFn: () => fetchCalendarLink(org),
 		staleTime: Number.POSITIVE_INFINITY,
 	});
 	const rotate = useMutation({
-		mutationFn: () => rotateCalendarLink(orgId),
+		mutationFn: () => rotateCalendarLink(org),
 		onSuccess: (result) => {
-			queryClient.setQueryData(["calendar-link", orgId], result);
+			queryClient.setQueryData(["calendar-link", org], result);
 			onNotice("New calendar link created. The old link no longer works.");
 		},
 		onError: (error) =>
@@ -1020,12 +1021,12 @@ function OrganizationSwitcher({
 					const value = event.currentTarget.value;
 					if (value === "__choose")
 						void navigate({ to: "/", search: { choose: true } });
-					else void navigate({ to: "/o/$orgId", params: { orgId: value } });
+					else void navigate({ to: "/o/$slug", params: { slug: value } });
 				}}
 				className="h-9 max-w-[260px] rounded-lg border border-stone-200 bg-white px-2.5 text-sm font-semibold text-slate-700"
 			>
 				{organizations.map((organization) => (
-					<option key={organization.id} value={organization.id}>
+					<option key={organization.id} value={organization.slug}>
 						{organization.name}
 					</option>
 				))}
@@ -1041,6 +1042,7 @@ function OrganizationPanel({
 	viewer,
 	saving,
 	onRename,
+	onChangeSlug,
 	onTransfer,
 	onDelete,
 }: {
@@ -1048,6 +1050,7 @@ function OrganizationPanel({
 	viewer: Viewer;
 	saving: boolean;
 	onRename: (name: string) => void;
+	onChangeSlug: (slug: string) => void;
 	onTransfer: (member: MaintenanceState["team"][number]) => void;
 	onDelete: () => void;
 }) {
@@ -1084,6 +1087,40 @@ function OrganizationPanel({
 				<Button type="submit" disabled={saving}>
 					Rename
 				</Button>
+			</form>
+			<form
+				className="mt-3 grid gap-1"
+				onSubmit={(event) => {
+					event.preventDefault();
+					const slug = String(
+						new FormData(event.currentTarget).get("slug") ?? "",
+					).trim();
+					if (isValidSlug(slug) && slug !== viewer.organizationSlug)
+						onChangeSlug(slug);
+				}}
+			>
+				<div className="flex gap-2">
+					<label className="flex h-10 min-w-0 flex-1 items-center rounded-lg border border-stone-200 pl-3 text-sm">
+						<span className="text-stone-400">/o/</span>
+						<input
+							name="slug"
+							required
+							maxLength={SLUG_MAX_LENGTH}
+							pattern={SLUG_PATTERN}
+							title="Lowercase letters, digits and single hyphens"
+							aria-label="Organization web address"
+							defaultValue={viewer.organizationSlug}
+							key={viewer.organizationSlug}
+							className="h-full min-w-0 flex-1 rounded-r-lg pr-3 outline-none"
+						/>
+					</label>
+					<Button type="submit" disabled={saving}>
+						Change address
+					</Button>
+				</div>
+				<p className="m-0 text-[11px] leading-5 text-stone-500">
+					Links using the old address stop working.
+				</p>
 			</form>
 			{isOwner && (
 				<>
@@ -1151,11 +1188,12 @@ function MaintenanceApp({
 }: AppProps) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	const orgId = viewer.organizationId;
-	const stateKey = ["maintenance-state", orgId];
+	/** API calls and cache keys address the organization by its URL slug. */
+	const org = viewer.organizationSlug;
+	const stateKey = ["maintenance-state", org];
 	const stateQuery = useQuery({
 		queryKey: stateKey,
-		queryFn: () => fetchMaintenanceState(orgId),
+		queryFn: () => fetchMaintenanceState(org),
 		initialData: initialState,
 		refetchInterval: 30_000,
 	});
@@ -1170,7 +1208,7 @@ function MaintenanceApp({
 		error?: boolean;
 	} | null>(null);
 	const saveMutation = useMutation({
-		mutationFn: (next: MaintenanceState) => putMaintenanceState(orgId, next),
+		mutationFn: (next: MaintenanceState) => putMaintenanceState(org, next),
 	});
 
 	useEffect(() => {
@@ -1255,7 +1293,7 @@ function MaintenanceApp({
 		);
 		if (saved) {
 			await queryClient.invalidateQueries({
-				queryKey: ["organization", orgId],
+				queryKey: ["organization", org],
 			});
 			await queryClient.invalidateQueries({ queryKey: ["session"] });
 		}
@@ -1328,6 +1366,22 @@ function MaintenanceApp({
 		void save(draft, "Team deleted.");
 	}
 
+	async function changeSlug(slug: string) {
+		const saved = await run(async () => {
+			await updateOrganization(org, { slug });
+			return { conflict: false, state };
+		}, "Web address changed.");
+		if (!saved) return;
+		// Seed the new address so the page switches without reloading the plan.
+		queryClient.setQueryData(["organization", slug], {
+			state,
+			viewer: { ...viewer, organizationSlug: slug },
+		});
+		queryClient.removeQueries({ queryKey: ["organization", org] });
+		await queryClient.invalidateQueries({ queryKey: ["session"] });
+		await navigate({ to: "/o/$slug", params: { slug }, replace: true });
+	}
+
 	async function deleteCurrentOrganization() {
 		if (
 			window.prompt(
@@ -1336,8 +1390,8 @@ function MaintenanceApp({
 		)
 			return;
 		try {
-			await deleteOrganization(orgId);
-			queryClient.removeQueries({ queryKey: ["organization", orgId] });
+			await deleteOrganization(org);
+			queryClient.removeQueries({ queryKey: ["organization", org] });
 			queryClient.removeQueries({ queryKey: stateKey });
 			await queryClient.invalidateQueries({ queryKey: ["session"] });
 			await navigate({ to: "/", search: { choose: true } });
@@ -1358,7 +1412,7 @@ function MaintenanceApp({
 
 	function renderPage(): ReactNode {
 		const viewProps: ViewProps = {
-			orgId,
+			org,
 			viewer,
 			state,
 			today: initialToday,
@@ -1506,7 +1560,7 @@ function MaintenanceApp({
 											viewer.isAdmin && person.role !== "owner"
 												? (role) =>
 														void runMembershipChange(
-															() => setMemberRole(orgId, person.id, role),
+															() => setMemberRole(org, person.id, role),
 															`${person.name} is now ${role === "admin" ? "an administrator" : "a team member"}.`,
 														)
 												: undefined
@@ -1529,7 +1583,7 @@ function MaintenanceApp({
 															() =>
 																sendChange(
 																	orgPath(
-																		orgId,
+																		org,
 																		`/team/${encodeURIComponent(person.id)}/unlink`,
 																	),
 																	"POST",
@@ -1626,11 +1680,7 @@ function MaintenanceApp({
 										if (!confirmVacationLimit(absence)) return;
 										void run(
 											() =>
-												sendChange(
-													orgPath(orgId, "/absences"),
-													"POST",
-													absence,
-												),
+												sendChange(orgPath(org, "/absences"), "POST", absence),
 											"Absence added.",
 										).then((saved) => saved && form.reset());
 									}}
@@ -1673,7 +1723,7 @@ function MaintenanceApp({
 																() =>
 																	sendChange(
 																		orgPath(
-																			orgId,
+																			org,
 																			`/absences/${encodeURIComponent(absence.id)}`,
 																		),
 																		"DELETE",
@@ -1732,7 +1782,7 @@ function MaintenanceApp({
 						</Panel>
 						<div className="grid gap-4">
 							<CalendarLinkPanel
-								orgId={orgId}
+								org={org}
 								onError={(message) => setToast({ message, error: true })}
 								onNotice={(message) => setToast({ message })}
 							/>
@@ -1743,10 +1793,11 @@ function MaintenanceApp({
 									saving={saving}
 									onRename={(name) =>
 										void runMembershipChange(async () => {
-											await renameOrganization(orgId, name);
+											await updateOrganization(org, { name });
 											return { state };
 										}, "Organization renamed.")
 									}
+									onChangeSlug={(slug) => void changeSlug(slug)}
 									onTransfer={(member) => {
 										if (
 											!window.confirm(
@@ -1755,7 +1806,7 @@ function MaintenanceApp({
 										)
 											return;
 										void runMembershipChange(
-											() => transferOwnership(orgId, member.id),
+											() => transferOwnership(org, member.id),
 											`${member.name} now owns the organization.`,
 										);
 									}}
@@ -2087,7 +2138,7 @@ function MaintenanceApp({
 			<section className="min-w-0">
 				<header className="flex min-h-[68px] items-center justify-end gap-3 border-b border-stone-200/80 bg-white/80 px-8">
 					<OrganizationSwitcher
-						current={viewer.organizationId}
+						current={viewer.organizationSlug}
 						organizations={organizations}
 					/>
 					<span className="text-xs text-stone-500">
@@ -2176,7 +2227,7 @@ function MaintenanceApp({
 							() =>
 								sendChange(
 									orgPath(
-										orgId,
+										org,
 										`/team/${encodeURIComponent(activeDialogMember.id)}/schedule`,
 									),
 									"PUT",
@@ -2211,10 +2262,7 @@ function MaintenanceApp({
 							void run(
 								() =>
 									sendChange(
-										orgPath(
-											orgId,
-											`/absences/${encodeURIComponent(absence.id)}`,
-										),
+										orgPath(org, `/absences/${encodeURIComponent(absence.id)}`),
 										"PUT",
 										absence,
 									),

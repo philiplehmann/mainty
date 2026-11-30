@@ -21,8 +21,9 @@ const signInError = { error: "Sign in to use the planner." };
  * another origin are rejected before authentication.
  *
  * - `signedIn: true` resolves `user`.
- * - `org: true | { admin } | { owner }` resolves the `viewer` for `:orgId`;
- *   non-members get a 404, and members without the required role a 403.
+ * - `org: true | { admin } | { owner }` resolves the `viewer` for the
+ *   organization whose slug is `:org`; non-members get a 404, and members
+ *   without the required role a 403. Handlers use `viewer.organizationId`.
  */
 export const access = new Elysia({ name: "access" }).macro({
 	signedIn: {
@@ -39,15 +40,16 @@ export const access = new Elysia({ name: "access" }).macro({
 			const session = await getAuthSession(request.headers);
 			if (!session) return status(401, signInError);
 			const { user } = session;
-			// Only used on routes under /api/orgs/:orgId.
-			const { orgId = "" } = params as { orgId?: string };
-			const membership = await findMembership(user.id, orgId);
+			// Only used on routes under /api/orgs/:org.
+			const { org = "" } = params as { org?: string };
+			const membership = await findMembership(user.id, org);
 			if (!membership) return status(404, { error: "Organization not found." });
 			const viewer: Viewer = {
 				userId: user.id,
 				name: user.name,
 				email: user.email,
 				organizationId: membership.id,
+				organizationSlug: membership.slug,
 				organizationName: membership.organizationName,
 				teamMemberId: membership.teamMemberId,
 				role: membership.role,

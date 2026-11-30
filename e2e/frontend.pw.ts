@@ -83,6 +83,7 @@ test("the seeded owner signs in and reaches the planner", async ({ page }) => {
 		{
 			id: "playwright-org",
 			name: "Playwright Org",
+			slug: "playwright-org",
 			role: "owner",
 			teamMemberId: "playwright-admin",
 		},
@@ -113,6 +114,7 @@ test("verified roster email links the member to their organization only", async 
 		{
 			id: "playwright-org",
 			name: "Playwright Org",
+			slug: "playwright-org",
 			role: "member",
 			teamMemberId: "playwright-member",
 		},
@@ -214,14 +216,15 @@ test("any user can create an organization and becomes its owner", async ({
 	await expect(
 		page.getByRole("heading", { name: "Choose an organization" }),
 	).toBeVisible();
-	const name = `Member Org ${Date.now()}`;
+	const stamp = Date.now();
+	const name = `Member Org ${stamp}`;
+	const slug = `member-org-${stamp}`;
 	await page.getByLabel("New organization").fill(name);
 	await page.getByRole("button", { name: "Create" }).click();
-	await page.waitForURL("**/o/org-*");
+	await page.waitForURL(`**/o/${slug}`);
 	await expect(page.getByText("Owner", { exact: false }).first()).toBeVisible();
-	const orgId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 
-	const own = await call(page, `/api/orgs/${orgId}/state`);
+	const own = await call(page, `/api/orgs/${slug}/state`);
 	const ownState = own.body.state as {
 		team: { email: string; role: string; accountLinked: boolean }[];
 		tasks: unknown[];
@@ -236,23 +239,39 @@ test("any user can create an organization and becomes its owner", async ({
 	// The member is still only a team member in the organization they were added to.
 	const session = await call(page, "/api/session");
 	expect(
-		(session.body.organizations as { id: string; role: string }[]).map(
-			(organization) => [organization.id, organization.role],
+		(session.body.organizations as { slug: string; role: string }[]).map(
+			(organization) => [organization.slug, organization.role],
 		),
 	).toEqual(
 		expect.arrayContaining([
 			["playwright-org", "member"],
-			[orgId, "owner"],
+			[slug, "owner"],
 		]),
 	);
 
-	page.once("dialog", (dialog) => dialog.accept(name));
+	// The owner can change the web address; taken addresses are refused.
 	await page.getByRole("button", { name: "Team & absences" }).click();
+	const address = page.getByLabel("Organization web address");
+	await address.fill("playwright-org");
+	await page.getByRole("button", { name: "Change address" }).click();
+	await expect(
+		page.getByText("That web address is already taken."),
+	).toBeVisible();
+	expect(new URL(page.url()).pathname).toBe(`/o/${slug}`);
+	const moved = `${slug}-moved`;
+	await address.fill(moved);
+	await page.getByRole("button", { name: "Change address" }).click();
+	await page.waitForURL(`**/o/${moved}`);
+	await expect(page.getByText("Web address changed.")).toBeVisible();
+	expect((await call(page, `/api/orgs/${slug}/state`)).status).toBe(404);
+	expect((await call(page, `/api/orgs/${moved}/state`)).status).toBe(200);
+
+	page.once("dialog", (dialog) => dialog.accept(name));
 	await page.getByRole("button", { name: "Delete organization" }).click();
 	await expect(
 		page.getByRole("heading", { name: "Choose an organization" }),
 	).toBeVisible();
-	expect((await call(page, `/api/orgs/${orgId}/state`)).status).toBe(404);
+	expect((await call(page, `/api/orgs/${moved}/state`)).status).toBe(404);
 });
 
 test("the owner changes roles and transfers ownership", async ({ page }) => {

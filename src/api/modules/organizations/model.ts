@@ -1,10 +1,24 @@
 import { t } from "elysia";
+import { SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../../slug";
 import { id } from "../../utils/schema";
 
 const name = t.String({ minLength: 1, maxLength: 100 });
 
 export const OrganizationModel = {
 	name: t.Object({ name }),
+	update: t.Object(
+		{
+			name: t.Optional(name),
+			slug: t.Optional(
+				t.String({
+					minLength: 1,
+					maxLength: SLUG_MAX_LENGTH,
+					pattern: SLUG_PATTERN,
+				}),
+			),
+		},
+		{ minProperties: 1 },
+	),
 	role: t.Object({ role: t.UnionEnum(["admin", "member"]) }),
 	transfer: t.Object({ memberId: id }),
 } as const;

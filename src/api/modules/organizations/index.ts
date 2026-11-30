@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import {
+	changeOrganizationSlug,
 	createOrganization,
 	deleteOrganization,
 	listOrganizationsForUser,
@@ -8,6 +9,7 @@ import {
 	transferOwnership,
 } from "../../../db/organizations";
 import { loadState } from "../../../db/repository";
+import { isValidSlug } from "../../../slug";
 import { access } from "../../plugins/access";
 import { actorOf } from "../state/service";
 import { OrganizationModel } from "./model";
@@ -33,32 +35,41 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
 		{ signedIn: true, body: OrganizationModel.name },
 	)
 	.patch(
-		"/:orgId",
-		async ({ body, params, viewer, status }) => {
-			const name = body.name.trim();
+		"/:org",
+		async ({ body, viewer, status }) => {
+			const actor = actorOf(viewer);
+			const name = body.name?.trim() ?? viewer.organizationName;
 			if (!name) return status(400, nameRequired);
-			await renameOrganization(params.orgId, actorOf(viewer), name);
-			return { id: params.orgId, name };
+			const slug = body.slug ?? viewer.organizationSlug;
+			if (!isValidSlug(slug))
+				return status(400, {
+					error:
+						"Use lowercase letters, digits and single hyphens for the web address.",
+				});
+			if (!(await changeOrganizationSlug(viewer.organizationId, actor, slug)))
+				return status(409, { error: "That web address is already taken." });
+			await renameOrganization(viewer.organizationId, actor, name);
+			return { id: viewer.organizationId, name, slug };
 		},
 		{
-			org: { admin: "rename the organization" },
-			body: OrganizationModel.name,
+			org: { admin: "change the organization's name or web address" },
+			body: OrganizationModel.update,
 		},
 	)
 	.delete(
-		"/:orgId",
-		async ({ params }) => {
-			await deleteOrganization(params.orgId);
+		"/:org",
+		async ({ viewer }) => {
+			await deleteOrganization(viewer.organizationId);
 			return { deleted: true };
 		},
 		{ org: { owner: "delete the organization" } },
 	)
 	.put(
-		"/:orgId/members/:memberId/role",
+		"/:org/members/:memberId/role",
 		async ({ body, params, viewer, status }) => {
 			if (
 				!(await setMemberRole(
-					params.orgId,
+					viewer.organizationId,
 					actorOf(viewer),
 					params.memberId,
 					body.role,
@@ -68,20 +79,20 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
 					error:
 						"Team member not found, or they own the organization. Transfer ownership to change the owner's role.",
 				});
-			return { state: await loadState(params.orgId) };
+			return { state: await loadState(viewer.organizationId) };
 		},
 		{ org: { admin: "change roles" }, body: OrganizationModel.role },
 	)
 	.post(
-		"/:orgId/transfer-ownership",
-		async ({ body, params, viewer, status }) => {
+		"/:org/transfer-ownership",
+		async ({ body, viewer, status }) => {
 			const error = await transferOwnership(
-				params.orgId,
+				viewer.organizationId,
 				actorOf(viewer),
 				body.memberId,
 			);
 			if (error) return status(400, { error });
-			return { state: await loadState(params.orgId) };
+			return { state: await loadState(viewer.organizationId) };
 		},
 		{
 			org: { owner: "transfer ownership" },

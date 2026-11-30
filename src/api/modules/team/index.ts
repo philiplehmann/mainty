@@ -6,12 +6,12 @@ import { actorOf } from "../state/service";
 import { TeamModel } from "./model";
 import { addMember, setSchedule, unlinkMember } from "./service";
 
-export const team = new Elysia({ prefix: "/api/orgs/:orgId/team" })
+export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
 	.use(access)
 	.post(
 		"",
-		async ({ body, params, viewer, set }) => {
-			const result = await addMember(params.orgId, actorOf(viewer), {
+		async ({ body, viewer, set }) => {
+			const result = await addMember(viewer.organizationId, actorOf(viewer), {
 				...body,
 				schedule: body.schedule as WorkSchedule,
 			});
@@ -28,7 +28,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:orgId/team" })
 					error: "Team members may only change their own working schedule.",
 				});
 			const result = await setSchedule(
-				params.orgId,
+				viewer.organizationId,
 				actorOf(viewer),
 				params.memberId,
 				body as WorkSchedule,
@@ -42,12 +42,12 @@ export const team = new Elysia({ prefix: "/api/orgs/:orgId/team" })
 		"/:memberId/unlink",
 		async ({ params, viewer, status }) => {
 			const failure = await unlinkMember(
-				params.orgId,
+				viewer.organizationId,
 				actorOf(viewer),
 				params.memberId,
 			);
 			if (failure) return status(failure.status, { error: failure.error });
-			return { state: await loadState(params.orgId) };
+			return { state: await loadState(viewer.organizationId) };
 		},
 		{ org: { admin: "unlink team accounts" } },
 	);

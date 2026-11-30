@@ -36,7 +36,7 @@ function IndexPage() {
 	if (!session?.user) return <SignInPage />;
 	const [only] = session.organizations;
 	if (!choose && only && session.organizations.length === 1)
-		return <Navigate to="/o/$orgId" params={{ orgId: only.id }} replace />;
+		return <Navigate to="/o/$slug" params={{ slug: only.slug }} replace />;
 	return (
 		<OrganizationPicker
 			email={session.user.email}
@@ -50,7 +50,7 @@ function OrganizationPicker({
 	organizations,
 }: {
 	email: string;
-	organizations: { id: string; name: string; role: OrgRole }[];
+	organizations: { id: string; name: string; slug: string; role: OrgRole }[];
 }) {
 	const queryClient = useQueryClient();
 	const navigate = Route.useNavigate();
@@ -60,8 +60,8 @@ function OrganizationPicker({
 		onSuccess: async ({ organization }) => {
 			await queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey });
 			await navigate({
-				to: "/o/$orgId",
-				params: { orgId: organization.id },
+				to: "/o/$slug",
+				params: { slug: organization.slug },
 			});
 		},
 	});
@@ -79,8 +79,8 @@ function OrganizationPicker({
 						{organizations.map((organization) => (
 							<li key={organization.id} className="list-none">
 								<Link
-									to="/o/$orgId"
-									params={{ orgId: organization.id }}
+									to="/o/$slug"
+									params={{ slug: organization.slug }}
 									className="flex items-center justify-between rounded-lg border border-stone-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50/40"
 								>
 									<span className="truncate">{organization.name}</span>

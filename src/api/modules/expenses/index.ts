@@ -10,19 +10,23 @@ import {
 	updateExpense,
 } from "./service";
 
-export const expenses = new Elysia({ prefix: "/api/orgs/:orgId/expenses" })
+export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
 	.use(access)
 	.get(
 		"",
-		async ({ params, query, viewer }) => ({
-			expenses: await listExpenses(params.orgId, viewer, query.memberId),
+		async ({ query, viewer }) => ({
+			expenses: await listExpenses(
+				viewer.organizationId,
+				viewer,
+				query.memberId,
+			),
 		}),
 		{ org: true, query: ExpenseModel.query },
 	)
 	.post(
 		"",
-		async ({ body, params, viewer }) => ({
-			expense: await createExpense(params.orgId, viewer, body),
+		async ({ body, viewer }) => ({
+			expense: await createExpense(viewer.organizationId, viewer, body),
 		}),
 		{ org: true, body: ExpenseModel.form },
 	)
@@ -30,7 +34,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:orgId/expenses" })
 		"/:expenseId",
 		async ({ body, params, viewer }) => ({
 			expense: await updateExpense(
-				params.orgId,
+				viewer.organizationId,
 				viewer,
 				params.expenseId,
 				body,
@@ -41,7 +45,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:orgId/expenses" })
 	.delete(
 		"/:expenseId",
 		async ({ params, viewer }) => {
-			await deleteExpense(params.orgId, viewer, params.expenseId);
+			await deleteExpense(viewer.organizationId, viewer, params.expenseId);
 			return { deleted: true };
 		},
 		{ org: true },
@@ -50,7 +54,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:orgId/expenses" })
 		"/:expenseId/review",
 		async ({ body, params, viewer }) => ({
 			expense: await reviewExpense(
-				params.orgId,
+				viewer.organizationId,
 				viewer,
 				params.expenseId,
 				body,
@@ -60,6 +64,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:orgId/expenses" })
 	)
 	.get(
 		"/:expenseId/receipt",
-		({ params, viewer }) => openReceipt(params.orgId, viewer, params.expenseId),
+		({ params, viewer }) =>
+			openReceipt(viewer.organizationId, viewer, params.expenseId),
 		{ org: true },
 	);

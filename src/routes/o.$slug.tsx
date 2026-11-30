@@ -5,16 +5,16 @@ import { fetchOrganization, HttpError } from "../lib/api";
 import { sessionQuery } from "../lib/session";
 import { getMondayISO } from "../scheduler";
 
-export const Route = createFileRoute("/o/$orgId")({
+export const Route = createFileRoute("/o/$slug")({
 	ssr: false,
 	component: OrganizationPage,
 });
 
 function OrganizationPage() {
-	const { orgId } = Route.useParams();
+	const { slug } = Route.useParams();
 	const organization = useQuery({
-		queryKey: ["organization", orgId],
-		queryFn: () => fetchOrganization(orgId),
+		queryKey: ["organization", slug],
+		queryFn: () => fetchOrganization(slug),
 		retry: (count, error) =>
 			!(error instanceof HttpError && error.status < 500) && count < 1,
 	});
@@ -52,8 +52,9 @@ function OrganizationPage() {
 		);
 	return (
 		<App
-			// Remount when switching organizations so no state leaks between them.
-			key={orgId}
+			// Remount when switching organizations so no state leaks between them
+			// (keyed by id, so changing the web address keeps the page as is).
+			key={organization.data.viewer.organizationId}
 			initialState={organization.data.state}
 			initialWeek={getMondayISO(initialToday)}
 			initialToday={initialToday}

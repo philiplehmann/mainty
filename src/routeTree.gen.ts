@@ -10,43 +10,43 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as OOrgIdRouteImport } from './routes/o.$orgId'
+import { Route as OSlugRouteImport } from './routes/o.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const OOrgIdRoute = OOrgIdRouteImport.update({
-  id: '/o/$orgId',
-  path: '/o/$orgId',
+const OSlugRoute = OSlugRouteImport.update({
+  id: '/o/$slug',
+  path: '/o/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/o/$orgId': typeof OOrgIdRoute
+  '/o/$slug': typeof OSlugRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/o/$orgId': typeof OOrgIdRoute
+  '/o/$slug': typeof OSlugRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/o/$orgId': typeof OOrgIdRoute
+  '/o/$slug': typeof OSlugRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/o/$orgId'
+  fullPaths: '/' | '/o/$slug'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/o/$orgId'
-  id: '__root__' | '/' | '/o/$orgId'
+  to: '/' | '/o/$slug'
+  id: '__root__' | '/' | '/o/$slug'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  OOrgIdRoute: typeof OOrgIdRoute
+  OSlugRoute: typeof OSlugRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -58,11 +58,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/o/$orgId': {
-      id: '/o/$orgId'
-      path: '/o/$orgId'
-      fullPath: '/o/$orgId'
-      preLoaderRoute: typeof OOrgIdRouteImport
+    '/o/$slug': {
+      id: '/o/$slug'
+      path: '/o/$slug'
+      fullPath: '/o/$slug'
+      preLoaderRoute: typeof OSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -70,7 +70,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  OOrgIdRoute: OOrgIdRoute,
+  OSlugRoute: OSlugRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

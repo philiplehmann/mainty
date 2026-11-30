@@ -1,7 +1,7 @@
 import type { MaintenanceState, Viewer } from "../types";
 
 export interface ViewProps {
-	orgId: string;
+	org: string;
 	viewer: Viewer;
 	state: MaintenanceState;
 	/** The planner's "today" (YYYY-MM-DD). */
