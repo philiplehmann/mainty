@@ -15,15 +15,37 @@ function localToday(): string {
 	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * Rendered feeds by organization revision, member and day. Calendar clients poll
+ * often; any plan change bumps the revision, so a hit is always current.
+ */
+const feedCache = new Map<string, string>();
+const FEED_CACHE_SIZE = 500;
+
 /** The iCalendar feed for a feed token, or null for unknown or inactive members. */
 export async function renderFeed(token: string): Promise<string | null> {
 	const memberId = token ? await findMemberIdByToken(token) : null;
-	const orgId = memberId ? await findMemberOrganization(memberId) : null;
-	const state = orgId ? await loadState(orgId) : null;
+	const scope = memberId ? await findMemberOrganization(memberId) : null;
+	if (!memberId || !scope) return null;
+	const today = localToday();
+	const key = `${scope.organizationId}\u0000${scope.revision}\u0000${memberId}\u0000${today}`;
+	const cached = feedCache.get(key);
+	if (cached !== undefined) return cached;
+
+	const state = await loadState(scope.organizationId);
 	const member = state?.team.find((candidate) => candidate.id === memberId);
 	if (!state || !member?.active) return null;
-	return renderCalendar({
+	const feed = renderCalendar({
 		name: `Maintenance – ${member.name}`,
-		events: buildFeedEvents(state, member.id, localToday()),
+		events: buildFeedEvents(state, member.id, today),
 	});
+	// Only cache what was built from the revision the key names.
+	if (state.revision === scope.revision) {
+		if (feedCache.size >= FEED_CACHE_SIZE) {
+			const oldest = feedCache.keys().next().value;
+			if (oldest !== undefined) feedCache.delete(oldest);
+		}
+		feedCache.set(key, feed);
+	}
+	return feed;
 }

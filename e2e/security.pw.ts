@@ -72,3 +72,54 @@ test("unlinking an account revokes the calendar feed URL it was given", async ({
 	expect(await feedStatus(reissued)).toBe(200);
 	await member.close();
 });
+
+test("plan saves cannot invent occurrence records or grow without bound", async ({
+	browser,
+}) => {
+	const savePlan = (page: import("@playwright/test").Page, patch: string) =>
+		page.evaluate(async (code) => {
+			const { state } = await fetch("/api/orgs/playwright-org/state").then(
+				(response) => response.json(),
+			);
+			const change = new Function("state", code) as (
+				value: Record<string, unknown>,
+			) => Record<string, unknown>;
+			const response = await fetch("/api/orgs/playwright-org/state", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(change(state)),
+			});
+			return response.status;
+		}, patch);
+
+	const member = await browser.newPage();
+	await signIn(member, "member@example.com", "member123");
+	expect({
+		// A record with nothing in it is not a completed occurrence.
+		emptyRecord: await savePlan(
+			member,
+			`return { ...state, occurrences: { ...state.occurrences, "daily-check:2026-06-02": {} } };`,
+		),
+		// The evening check only runs on Mondays; 2026-12-01 is a Tuesday.
+		notScheduled: await savePlan(
+			member,
+			`return { ...state, occurrences: { ...state.occurrences, "evening-check:2026-12-01": { completed: true } } };`,
+		),
+	}).toEqual({ emptyRecord: 403, notScheduled: 403 });
+	await member.close();
+
+	const admin = await browser.newPage();
+	await signIn(admin, "admin@example.com", "admin123");
+	expect({
+		farPast: await savePlan(
+			admin,
+			`return { ...state, occurrences: { ...state.occurrences, "daily-check:1990-01-01": { completed: true } } };`,
+		),
+		oversizedTeam: await savePlan(
+			admin,
+			`const extra = Array.from({ length: 201 }, (_, index) => ({ ...state.team[0], id: "bulk-" + index, email: null, accountLinked: false, role: "member" }));
+			return { ...state, team: [...state.team, ...extra] };`,
+		),
+	}).toEqual({ farPast: 400, oversizedTeam: 422 });
+	await admin.close();
+});

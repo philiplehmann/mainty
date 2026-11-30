@@ -6,7 +6,8 @@ import {
 	validateWindow,
 	validateWorkSchedule,
 } from "../availability";
-import { isValidISODate } from "../dates";
+import { addDaysISO, isValidISODate } from "../dates";
+import { STATE_LIMITS } from "../limits";
 import type {
 	Actor,
 	AssignmentPolicy,
@@ -312,6 +313,29 @@ function isAmount(value: number | null, max: number): boolean {
 	);
 }
 
+/** How far from today a new occurrence record may be dated. */
+const NEW_OCCURRENCE_WINDOW_DAYS = 2 * 366;
+
+/**
+ * Occurrence records only make sense near the plan, so new ones far in the past
+ * or future are refused; existing records keep their dates.
+ */
+function newOccurrenceError(
+	current: MaintenanceState,
+	incoming: MaintenanceState,
+): string | null {
+	const today = new Date().toISOString().slice(0, 10);
+	const earliest = addDaysISO(today, -NEW_OCCURRENCE_WINDOW_DAYS);
+	const latest = addDaysISO(today, NEW_OCCURRENCE_WINDOW_DAYS);
+	for (const occurrenceId of Object.keys(incoming.occurrences)) {
+		if (occurrenceId in current.occurrences) continue;
+		const { date } = splitOccurrenceId(occurrenceId);
+		if (date < earliest || date > latest)
+			return "Occurrences can only be recorded within two years of today.";
+	}
+	return null;
+}
+
 function validateState(state: MaintenanceState): string | null {
 	if (
 		state.schemaVersion !== 1 ||
@@ -319,6 +343,16 @@ function validateState(state: MaintenanceState): string | null {
 		state.revision < 0
 	) {
 		return "Unsupported maintenance plan version.";
+	}
+
+	for (const [key, limit] of Object.entries(STATE_LIMITS)) {
+		const size =
+			key === "occurrences"
+				? Object.keys(state.occurrences).length
+				: state[key as Exclude<keyof typeof STATE_LIMITS, "occurrences">]
+						.length;
+		if (size > limit)
+			return `A plan can hold at most ${limit.toLocaleString("en-US")} ${key}.`;
 	}
 
 	const teamIds = new Set<string>();
@@ -558,6 +592,8 @@ export async function saveState(
 			ownerError(current, incoming) ??
 			(await removedMemberError(tx, current, incoming));
 		if (ownerProblem) throw new Error(ownerProblem);
+		const occurrenceProblem = newOccurrenceError(current, incoming);
+		if (occurrenceProblem) throw new Error(occurrenceProblem);
 		await assertIdsBelongTo(tx, orgId, incoming);
 
 		for (const [index, person] of incoming.team.entries()) {

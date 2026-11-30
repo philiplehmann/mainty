@@ -1,4 +1,5 @@
 import { loadState, saveState } from "../../../db/repository";
+import { taskOccursOn } from "../../../scheduler";
 import type { Actor, MaintenanceState, Viewer } from "../../../types";
 
 export type Rejection = { status: 400 | 403 | 404; body: { error: string } };
@@ -161,6 +162,24 @@ function prepareStateUpdate(
 			return reject(
 				403,
 				"Only administrators may change occurrence assignments.",
+			);
+	}
+
+	// Members may tick off real occurrences, but not invent records.
+	for (const [occurrenceId, record] of Object.entries(incoming.occurrences)) {
+		if (occurrenceId in current.occurrences) continue;
+		const separator = occurrenceId.lastIndexOf(":");
+		const task = current.tasks.find(
+			(candidate) => candidate.id === occurrenceId.slice(0, separator),
+		);
+		if (
+			record.completed !== true ||
+			!task ||
+			!taskOccursOn(task, occurrenceId.slice(separator + 1))
+		)
+			return reject(
+				403,
+				"Team members may only mark scheduled occurrences as done.",
 			);
 	}
 

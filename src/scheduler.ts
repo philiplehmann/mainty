@@ -20,20 +20,74 @@ type Unavailability =
 	| { kind: "absence"; absenceType: AbsenceType }
 	| { kind: "non-working" };
 
+type Member = MaintenanceState["team"][number];
+type Absence = MaintenanceState["absences"][number];
+
+/**
+ * Lookups shared by one planning run. Availability only depends on the member,
+ * the date and the task time, so each combination is worked out once; this
+ * keeps planning roughly linear in the plan size instead of multiplying it by
+ * the team and absence counts.
+ */
+interface PlanContext {
+	members: Map<string, Member>;
+	/** Absences by member and day, limited to the planned days. */
+	absencesByDay: Map<string, Absence[]>;
+	cache: Map<string, Unavailability | null>;
+}
+
+const dayKey = (memberId: string, date: string) => `${memberId}\u0000${date}`;
+
+function planContext(
+	state: MaintenanceState,
+	firstDay: string,
+	lastDay: string,
+): PlanContext {
+	const absencesByDay = new Map<string, Absence[]>();
+	for (const absence of state.absences) {
+		if (absence.endDate < firstDay || absence.startDate > lastDay) continue;
+		let date = absence.startDate > firstDay ? absence.startDate : firstDay;
+		const end = absence.endDate < lastDay ? absence.endDate : lastDay;
+		for (; date <= end; date = addDaysISO(date, 1)) {
+			const key = dayKey(absence.memberId, date);
+			const list = absencesByDay.get(key);
+			if (list) list.push(absence);
+			else absencesByDay.set(key, [absence]);
+		}
+	}
+	return {
+		members: new Map(state.team.map((member) => [member.id, member])),
+		absencesByDay,
+		cache: new Map(),
+	};
+}
+
 /** Why a member cannot take an occurrence, or null when they can. */
 function unavailability(
-	state: MaintenanceState,
+	context: PlanContext,
 	memberId: string,
 	date: string,
 	time: string | null,
 ): Unavailability | null {
-	const member = state.team.find((candidate) => candidate.id === memberId);
+	const key = `${dayKey(memberId, date)}\u0000${time ?? ""}`;
+	const cached = context.cache.get(key);
+	if (cached !== undefined) return cached;
+	const result = computeUnavailability(context, memberId, date, time);
+	context.cache.set(key, result);
+	return result;
+}
+
+function computeUnavailability(
+	context: PlanContext,
+	memberId: string,
+	date: string,
+	time: string | null,
+): Unavailability | null {
+	const member = context.members.get(memberId);
 	if (!member?.active) return { kind: "inactive" };
-	const absence = state.absences.find(
-		(candidate) =>
-			candidate.memberId === memberId &&
-			absentAt(candidate, member.schedule, date, time),
-	);
+	const absence = context.absencesByDay
+		.get(dayKey(memberId, date))
+		?.find((candidate) => absentAt(candidate, member.schedule, date, time));
 	if (absence) return { kind: "absence", absenceType: absence.type };
 	if (!isWorkingAt(member.schedule, date, time)) return { kind: "non-working" };
 	return null;
@@ -73,7 +127,7 @@ function occurrenceOrdinal(
 }
 
 function chooseAvailableMember(
-	state: MaintenanceState,
+	context: PlanContext,
 	roster: string[],
 	startingIndex: number,
 	date: string,
@@ -81,9 +135,19 @@ function chooseAvailableMember(
 ): string | null {
 	for (let offset = 0; offset < roster.length; offset += 1) {
 		const memberId = roster[(startingIndex + offset) % roster.length];
-		if (!unavailability(state, memberId, date, time)) return memberId;
+		if (!unavailability(context, memberId, date, time)) return memberId;
 	}
 	return null;
+}
+
+/** Whether a task is scheduled on `date` (ignoring who would take it). */
+export function taskOccursOn(
+	task: MaintenanceState["tasks"][number],
+	date: string,
+): boolean {
+	if (task.intervalWeeks < 1 || date < task.startDate) return false;
+	if (!task.weekdays.includes(getWeekdayIndex(date))) return false;
+	return weeksBetween(task.startDate, date) % task.intervalWeeks === 0;
 }
 
 export function buildPlan(
@@ -93,6 +157,11 @@ export function buildPlan(
 ): PlannedOccurrence[] {
 	const startMonday = getMondayISO(startDate);
 	const dayCount = Math.max(1, Math.min(weeks, 52)) * 7;
+	const context = planContext(
+		state,
+		startMonday,
+		addDaysISO(startMonday, dayCount - 1),
+	);
 	const occurrences: PlannedOccurrence[] = [];
 
 	for (const task of state.tasks) {
@@ -103,8 +172,8 @@ export function buildPlan(
 		const policy = getPolicy(state, task.id, task.groupId);
 		if (!policy) continue;
 
-		const roster = [...new Set(policy.memberIds)].filter((memberId) =>
-			state.team.some((member) => member.id === memberId && member.active),
+		const roster = [...new Set(policy.memberIds)].filter(
+			(memberId) => context.members.get(memberId)?.active,
 		);
 		if (roster.length === 0) continue;
 
@@ -142,14 +211,12 @@ export function buildPlan(
 			// Overrides pointing at removed or inactive people fall back to the plan.
 			const overrideId =
 				record?.assigneeOverrideId &&
-				state.team.some(
-					(member) => member.id === record.assigneeOverrideId && member.active,
-				)
+				context.members.get(record.assigneeOverrideId)?.active
 					? record.assigneeOverrideId
 					: null;
 			const intendedMemberId = overrideId ?? plannedMemberId;
 			const intendedBlock = unavailability(
-				state,
+				context,
 				intendedMemberId,
 				date,
 				task.time,
@@ -164,7 +231,7 @@ export function buildPlan(
 			} else {
 				const overrideIndex = overrideId ? roster.indexOf(overrideId) : -1;
 				assignedMemberId = chooseAvailableMember(
-					state,
+					context,
 					roster,
 					overrideIndex >= 0 ? overrideIndex : plannedIndex,
 					date,

@@ -1,4 +1,5 @@
 import { t } from "elysia";
+import { STATE_LIMITS } from "../../../limits";
 import { orgRoleValues } from "../../../types";
 import {
 	clock,
@@ -21,6 +22,7 @@ export const StateModel = {
 				accountLinked: t.Boolean(),
 				role: t.Optional(t.UnionEnum(orgRoleValues)),
 			}),
+			{ maxItems: STATE_LIMITS.team },
 		),
 		groups: t.Array(
 			t.Object({
@@ -28,6 +30,7 @@ export const StateModel = {
 				name: t.String({ minLength: 1, maxLength: 100 }),
 				policy: policySchema,
 			}),
+			{ maxItems: STATE_LIMITS.groups },
 		),
 		tasks: t.Array(
 			t.Object({
@@ -41,22 +44,30 @@ export const StateModel = {
 				startDate: isoDate,
 				time: t.Union([clock, t.Null()]),
 			}),
+			{ maxItems: STATE_LIMITS.tasks },
 		),
 		teams: t.Array(
 			t.Object({
 				id,
 				name: t.String({ minLength: 1, maxLength: 100 }),
 				shareAbsences: t.Boolean(),
-				memberIds: t.Array(id, { uniqueItems: true }),
+				memberIds: t.Array(id, {
+					maxItems: STATE_LIMITS.team,
+					uniqueItems: true,
+				}),
 			}),
+			{ maxItems: STATE_LIMITS.teams },
 		),
-		absences: t.Array(AbsenceModel.absence),
+		absences: t.Array(AbsenceModel.absence, {
+			maxItems: STATE_LIMITS.absences,
+		}),
 		occurrences: t.Record(
-			t.String({ pattern: "^.+:\\d{4}-\\d{2}-\\d{2}$" }),
+			t.String({ pattern: "^.+:\\d{4}-\\d{2}-\\d{2}$", maxLength: 140 }),
 			t.Object({
 				completed: t.Optional(t.Boolean()),
 				assigneeOverrideId: t.Optional(id),
 			}),
+			{ maxProperties: STATE_LIMITS.occurrences },
 		),
 	}),
 } as const;

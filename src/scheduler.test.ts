@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { weeklySchedule } from "./availability";
-import { buildPlan } from "./scheduler";
+import { buildPlan, taskOccursOn } from "./scheduler";
 import type {
 	AbsenceType,
 	MaintenanceState,
@@ -581,5 +581,46 @@ describe("buildPlan partial-day absences", () => {
 		const tuesday = on(withMorningOff(null, "17:00"), "2026-10-06");
 		expect(tuesday.assignedMemberId).toBe("linus");
 		expect(tuesday.assignmentSource).toBe("absence");
+	});
+});
+
+describe("taskOccursOn", () => {
+	const task = {
+		id: "fortnightly",
+		title: "Fortnightly check",
+		description: "",
+		groupId: null,
+		policy: null,
+		weekdays: [0, 2] as Weekday[],
+		intervalWeeks: 2,
+		startDate: "2026-10-05",
+		time: null,
+	};
+
+	test("matches only scheduled weekdays in active weeks from the start date", () => {
+		expect(taskOccursOn(task, "2026-10-05")).toBe(true); // Monday, week 0
+		expect(taskOccursOn(task, "2026-10-07")).toBe(true); // Wednesday, week 0
+		expect(taskOccursOn(task, "2026-10-06")).toBe(false); // Tuesday
+		expect(taskOccursOn(task, "2026-10-12")).toBe(false); // Monday, off week
+		expect(taskOccursOn(task, "2026-10-19")).toBe(true); // Monday, week 2
+		expect(taskOccursOn(task, "2026-09-28")).toBe(false); // before the start
+	});
+});
+
+describe("buildPlan with many absences", () => {
+	test("absences outside the planned weeks do not change the plan", () => {
+		const state = makeState();
+		const plain = buildPlan(state, "2026-10-05", 2);
+		state.absences = Array.from({ length: 500 }, (_, index) => ({
+			id: `old-${index}`,
+			memberId: "ada",
+			type: "vacation" as AbsenceType,
+			startDate: "2020-01-01",
+			endDate: "2020-01-02",
+			startTime: null,
+			endTime: null,
+			note: "",
+		}));
+		expect(buildPlan(state, "2026-10-05", 2)).toEqual(plain);
 	});
 });
