@@ -1540,247 +1540,252 @@ function MaintenanceApp({
 						subtitle="Set who's available, when they work, add time away, and see the effect on the plan ahead."
 					/>
 					<div className="team-columns grid grid-cols-[minmax(0,1.05fr)_minmax(340px,.95fr)] items-start gap-4">
-						<Panel
-							title="Team members"
-							subtitle="Working schedules decide who can take a task on a given day and time. Inactive people are excluded from rotations and automatic cover."
-						>
-							<div className="grid gap-2">
-								{state.team.map((person) => (
-									<MemberRow
-										key={person.id}
-										person={person}
-										today={initialToday}
-										vacationUsed={vacationDaysUsed(
-											state,
-											person.id,
-											Number(initialToday.slice(0, 4)),
-										)}
-										readOnly={!viewer.isAdmin}
-										onChangeRole={
-											viewer.isAdmin && person.role !== "owner"
-												? (role) =>
-														void runMembershipChange(
-															() => setMemberRole(org, person.id, role),
-															`${person.name} is now ${role === "admin" ? "an administrator" : "a team member"}.`,
-														)
-												: undefined
-										}
-										onEditSchedule={
-											canEditSchedule(person.id)
-												? () => setDialog({ kind: "schedule", id: person.id })
-												: undefined
-										}
-										onUnlink={
-											viewer.isAdmin && person.role !== "owner"
-												? () => {
-														if (
-															!window.confirm(
-																`Unlink the account for ${person.name}?`,
-															)
-														)
-															return;
-														void run(
-															() =>
-																sendChange(
-																	orgPath(
-																		org,
-																		`/team/${encodeURIComponent(person.id)}/unlink`,
-																	),
-																	"POST",
-																),
-															"Account unlinked.",
-														);
-													}
-												: undefined
-										}
-										onSave={(details) => {
-											if (!viewer.isAdmin) return;
-											const draft = structuredClone(state);
-											const target = draft.team.find(
-												(candidate) => candidate.id === person.id,
-											);
-											if (!target) return;
-											target.name = details.name;
-											target.email = details.email || null;
-											target.active = details.active;
-											target.weeklyHours = details.weeklyHours;
-											target.vacationDays = details.vacationDays;
-											void save(draft, "Team member updated.");
-										}}
-									/>
-								))}
-							</div>
-							{viewer.isAdmin && (
-								<form
-									className="mt-4 flex gap-2 border-t border-stone-100 pt-4"
-									onSubmit={(event) => {
-										event.preventDefault();
-										const form = event.currentTarget;
-										const data = new FormData(form);
-										const name = data.get("name")?.toString().trim() ?? "";
-										if (!name) return;
-										const draft = structuredClone(state);
-										draft.team.push({
-											id: idFor("member"),
-											name,
-											email: String(data.get("email") ?? "").trim() || null,
-											accountLinked: false,
-											role: "member",
-											active: true,
-											schedule: weeklySchedule(),
-											weeklyHours: null,
-											vacationDays: null,
-										});
-										void save(
-											draft,
-											`${name} added to the team with a Mon–Fri schedule.`,
-										);
-										form.reset();
-									}}
-								>
-									<input
-										name="name"
-										required
-										maxLength={80}
-										placeholder="Add a team member"
-										className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 px-3 text-sm"
-									/>
-									<input
-										name="email"
-										type="email"
-										placeholder="Email for account link"
-										className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 px-3 text-sm"
-									/>
-									<Button primary type="submit">
-										<Icon name="plus" size={14} />
-										Add
-									</Button>
-								</form>
-							)}
-						</Panel>
-						<Panel
-							title="Absences"
-							subtitle="Holidays, sick days, military service and other time away. Only task occurrences inside the absence dates are reassigned."
-						>
-							{members.length ? (
-								<form
-									className="absence-form grid grid-cols-2 gap-3"
-									onSubmit={(event) => {
-										event.preventDefault();
-										const form = event.currentTarget;
-										const absence = readAbsenceForm(
-											new FormData(form),
-											idFor("absence"),
-											viewer,
-										);
-										if (typeof absence === "string") {
-											setToast({ message: absence, error: true });
-											return;
-										}
-										if (!confirmVacationLimit(absence)) return;
-										void run(
-											() =>
-												sendChange(orgPath(org, "/absences"), "POST", absence),
-											"Absence added.",
-										).then((saved) => saved && form.reset());
-									}}
-								>
-									<AbsenceFields
-										members={members}
-										viewer={viewer}
-										today={initialToday}
-									/>
-									<div className="full-on-mobile col-span-2 flex justify-end">
-										<Button primary type="submit">
-											<Icon name="plus" size={14} />
-											Add absence
-										</Button>
-									</div>
-								</form>
-							) : (
-								<EmptyState>
-									Add an active team member before recording an absence.
-								</EmptyState>
-							)}
-							<div className="mt-4 grid gap-2">
-								{sortedAbsences.length ? (
-									sortedAbsences.map((absence) => (
-										<AbsenceRow
-											key={absence.id}
-											state={state}
-											absence={absence}
+						<div className="grid min-w-0 gap-4">
+							<Panel
+								title="Team members"
+								subtitle="Working schedules decide who can take a task on a given day and time. Inactive people are excluded from rotations and automatic cover."
+							>
+								<div className="grid gap-2">
+									{state.team.map((person) => (
+										<MemberRow
+											key={person.id}
+											person={person}
 											today={initialToday}
-											plan={horizonPlan}
-											onEdit={
-												canManageAbsence(absence)
-													? () => setDialog({ kind: "absence", id: absence.id })
+											vacationUsed={vacationDaysUsed(
+												state,
+												person.id,
+												Number(initialToday.slice(0, 4)),
+											)}
+											readOnly={!viewer.isAdmin}
+											onChangeRole={
+												viewer.isAdmin && person.role !== "owner"
+													? (role) =>
+															void runMembershipChange(
+																() => setMemberRole(org, person.id, role),
+																`${person.name} is now ${role === "admin" ? "an administrator" : "a team member"}.`,
+															)
 													: undefined
 											}
-											onDelete={
-												canManageAbsence(absence)
-													? () =>
+											onEditSchedule={
+												canEditSchedule(person.id)
+													? () => setDialog({ kind: "schedule", id: person.id })
+													: undefined
+											}
+											onUnlink={
+												viewer.isAdmin && person.role !== "owner"
+													? () => {
+															if (
+																!window.confirm(
+																	`Unlink the account for ${person.name}?`,
+																)
+															)
+																return;
 															void run(
 																() =>
 																	sendChange(
 																		orgPath(
 																			org,
-																			`/absences/${encodeURIComponent(absence.id)}`,
+																			`/team/${encodeURIComponent(person.id)}/unlink`,
 																		),
-																		"DELETE",
+																		"POST",
 																	),
-																"Absence removed; only affected dates were recalculated.",
-															)
+																"Account unlinked.",
+															);
+														}
 													: undefined
 											}
-										/>
-									))
-								) : (
-									<EmptyState>No absences have been recorded.</EmptyState>
-								)}
-							</div>
-						</Panel>
-					</div>
-					<div className="team-columns mt-4 grid grid-cols-[minmax(0,1.05fr)_minmax(340px,.95fr)] items-start gap-4">
-						<Panel
-							title="Teams"
-							subtitle="Teams decide whose absences appear in each person's calendar subscription. A person can belong to several teams."
-						>
-							{viewer.isAdmin && (
-								<div className="mb-3 flex justify-end">
-									<Button primary onClick={() => setDialog({ kind: "team" })}>
-										<Icon name="plus" size={14} />
-										New team
-									</Button>
-								</div>
-							)}
-							{state.teams.length ? (
-								<div className="grid gap-2">
-									{state.teams.map((team) => (
-										<TeamRow
-											key={team.id}
-											state={state}
-											team={team}
-											onEdit={
-												viewer.isAdmin
-													? () => setDialog({ kind: "team", id: team.id })
-													: undefined
-											}
-											onDelete={
-												viewer.isAdmin ? () => deleteTeam(team) : undefined
-											}
+											onSave={(details) => {
+												if (!viewer.isAdmin) return;
+												const draft = structuredClone(state);
+												const target = draft.team.find(
+													(candidate) => candidate.id === person.id,
+												);
+												if (!target) return;
+												target.name = details.name;
+												target.email = details.email || null;
+												target.active = details.active;
+												target.weeklyHours = details.weeklyHours;
+												target.vacationDays = details.vacationDays;
+												void save(draft, "Team member updated.");
+											}}
 										/>
 									))}
 								</div>
-							) : (
-								<EmptyState>
-									No teams yet.
-									{viewer.isAdmin
-										? " Create one to share absences between its members' calendars."
-										: ""}
-								</EmptyState>
-							)}
-						</Panel>
-						<div className="grid gap-4">
+								{viewer.isAdmin && (
+									<form
+										className="mt-4 flex gap-2 border-t border-stone-100 pt-4"
+										onSubmit={(event) => {
+											event.preventDefault();
+											const form = event.currentTarget;
+											const data = new FormData(form);
+											const name = data.get("name")?.toString().trim() ?? "";
+											if (!name) return;
+											const draft = structuredClone(state);
+											draft.team.push({
+												id: idFor("member"),
+												name,
+												email: String(data.get("email") ?? "").trim() || null,
+												accountLinked: false,
+												role: "member",
+												active: true,
+												schedule: weeklySchedule(),
+												weeklyHours: null,
+												vacationDays: null,
+											});
+											void save(
+												draft,
+												`${name} added to the team with a Mon–Fri schedule.`,
+											);
+											form.reset();
+										}}
+									>
+										<input
+											name="name"
+											required
+											maxLength={80}
+											placeholder="Add a team member"
+											className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 px-3 text-sm"
+										/>
+										<input
+											name="email"
+											type="email"
+											placeholder="Email for account link"
+											className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 px-3 text-sm"
+										/>
+										<Button primary type="submit">
+											<Icon name="plus" size={14} />
+											Add
+										</Button>
+									</form>
+								)}
+							</Panel>
+							<Panel
+								title="Teams"
+								subtitle="Teams decide whose absences appear in each person's calendar subscription. A person can belong to several teams."
+							>
+								{viewer.isAdmin && (
+									<div className="mb-3 flex justify-end">
+										<Button primary onClick={() => setDialog({ kind: "team" })}>
+											<Icon name="plus" size={14} />
+											New team
+										</Button>
+									</div>
+								)}
+								{state.teams.length ? (
+									<div className="grid gap-2">
+										{state.teams.map((team) => (
+											<TeamRow
+												key={team.id}
+												state={state}
+												team={team}
+												onEdit={
+													viewer.isAdmin
+														? () => setDialog({ kind: "team", id: team.id })
+														: undefined
+												}
+												onDelete={
+													viewer.isAdmin ? () => deleteTeam(team) : undefined
+												}
+											/>
+										))}
+									</div>
+								) : (
+									<EmptyState>
+										No teams yet.
+										{viewer.isAdmin
+											? " Create one to share absences between its members' calendars."
+											: ""}
+									</EmptyState>
+								)}
+							</Panel>
+						</div>
+						<div className="grid min-w-0 gap-4">
+							<Panel
+								title="Absences"
+								subtitle="Holidays, sick days, military service and other time away. Only task occurrences inside the absence dates are reassigned."
+							>
+								{members.length ? (
+									<form
+										className="absence-form grid grid-cols-2 gap-3"
+										onSubmit={(event) => {
+											event.preventDefault();
+											const form = event.currentTarget;
+											const absence = readAbsenceForm(
+												new FormData(form),
+												idFor("absence"),
+												viewer,
+											);
+											if (typeof absence === "string") {
+												setToast({ message: absence, error: true });
+												return;
+											}
+											if (!confirmVacationLimit(absence)) return;
+											void run(
+												() =>
+													sendChange(
+														orgPath(org, "/absences"),
+														"POST",
+														absence,
+													),
+												"Absence added.",
+											).then((saved) => saved && form.reset());
+										}}
+									>
+										<AbsenceFields
+											members={members}
+											viewer={viewer}
+											today={initialToday}
+										/>
+										<div className="full-on-mobile col-span-2 flex justify-end">
+											<Button primary type="submit">
+												<Icon name="plus" size={14} />
+												Add absence
+											</Button>
+										</div>
+									</form>
+								) : (
+									<EmptyState>
+										Add an active team member before recording an absence.
+									</EmptyState>
+								)}
+								<div className="mt-4 grid gap-2">
+									{sortedAbsences.length ? (
+										sortedAbsences.map((absence) => (
+											<AbsenceRow
+												key={absence.id}
+												state={state}
+												absence={absence}
+												today={initialToday}
+												plan={horizonPlan}
+												onEdit={
+													canManageAbsence(absence)
+														? () =>
+																setDialog({ kind: "absence", id: absence.id })
+														: undefined
+												}
+												onDelete={
+													canManageAbsence(absence)
+														? () =>
+																void run(
+																	() =>
+																		sendChange(
+																			orgPath(
+																				org,
+																				`/absences/${encodeURIComponent(absence.id)}`,
+																			),
+																			"DELETE",
+																		),
+																	"Absence removed; only affected dates were recalculated.",
+																)
+														: undefined
+												}
+											/>
+										))
+									) : (
+										<EmptyState>No absences have been recorded.</EmptyState>
+									)}
+								</div>
+							</Panel>
 							<CalendarLinkPanel
 								org={org}
 								onError={(message) => setToast({ message, error: true })}
