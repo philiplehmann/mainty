@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mainty – maintenance planning for teams</title>
+<meta name="description" content="Mainty is a self-hosted maintenance planner: rotations, availability, time tracking, expenses and an audit log, with single sign-on through your own OIDC provider.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f5bea'/%3E%3Cpath d='M9 22V10l7 8 7-8v12' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+	--bg: #fbfbfa;
+	--surface: #ffffff;
+	--text: #1c1f26;
+	--muted: #5d6472;
+	--border: #e3e5ea;
+	--accent: #2f5bea;
+	--accent-text: #ffffff;
+	--code-bg: #14171f;
+	--code-text: #e6e9f0;
+	--code-muted: #7d8596;
+	--warn-bg: #fff6e0;
+	--warn-border: #f0d48a;
+	--radius: 12px;
+	color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #0f1116;
+		--surface: #171a22;
+		--text: #e8eaf0;
+		--muted: #9aa1b0;
+		--border: #2a2f3b;
+		--accent: #6f8dff;
+		--accent-text: #0f1116;
+		--code-bg: #0a0c10;
+		--warn-bg: #2a2410;
+		--warn-border: #5c4d1a;
+	}
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 4.5rem; }
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+code { overflow-wrap: anywhere; font-size: .9em; background: color-mix(in srgb, var(--text) 8%, transparent); padding: .1em .35em; border-radius: 5px; }
+.wrap { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+
+/* nav */
+nav {
+	position: sticky; top: 0; z-index: 10;
+	background: color-mix(in srgb, var(--bg) 88%, transparent);
+	backdrop-filter: blur(10px);
+	border-bottom: 1px solid var(--border);
+}
+nav .wrap { display: flex; align-items: center; gap: 20px; height: 56px; }
+nav .brand { font-weight: 700; color: var(--text); text-decoration: none; letter-spacing: -.01em; margin-right: auto; }
+nav a.link { color: var(--muted); text-decoration: none; font-size: .92rem; }
+nav a.link:hover { color: var(--text); }
+@media (max-width: 640px) { nav a.link.hide-sm { display: none; } }
+
+/* hero */
+.hero { padding: 72px 0 48px; }
+.eyebrow { color: var(--accent); font-weight: 600; font-size: .85rem; letter-spacing: .06em; text-transform: uppercase; }
+h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); line-height: 1.1; letter-spacing: -.03em; margin: .3em 0 .4em; }
+.lead { font-size: 1.2rem; color: var(--muted); max-width: 40em; margin: 0 0 1.6em; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn {
+	display: inline-block; padding: 10px 18px; border-radius: 9px; font-weight: 600; text-decoration: none;
+	border: 1px solid var(--border); color: var(--text); background: var(--surface);
+}
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.btn:hover { filter: brightness(1.06); }
+
+/* sections */
+section { padding: 40px 0; border-top: 1px solid var(--border); }
+h2 { font-size: 1.7rem; letter-spacing: -.02em; margin: 0 0 .5em; }
+h3 { font-size: 1.05rem; margin: 1.6em 0 .4em; }
+p { margin: .6em 0; }
+.muted { color: var(--muted); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 24px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
+.card h3 { margin: 0 0 .3em; }
+.card p { margin: 0; color: var(--muted); font-size: .95rem; }
+
+.roles { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: .95rem; }
+.roles th, .roles td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.roles th { color: var(--muted); font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; }
+.roles td:first-child { font-weight: 600; white-space: nowrap; }
+.table-scroll { overflow-x: auto; }
+
+/* steps */
+ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 24px 0 0; }
+ol.steps > li { counter-increment: step; position: relative; padding: 0 0 28px 48px; }
+ol.steps > li::before {
+	content: counter(step); position: absolute; left: 0; top: 0;
+	width: 32px; height: 32px; border-radius: 50%;
+	background: var(--accent); color: var(--accent-text);
+	display: grid; place-items: center; font-weight: 700; font-size: .9rem;
+}
+ol.steps > li:not(:last-child)::after {
+	content: ""; position: absolute; left: 15px; top: 36px; bottom: 4px; width: 2px; background: var(--border);
+}
+ol.steps h3 { margin: 3px 0 .3em; }
+
+.code { position: relative; margin: 10px 0; }
+.code pre {
+	margin: 0; padding: 14px 16px; padding-right: 76px;
+	white-space: pre-wrap; overflow-wrap: anywhere;
+	background: var(--code-bg); color: var(--code-text);
+	border-radius: 10px; font-size: .88rem; line-height: 1.55;
+}
+.code pre .c { color: var(--code-muted); }
+.copy {
+	position: absolute; top: 8px; right: 8px;
+	font: inherit; font-size: .75rem; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+	background: rgba(255,255,255,.1); color: var(--code-text); border: 1px solid rgba(255,255,255,.18);
+}
+.copy:hover { background: rgba(255,255,255,.18); }
+
+.note { background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 10px; padding: 12px 16px; margin: 16px 0; font-size: .95rem; }
+.note p { margin: 0; }
+
+table.kv { width: 100%; border-collapse: collapse; font-size: .92rem; margin-top: 12px; }
+table.kv th, table.kv td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.kv td:first-child { white-space: nowrap; }
+table.kv th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+
+.stack { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.stack span { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: .88rem; }
+
+footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+
+<nav>
+	<div class="wrap">
+		<a class="brand" href="#">Mainty</a>
+		<a class="link hide-sm" href="#features">Features</a>
+		<a class="link hide-sm" href="#quick-start">Quick start</a>
+		<a class="link hide-sm" href="#deploy">Deploy</a>
+		<a class="link" href="https://github.com/philiplehmann/mainty">GitHub</a>
+	</div>
+</nav>
+
+<header class="hero">
+	<div class="wrap">
+		<div class="eyebrow">Self-hosted · Open source</div>
+		<h1>Maintenance planning your team can actually follow.</h1>
+		<p class="lead">
+			Mainty plans recurring maintenance tasks across a team: who is on rotation, who is working or away,
+			and who covers when someone is out. It also tracks time and expenses, and records every change in an audit log.
+		</p>
+		<div class="actions">
+			<a class="btn primary" href="#quick-start">Set it up locally</a>
+			<a class="btn" href="https://github.com/philiplehmann/mainty">View on GitHub</a>
+		</div>
+	</div>
+</header>
+
+<main>
+<section id="features">
+	<div class="wrap">
+		<h2>What it does</h2>
+		<p class="muted">Plans live in <strong>organizations</strong>. One login can belong to several of them, with a different role in each. Anyone who signs in can create an organization and becomes its owner.</p>
+		<div class="grid">
+			<div class="card">
+				<h3>Rotations &amp; coverage</h3>
+				<p>Group tasks, set rotation cycles and optional due times. If the planned person is away, the next available member covers that occurrence and the plan shows why. Uncovered slots are flagged.</p>
+			</div>
+			<div class="card">
+				<h3>Availability</h3>
+				<p>Repeating working-hour patterns (every 1–52 weeks), one-off calendar changes, and absences such as holiday, sick or training. Absences always win over schedules and manual assignments.</p>
+			</div>
+			<div class="card">
+				<h3>Time tracking</h3>
+				<p>Start a timer or add blocks by hand. Overtime is measured against each member's contracted weekly hours and schedule, with monthly and yearly balances.</p>
+			</div>
+			<div class="card">
+				<h3>Expenses</h3>
+				<p>Submit expenses with receipts (PDF or image, up to 10 MB). Administrators approve, reject with a reason, and mark as reimbursed. Receipts live in S3-compatible storage.</p>
+			</div>
+			<div class="card">
+				<h3>Audit log</h3>
+				<p>Every change is recorded in the same transaction as the change itself, with field-level before and after values. Entries are never edited or deleted.</p>
+			</div>
+			<div class="card">
+				<h3>Calendar feed</h3>
+				<p>Each member gets a personal iCal link to subscribe to their assignments from any calendar app.</p>
+			</div>
+		</div>
+
+		<h3 style="margin-top:2.2em">Roles</h3>
+		<p class="muted">Roles are per organization and stored on the person's roster entry.</p>
+		<div class="table-scroll">
+		<table class="roles">
+			<thead><tr><th>Role</th><th>Can do</th></tr></thead>
+			<tbody>
+				<tr><td>Owner</td><td>Everything an administrator can, plus transfer ownership and delete the organization. Exactly one per organization.</td></tr>
+				<tr><td>Administrator</td><td>Configure the plan and roster, correct anyone's time, approve expenses, read the audit log, rename the organization.</td></tr>
+				<tr><td>Team member</td><td>Read the plan, complete occurrences, manage their own schedule and absences, track their own time, submit their own expenses.</td></tr>
+			</tbody>
+		</table>
+		</div>
+	</div>
+</section>
+
+<section id="architecture">
+	<div class="wrap">
+		<h2>How it's built</h2>
+		<p>
+			A Vite-built React single-page app talks to a Bun/Elysia REST API backed by PostgreSQL through Drizzle.
+			Sign-in goes through your own OIDC identity provider using Better Auth. In production a single Elysia process serves
+			both the built SPA and the API from one origin.
+		</p>
+		<div class="stack">
+			<span>Bun</span><span>Elysia</span><span>React 19</span><span>TanStack Router &amp; Query</span>
+			<span>Tailwind CSS 4</span><span>Drizzle ORM</span><span>PostgreSQL 18</span>
+			<span>Better Auth (OIDC)</span><span>Garage (S3)</span><span>Playwright</span>
+		</div>
+	</div>
+</section>
+
+<section id="quick-start">
+	<div class="wrap">
+		<h2>Quick start</h2>
+		<p class="muted">Runs the whole stack on your machine: PostgreSQL, a pre-configured Keycloak for sign-in, and Garage for receipt storage.</p>
+
+		<h3>You need</h3>
+		<ul>
+			<li><a href="https://bun.sh">Bun</a> 1.4.2</li>
+			<li>Docker with Compose</li>
+			<li>Git</li>
+		</ul>
+
+		<ol class="steps">
+			<li>
+				<h3>Get the code</h3>
+				<div class="code"><pre>git clone https://github.com/philiplehmann/mainty.git
+cd mainty</pre><button class="copy" type="button">Copy</button></div>
+			</li>
+			<li>
+				<h3>Create your <code>.env</code></h3>
+				<div class="code"><pre>cp .env.example .env</pre><button class="copy" type="button">Copy</button></div>
+				<p>The example already contains working local values for Keycloak, PostgreSQL and Garage.</p>
+				<div class="note"><p><strong>Set a real secret.</strong> Replace <code>BETTER_AUTH_SECRET</code> in <code>.env</code> with a random string of at least 32 characters, for example the output of <code>openssl rand -base64 32</code>.</p></div>
+			</li>
+			<li>
+				<h3>Start the backing services</h3>
+				<div class="code"><pre>docker compose up -d postgres keycloak garage</pre><button class="copy" type="button">Copy</button></div>
+				<p><code>.env.example</code> sets <code>COMPOSE_FILE=compose.yaml:compose.local.yaml</code>, which publishes the ports on <code>127.0.0.1</code>. PostgreSQL listens on host port <code>15432</code> so it doesn't clash with another local database.</p>
+			</li>
+			<li>
+				<h3>Install dependencies and create the schema</h3>
+				<div class="code"><pre>bun install
+bun run db:push</pre><button class="copy" type="button">Copy</button></div>
+			</li>
+			<li>
+				<h3>Run the app</h3>
+				<div class="code"><pre>bun run dev</pre><button class="copy" type="button">Copy</button></div>
+				<p>Open <a href="http://localhost:3000">http://localhost:3000</a>. Vite serves the app with hot reload and proxies <code>/api</code> to the API on port 3001.</p>
+			</li>
+			<li>
+				<h3>Sign in and create an organization</h3>
+				<p>A fresh database has no organizations. Sign in with the local Keycloak test account below, create an organization, and you become its owner. Then add people by email.</p>
+				<table class="kv">
+					<thead><tr><th>Account</th><th>Email</th><th>Password</th></tr></thead>
+					<tbody>
+						<tr><td>Administrator</td><td><code>admin@example.com</code></td><td><code>admin123</code></td></tr>
+						<tr><td>Team member</td><td><code>member@example.com</code></td><td><code>member123</code></td></tr>
+					</tbody>
+				</table>
+				<p class="muted">To try the member view, add <code>member@example.com</code> to your organization and sign in as that user. The Keycloak admin console at <a href="http://localhost:8080">localhost:8080</a> uses <code>admin</code> / <code>admin</code>. These credentials are for local development only.</p>
+			</li>
+		</ol>
+	</div>
+</section>
+
+<section id="deploy">
+	<div class="wrap">
+		<h2>Deploying for real</h2>
+		<p>
+			The production image bundles the SPA and the API in one container on port 3000.
+			CI publishes it to Docker Hub as <code>philiplehmann/mainty</code>, or you can build it yourself:
+		</p>
+		<div class="code"><pre>docker compose --env-file .env build app
+docker compose --env-file .env up -d app</pre><button class="copy" type="button">Copy</button></div>
+		<p>You need to provide:</p>
+		<ul>
+			<li>A <strong>PostgreSQL</strong> database and <code>DATABASE_URL</code>.</li>
+			<li>An <strong>OIDC identity provider</strong> (Keycloak, Entra ID, Google Workspace, …). Register this redirect URI: <code>${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}</code>. The provider must return a verified email in <code>OIDC_DOMAIN</code>.</li>
+			<li><strong>S3-compatible storage</strong> for receipts (optional; without it everything works except receipt upload, which answers 503).</li>
+		</ul>
+
+		<h3>Required environment variables</h3>
+		<div class="table-scroll">
+		<table class="kv">
+			<thead><tr><th>Variable</th><th>Purpose</th></tr></thead>
+			<tbody>
+				<tr><td><code>DATABASE_URL</code></td><td>PostgreSQL connection URL</td></tr>
+				<tr><td><code>BETTER_AUTH_URL</code></td><td>Public origin of the app; base for auth callbacks</td></tr>
+				<tr><td><code>BETTER_AUTH_SECRET</code></td><td>Random secret, at least 32 characters</td></tr>
+				<tr><td><code>OIDC_PROVIDER_ID</code></td><td>Stable provider ID used in the callback URL</td></tr>
+				<tr><td><code>OIDC_ISSUER</code></td><td>Issuer URL; discovery at <code>/.well-known/openid-configuration</code></td></tr>
+				<tr><td><code>OIDC_DISCOVERY_URL</code></td><td>Optional override when the issuer isn't reachable from the app</td></tr>
+				<tr><td><code>OIDC_DOMAIN</code></td><td>Email domain accepted for sign-in</td></tr>
+				<tr><td><code>OIDC_CLIENT_ID</code> / <code>OIDC_CLIENT_SECRET</code></td><td>OIDC client credentials</td></tr>
+				<tr><td><code>S3_ENDPOINT</code>, <code>S3_REGION</code>, <code>S3_BUCKET</code>, <code>S3_ACCESS_KEY_ID</code>, <code>S3_SECRET_ACCESS_KEY</code></td><td>Receipt storage (optional)</td></tr>
+			</tbody>
+		</table>
+		</div>
+
+		<div class="note"><p>Replace every example secret from <code>.env.example</code> and the Compose files before going live: the Better Auth secret, the OIDC client secret, the Garage key and <code>GARAGE_RPC_SECRET</code>.</p></div>
+
+		<h3>Upgrading existing data</h3>
+		<p>Run <code>bunx drizzle-kit migrate</code> on databases that already hold data. <code>db:push</code> alone is for fresh and development databases. The full migration notes, including moving a single-tenant install into an organization with <code>bun run org:set-owner</code>, are in the <a href="https://github.com/philiplehmann/mainty#data-integrity">README</a>.</p>
+	</div>
+</section>
+
+<section id="commands">
+	<div class="wrap">
+		<h2>Everyday commands</h2>
+		<div class="table-scroll">
+		<table class="kv">
+			<tbody>
+				<tr><td><code>bun run dev</code></td><td>Apply the schema and run Vite and the API with hot reload</td></tr>
+				<tr><td><code>bun run start</code></td><td>Build the SPA and serve it plus the API from one process</td></tr>
+				<tr><td><code>bun run test</code></td><td>Unit tests</td></tr>
+				<tr><td><code>bun run test:e2e:install</code><br><code>bun run test:e2e</code></td><td>Install Chromium, then run browser tests against the production image with an isolated PostgreSQL and Keycloak</td></tr>
+				<tr><td><code>bun run lint</code> · <code>typecheck</code> · <code>knip</code></td><td>Biome, TypeScript and unused-code checks</td></tr>
+				<tr><td><code>bun run db:generate</code></td><td>Generate Drizzle migrations after a schema change</td></tr>
+			</tbody>
+		</table>
+		</div>
+		<p class="muted">The complete reference, covering scheduling rules, time and overtime calculation, authorization and database constraints, is in the <a href="https://github.com/philiplehmann/mainty#readme">README</a>.</p>
+	</div>
+</section>
+</main>
+
+<footer>
+	<div class="wrap">
+		Mainty · <a href="https://github.com/philiplehmann/mainty">github.com/philiplehmann/mainty</a>
+	</div>
+</footer>
+
+<script>
+document.querySelectorAll(".copy").forEach(function (btn) {
+	btn.addEventListener("click", function () {
+		var text = btn.parentElement.querySelector("pre").innerText.trim();
+		navigator.clipboard.writeText(text).then(function () {
+			btn.textContent = "Copied";
+			setTimeout(function () { btn.textContent = "Copy"; }, 1500);
+		}, function () {
+			btn.textContent = "Press ⌘C";
+		});
+	});
+});
+</script>
+</body>
+</html>
