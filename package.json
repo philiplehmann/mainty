@@ -12,6 +12,7 @@
 		"dev:web": "vite --host 127.0.0.1",
 		"build": "vite build",
 		"start": "bun run build && bun src/api-listener.ts",
+		"test": "bun test src",
 		"test:e2e": "playwright test",
 		"test:e2e:install": "playwright install chromium",
 		"lint": "biome check .",
