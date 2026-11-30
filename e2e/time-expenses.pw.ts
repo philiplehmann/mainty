@@ -7,9 +7,11 @@ function localDate(date = new Date()): string {
 }
 
 const today = localDate();
-const png = Buffer.from([
-	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
+// A real 1×1 PNG: receipts are sniffed by content, so it must be complete.
+const png = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+	"base64",
+);
 
 async function openPage(page: Page, name: string) {
 	await page.getByRole("button", { name, exact: true }).click();
