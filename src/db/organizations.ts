@@ -1,4 +1,13 @@
-import { and, eq, isNull, like, ne, notExists, sql } from "drizzle-orm";
+import {
+	and,
+	eq,
+	inArray,
+	isNull,
+	like,
+	ne,
+	notExists,
+	sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { weeklySchedule } from "../availability";
 import { SLUG_MAX_LENGTH, slugify } from "../slug";
@@ -8,6 +17,7 @@ import { recordAudit } from "./audit";
 import { db, type Executor } from "./client";
 import {
 	absences,
+	calendarFeeds,
 	expenses,
 	organizations,
 	taskGroups,
@@ -401,6 +411,14 @@ export async function linkRosterEntries(
 			id: teamMembers.id,
 			name: teamMembers.name,
 		});
+	// A feed URL issued while the entry belonged to someone else must not carry over.
+	if (rows.length)
+		await db.delete(calendarFeeds).where(
+			inArray(
+				calendarFeeds.memberId,
+				rows.map((row) => row.id),
+			),
+		);
 	for (const row of rows) {
 		await recordAudit(db, row.organizationId, { userId, name: row.name }, [
 			{

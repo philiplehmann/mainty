@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { recordAudit } from "../../../db/audit";
 import { db } from "../../../db/client";
-import { organizations, teamMembers } from "../../../db/schema";
+import { calendarFeeds, organizations, teamMembers } from "../../../db/schema";
 import type { Actor, MaintenanceState, WorkSchedule } from "../../../types";
 import { type ChangeResult, reject, saveChange } from "../state/service";
 
@@ -70,6 +70,8 @@ export async function unlinkMember(
 		};
 	await db.transaction(async (tx) => {
 		await tx.update(teamMembers).set({ userId: null }).where(memberInOrg);
+		// The feed URL was issued to the account being unlinked; it must stop working.
+		await tx.delete(calendarFeeds).where(eq(calendarFeeds.memberId, memberId));
 		await recordAudit(tx, orgId, actor, [
 			{
 				action: "member.unlinked",
