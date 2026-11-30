@@ -319,8 +319,8 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 
 		<div class="note"><p>Replace every example secret from <code>.env.example</code> and the Compose files before going live: the Better Auth secret, the OIDC client secret, the Garage key and <code>GARAGE_RPC_SECRET</code>.</p></div>
 
-		<h3>Upgrading existing data</h3>
-		<p>Run <code>bunx drizzle-kit migrate</code> on databases that already hold data. <code>db:push</code> alone is for fresh and development databases. The full migration notes, including moving a single-tenant install into an organization with <code>bun run org:set-owner</code>, are in the <a href="https://github.com/philiplehmann/mainty#data-integrity">README</a>.</p>
+		<h3>Database migrations</h3>
+		<p><code>db:push</code> is for development databases. Deployed databases apply the migrations in <code>drizzle/</code> with <code>bunx drizzle-kit migrate</code>; after a schema change, add a migration with <code>bun run db:generate</code>.</p>
 	</div>
 </section>
 

@@ -5,78 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1791237618537,
+      "when": 1796047315698,
       "tag": "0000_initial-schema",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1791239189553,
-      "tag": "0001_verified-schema",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1792786365809,
-      "tag": "0002_strict-schema-and-availability",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1795964955858,
-      "tag": "0003_teams-and-calendar-feeds",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1795966247612,
-      "tag": "0004_allow-multiple-groups",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1795969488584,
-      "tag": "0005_organizations",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1795969489065,
-      "tag": "0006_drop-app-metadata",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1795982138295,
-      "tag": "0007_partial-absences-and-contracts",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1795983046743,
-      "tag": "0008_time-expenses-audit",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1796017439102,
-      "tag": "0009_organization-slugs",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "7",
-      "when": 1796021439464,
-      "tag": "0010_remove-user-sso-providers",
       "breakpoints": true
     }
   ]

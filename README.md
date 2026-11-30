@@ -111,8 +111,9 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
 - Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
 
-Migration `0005` moves existing single-tenant data into an organization with ID `default` (named “My organization”) and keeps its revision; `0006` drops the old `app_metadata` table. Existing members become team members and the organization has no owner yet; set one in the database (`team_members.role = 'owner'`, linked to a signed-in user). Apply both with `drizzle-kit migrate` on databases that hold data. Migration `0009` gives every organization a URL slug derived from its name (clashes get a short suffix); owners and administrators can change it under *Team & absences → Organization*, after which links using the old address stop working.
-Migration `0002` converts existing data (roster arrays, `team_members.working_days`, the former `occurrence_id` key); apply it with `drizzle-kit migrate` on databases that hold data. `db:push` alone drops the old columns without copying them.
+Every organization has a URL slug; owners and administrators can change it under *Team & absences → Organization*, after which links using the old address stop working.
+
+`db:push` is for development databases. Deployed databases apply the migrations in `drizzle/` with `bunx drizzle-kit migrate`; after a schema change, add a migration with `bun run db:generate`.
 
 ## Commands
 
