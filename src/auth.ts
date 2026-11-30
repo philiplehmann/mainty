@@ -27,6 +27,9 @@ const oidcConfigured = Boolean(
 export const auth = betterAuth({
 	baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
 	secret: process.env.BETTER_AUTH_SECRET,
+	// Names come from the identity provider. Self-service renames would let anyone
+	// pose as a colleague in the audit log, and the app never offers them.
+	disabledPaths: ["/update-user"],
 	// E2E runs sign in many times from one client; the shared bucket would throttle them.
 	rateLimit: { enabled: process.env.PLAYWRIGHT_TEST !== "1" },
 	database: drizzleAdapter(db, {
@@ -49,6 +52,10 @@ export const auth = betterAuth({
 	},
 	plugins: [
 		sso({
+			// Only the operator-configured provider below may exist; signed-in users
+			// must not register their own (that would let them drive server-side
+			// requests to endpoints they choose).
+			providersLimit: 0,
 			defaultSSO:
 				oidcConfigured &&
 				oidcClientId &&
