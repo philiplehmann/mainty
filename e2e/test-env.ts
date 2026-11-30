@@ -5,7 +5,7 @@ export const e2eEnv = {
 	POSTGRES_PORT: "25433",
 	KEYCLOAK_PORT: "28080",
 	KEYCLOAK_INTERNAL_PORT: "8080",
-	KEYCLOAK_BIND_ADDRESS: "127.0.0.1",
+	KEYCLOAK_BIND_ADDRESS: process.env.CI ? "0.0.0.0" : "127.0.0.1",
 	KEYCLOAK_HOSTNAME: "http://host.docker.internal:28080",
 	KEYCLOAK_HOST_URL: "http://localhost:28080",
 	WEB_PORT: "3100",
