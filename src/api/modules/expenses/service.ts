@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { isValidISODate } from "../../../dates";
 import { recordAudit } from "../../../db/audit";
-import { db } from "../../../db/client";
+import { db, type Executor } from "../../../db/client";
 import { expenses, teamMembers } from "../../../db/schema";
 import {
 	cleanFileName,
@@ -80,6 +80,23 @@ async function findRow(orgId: string, id: string): Promise<Row> {
 	if (!row) throw new RequestError(404, "Expense not found.");
 	return row;
 }
+
+/**
+ * Re-reads the expense inside a write transaction and locks it, so status checks
+ * and the write see the same row even when a review runs at the same time.
+ */
+async function lockRow(tx: Executor, orgId: string, id: string): Promise<Row> {
+	const [row] = await tx
+		.select()
+		.from(expenses)
+		.where(and(eq(expenses.id, id), eq(expenses.organizationId, orgId)))
+		.for("update");
+	if (!row) throw new RequestError(404, "Expense not found.");
+	return row;
+}
+
+const inOrg = (orgId: string, id: string) =>
+	and(eq(expenses.id, id), eq(expenses.organizationId, orgId));
 
 function canSee(viewer: Viewer, row: Pick<Row, "memberId">): boolean {
 	return viewer.isAdmin || row.memberId === viewer.teamMemberId;
@@ -240,6 +257,7 @@ export async function updateExpense(
 	id: string,
 	form: ExpenseForm,
 ): Promise<Expense> {
+	// Fail fast before uploading; the check is repeated on the locked row below.
 	const existing = await findRow(orgId, id);
 	assertCanChange(viewer, existing);
 	const fields = parseFields(form);
@@ -248,10 +266,12 @@ export async function updateExpense(
 		? await storeReceipt(orgId, id, form.receipt)
 		: null;
 	const dropReceipt = Boolean(receipt) || form.removeReceipt === "true";
-	// An owner's edit sends a rejected expense back for review.
-	const resubmit = !viewer.isAdmin && existing.status === "rejected";
 	try {
-		const row = await db.transaction(async (tx) => {
+		const { row, previous } = await db.transaction(async (tx) => {
+			const previous = await lockRow(tx, orgId, id);
+			assertCanChange(viewer, previous);
+			// An owner's edit sends a rejected expense back for review.
+			const resubmit = !viewer.isAdmin && previous.status === "rejected";
 			const [updated] = await tx
 				.update(expenses)
 				.set({
@@ -274,7 +294,7 @@ export async function updateExpense(
 							}
 						: {}),
 				})
-				.where(eq(expenses.id, id))
+				.where(inOrg(orgId, id))
 				.returning();
 			const changes: Record<string, { from: unknown; to: unknown }> = {};
 			for (const field of [
@@ -283,15 +303,15 @@ export async function updateExpense(
 				"currency",
 				"comment",
 			] as const)
-				if (existing[field] !== updated[field])
-					changes[field] = { from: existing[field], to: updated[field] };
-			if (existing.receiptKey !== updated.receiptKey)
+				if (previous[field] !== updated[field])
+					changes[field] = { from: previous[field], to: updated[field] };
+			if (previous.receiptKey !== updated.receiptKey)
 				changes.receipt = {
-					from: existing.receiptName,
+					from: previous.receiptName,
 					to: updated.receiptName,
 				};
-			if (existing.status !== updated.status)
-				changes.status = { from: existing.status, to: updated.status };
+			if (previous.status !== updated.status)
+				changes.status = { from: previous.status, to: updated.status };
 			if (Object.keys(changes).length)
 				await recordAudit(tx, orgId, actorOf(viewer), [
 					{
@@ -302,9 +322,9 @@ export async function updateExpense(
 						changes,
 					},
 				]);
-			return updated;
+			return { row: updated, previous };
 		});
-		if (dropReceipt) await removeObject(existing.receiptKey);
+		if (dropReceipt) await removeObject(previous.receiptKey);
 		return toExpense(row);
 	} catch (error) {
 		await removeObject(receipt?.receiptKey ?? null);
@@ -320,28 +340,31 @@ export async function deleteExpense(
 	const existing = await findRow(orgId, id);
 	assertCanChange(viewer, existing);
 	const name = await memberName(orgId, existing.memberId);
-	await db.transaction(async (tx) => {
-		await tx.delete(expenses).where(eq(expenses.id, id));
+	const removed = await db.transaction(async (tx) => {
+		const locked = await lockRow(tx, orgId, id);
+		assertCanChange(viewer, locked);
+		await tx.delete(expenses).where(inOrg(orgId, id));
 		await recordAudit(tx, orgId, actorOf(viewer), [
 			{
 				action: "expense.deleted",
 				entityType: "expense",
 				entityId: id,
-				summary: `Removed the ${label(existing, name)}`,
+				summary: `Removed the ${label(locked, name)}`,
 				changes: {
 					before: {
-						date: existing.date,
-						amountCents: existing.amountCents,
-						currency: existing.currency,
-						comment: existing.comment,
-						status: existing.status,
-						receipt: existing.receiptName,
+						date: locked.date,
+						amountCents: locked.amountCents,
+						currency: locked.currency,
+						comment: locked.comment,
+						status: locked.status,
+						receipt: locked.receiptName,
 					},
 				},
 			},
 		]);
+		return locked;
 	});
-	await removeObject(existing.receiptKey);
+	await removeObject(removed.receiptKey);
 }
 
 const reviewVerbs: Record<ExpenseStatus, string> = {
@@ -363,6 +386,7 @@ export async function reviewExpense(
 		throw new RequestError(400, "Say why the expense is rejected.");
 	const name = await memberName(orgId, existing.memberId);
 	const row = await db.transaction(async (tx) => {
+		const current = await lockRow(tx, orgId, id);
 		const reviewed = review.status !== "pending";
 		const [updated] = await tx
 			.update(expenses)
@@ -372,18 +396,18 @@ export async function reviewExpense(
 				reviewedBy: reviewed ? viewer.teamMemberId : null,
 				reviewedAt: reviewed ? new Date() : null,
 			})
-			.where(eq(expenses.id, id))
+			.where(inOrg(orgId, id))
 			.returning();
 		await recordAudit(tx, orgId, actorOf(viewer), [
 			{
 				action: `expense.${review.status}`,
 				entityType: "expense",
 				entityId: id,
-				summary: `${reviewVerbs[review.status]} the ${label(existing, name)}${note ? `: ${note}` : ""}`,
+				summary: `${reviewVerbs[review.status]} the ${label(current, name)}${note ? `: ${note}` : ""}`,
 				changes: {
-					status: { from: existing.status, to: review.status },
-					...(note !== existing.reviewNote
-						? { reviewNote: { from: existing.reviewNote, to: note } }
+					status: { from: current.status, to: review.status },
+					...(note !== current.reviewNote
+						? { reviewNote: { from: current.reviewNote, to: note } }
 						: {}),
 				},
 			},
