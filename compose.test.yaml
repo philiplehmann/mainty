@@ -12,7 +12,10 @@ services:
     environment:
       KC_HOSTNAME: http://host.docker.internal:28080
     ports:
-      - "127.0.0.1:28080:8080"
+      # The app container reaches Keycloak through host.docker.internal. On
+      # Linux that resolves to the docker bridge IP, which a 127.0.0.1-only
+      # binding does not serve, so CI binds on all interfaces.
+      - "${KEYCLOAK_BIND_ADDRESS:-127.0.0.1}:28080:8080"
   postgres:
     ports:
       - "127.0.0.1:25433:5432"
