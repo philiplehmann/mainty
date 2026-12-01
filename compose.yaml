@@ -44,6 +44,20 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  # Applies the migrations shipped in the app image, then exits. Deployments
+  # run the same command as an initContainer or Job before starting the app.
+  migrate:
+    image: maintenance-playwright-app
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["bun", "src/db/migrate.ts"]
+    restart: "no"
+    environment:
+      DATABASE_URL: ${APP_DATABASE_URL:-postgres://maintenance:maintenance@postgres:5432/maintenance}
+    depends_on:
+      postgres:
+        condition: service_healthy
   app:
     image: maintenance-playwright-app
     build:
@@ -76,6 +90,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       garage:
         condition: service_healthy
     healthcheck:

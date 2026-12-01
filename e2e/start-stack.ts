@@ -49,7 +49,7 @@ execFileSync(
 	},
 );
 await waitForKeycloak();
-execFileSync("bun", ["run", "db:push"], {
+execFileSync("bun", ["run", "db:migrate"], {
 	cwd: process.cwd(),
 	env: e2eEnv,
 	stdio: "inherit",

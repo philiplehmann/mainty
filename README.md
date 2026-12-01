@@ -4,7 +4,7 @@ Maintenance planning app with a Vite-built TanStack Router/React SPA and a Bun/E
 
 ## Requirements
 
-- Bun 1.4.2
+- Bun 1.4.5
 - Docker Compose (for the included PostgreSQL 18.6 and Garage S3 services)
 - An OIDC identity provider and a Better Auth secret
 
@@ -113,7 +113,19 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 
 Every organization has a URL slug; owners and administrators can change it under *Team & absences → Organization*, after which links using the old address stop working.
 
-`db:push` is for development databases. Deployed databases apply the migrations in `drizzle/` with `bunx drizzle-kit migrate`; after a schema change, add a migration with `bun run db:generate`.
+`db:push` is for development databases. Deployed databases apply the migrations in `drizzle/`, which ship in the Docker image: run `bun src/db/migrate.ts` from the image with the app's `DATABASE_URL` before starting the app, for example as a Kubernetes initContainer or a pre-deploy Job (locally: `bun run db:migrate`). Concurrent runs are serialized with an advisory lock, so one initContainer per replica is safe. After a schema change, add a migration with `bun run db:generate`.
+
+```yaml
+initContainers:
+  - name: migrate
+    image: philiplehmann/mainty:<version>
+    command: ["bun", "src/db/migrate.ts"]
+    env:
+      - name: DATABASE_URL
+        valueFrom: { secretKeyRef: { name: maintenance, key: database-url } }
+```
+
+A database created with `db:push` has no migration history, so `migrate` would try to create existing tables; start such databases fresh.
 
 ## Commands
 
@@ -124,8 +136,9 @@ Every organization has a URL slug; owners and administrators can change it under
 - `docker compose --env-file .env up -d app` — run the built app image locally with the Compose PostgreSQL, Garage and Keycloak (development only; see below).
 - `bun run db:push` — apply the app and Better Auth/SSO schemas to PostgreSQL.
 - `bun run db:generate` — generate Drizzle migrations from app and auth schemas.
+- `bun run db:migrate` — apply the migrations in `drizzle/` (the image runs the same with `bun src/db/migrate.ts`).
 - `bun run test` — run scheduler tests.
-- `bun run test:e2e` — build and start the production app image with an isolated PostgreSQL + Keycloak Compose stack, apply schema, run Chromium sign-in/permission tests against the image, then tear the stack down.
+- `bun run test:e2e` — build and start the production app image with an isolated PostgreSQL + Keycloak Compose stack, apply migrations, run Chromium sign-in/permission tests against the image, then tear the stack down.
 - `bun run test:e2e:install` — install Playwright's Chromium browser for E2E tests.
 - `bun run lint` / `bun run lint:fix` — check or apply Biome formatting/lint fixes.
 - `bun run knip` — find unused dependencies, files, and exports.

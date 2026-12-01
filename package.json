@@ -23,7 +23,8 @@
 		"hooks:validate": "hk validate",
 		"typecheck": "tsc --noEmit",
 		"db:push": "drizzle-kit push",
-		"db:generate": "drizzle-kit generate"
+		"db:generate": "drizzle-kit generate",
+		"db:migrate": "bun src/db/migrate.ts"
 	},
 	"dependencies": {
 		"@better-auth/drizzle-adapter": "^1.7.29",
