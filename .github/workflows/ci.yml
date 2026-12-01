@@ -20,7 +20,7 @@ env:
 jobs:
   checks:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -48,7 +48,7 @@ jobs:
       - run: ${{ matrix.run }}
 
   e2e:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
       CI: "true"
@@ -141,7 +141,7 @@ jobs:
   docker-merge:
     if: github.event_name != 'pull_request'
     needs: docker-build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
