@@ -28,7 +28,7 @@ services:
   # S3-compatible storage for expense receipts. `--default-bucket` creates the
   # bucket and access key from the GARAGE_DEFAULT_* variables on start-up.
   garage:
-    image: dxflrs/garage:v2.4.1
+    image: dxflrs/garage:v2.6.0
     restart: unless-stopped
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
