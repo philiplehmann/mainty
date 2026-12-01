@@ -130,7 +130,7 @@ export interface Absence {
 	type: AbsenceType;
 	startDate: string;
 	endDate: string;
-	/** "HH:MM"; with `endTime`, the hours off on a single date. Null for whole days. */
+	/** "HH:MM"; with `endTime`, the hours off on each date in the range. Null for whole days. */
 	startTime: string | null;
 	/** "HH:MM", exclusive; "24:00" ends at midnight. */
 	endTime: string | null;

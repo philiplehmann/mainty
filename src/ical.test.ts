@@ -65,5 +65,25 @@ describe("renderCalendar", () => {
 		});
 		expect(ics).toContain("DTSTART:20261201T093000\r\n");
 		expect(ics).toContain("DURATION:PT30M\r\n");
+		expect(ics).not.toContain("RRULE");
+	});
+
+	test("repeats timed events daily when they span several dates", () => {
+		const ics = renderCalendar({
+			name: "Test",
+			now,
+			events: [
+				{
+					uid: "absence-2@test",
+					summary: "Other",
+					date: "2027-01-04",
+					time: "08:00",
+					durationMinutes: 240,
+					dailyCount: 12,
+				},
+			],
+		});
+		expect(ics).toContain("DTSTART:20270104T080000\r\n");
+		expect(ics).toContain("RRULE:FREQ=DAILY;COUNT=12\r\n");
 	});
 });

@@ -19,6 +19,8 @@ interface TimedEvent {
 	/** "HH:MM" */
 	time: string;
 	durationMinutes: number;
+	/** Repeats daily on this many consecutive dates, starting with `date`. */
+	dailyCount?: number;
 }
 
 export type CalendarEvent = AllDayEvent | TimedEvent;
@@ -81,6 +83,8 @@ function eventLines(event: CalendarEvent, stamp: string): string[] {
 			`DTSTART:${compactDate(event.date)}T${event.time.replace(":", "")}00`,
 			`DURATION:PT${event.durationMinutes}M`,
 		);
+		if (event.dailyCount && event.dailyCount > 1)
+			lines.push(`RRULE:FREQ=DAILY;COUNT=${event.dailyCount}`);
 	} else {
 		lines.push(
 			`DTSTART;VALUE=DATE:${compactDate(event.startDate)}`,

@@ -215,6 +215,30 @@ describe("buildFeedEvents", () => {
 			date: "2026-12-02",
 			time: "14:00",
 			durationMinutes: 90,
+			dailyCount: 1,
+		});
+	});
+
+	test("repeats a partial-day absence on every date of its range", () => {
+		const state = makeState();
+		state.absences.push({
+			id: "part-time",
+			memberId: "ada",
+			type: "other",
+			startDate: "2027-01-04",
+			endDate: "2027-01-15",
+			startTime: "08:00",
+			endTime: "12:00",
+			note: "",
+		});
+		const event = buildFeedEvents(state, "ada", today).find(
+			(item) => item.uid === "absence-part-time@maintenance-planner",
+		);
+		expect(event).toMatchObject({
+			date: "2027-01-04",
+			time: "08:00",
+			durationMinutes: 240,
+			dailyCount: 12,
 		});
 	});
 });

@@ -1,5 +1,5 @@
 import { absenceTypeLabel } from "./availability";
-import { addDaysISO } from "./dates";
+import { addDaysISO, daysBetweenISO } from "./dates";
 import type { CalendarEvent } from "./ical";
 import { buildPlan } from "./scheduler";
 import type { MaintenanceState } from "./types";
@@ -95,6 +95,8 @@ export function buildFeedEvents(
 						time: absence.startTime,
 						durationMinutes:
 							clockMinutes(absence.endTime) - clockMinutes(absence.startTime),
+						// The same hours repeat on every date in the range.
+						dailyCount: daysBetweenISO(absence.startDate, absence.endDate) + 1,
 					}
 				: {
 						...details,

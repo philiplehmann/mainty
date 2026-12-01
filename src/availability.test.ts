@@ -276,6 +276,17 @@ describe("absentAt", () => {
 		expect(absentAt(morning, officeHours, "2026-10-07", "09:00")).toBe(false);
 	});
 
+	test("hours over several dates apply on each of them", () => {
+		const mornings = absence({
+			endDate: "2026-10-16",
+			startTime: "08:00",
+			endTime: "12:00",
+		});
+		expect(absentAt(mornings, officeHours, "2026-10-12", "09:00")).toBe(true);
+		expect(absentAt(mornings, officeHours, "2026-10-12", "14:00")).toBe(false);
+		expect(absentAt(mornings, officeHours, "2026-10-17", "09:00")).toBe(false);
+	});
+
 	test("without a time, a partial absence blocks only when no working time is left", () => {
 		expect(absentAt(morning, officeHours, "2026-10-06", null)).toBe(false);
 		const afternoonOnly: WorkSchedule = {
@@ -301,6 +312,24 @@ describe("absenceDaysOn", () => {
 		// Hours outside the working time don't count.
 		const lunch = absence({ startTime: "11:00", endTime: "14:00" });
 		expect(absenceDaysOn(lunch, member, "2026-10-06")).toBe(0.25);
+	});
+
+	test("counts each working day of a multi-day partial absence", () => {
+		// Tue 2026-10-06 through Mon 2026-10-12, mornings only.
+		const mornings = absence({
+			endDate: "2026-10-12",
+			startTime: "08:00",
+			endTime: "12:00",
+		});
+		let total = 0;
+		for (let day = 6; day <= 12; day += 1)
+			total += absenceDaysOn(
+				mornings,
+				member,
+				`2026-10-${String(day).padStart(2, "0")}`,
+			);
+		// Five working days at half a day each; the weekend counts as zero.
+		expect(total).toBe(2.5);
 	});
 
 	test("uses the contract hours when the schedule has no hours", () => {

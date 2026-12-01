@@ -1,0 +1,2 @@
+ALTER TABLE "absences" DROP CONSTRAINT "absences_time_window";--> statement-breakpoint
+ALTER TABLE "absences" ADD CONSTRAINT "absences_time_window" CHECK (("absences"."start_time" IS NULL AND "absences"."end_time" IS NULL) OR ("absences"."start_time" IS NOT NULL AND "absences"."end_time" IS NOT NULL AND "absences"."start_time" < "absences"."end_time"));

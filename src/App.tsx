@@ -2837,8 +2837,8 @@ function readAbsenceForm(
 	const startDate = String(data.get("startDate") ?? "");
 	const startTime = String(data.get("startTime") ?? "") || null;
 	const endTime = String(data.get("endTime") ?? "") || null;
-	// A partial-day absence covers a single date.
-	const endDate = startTime ? startDate : String(data.get("endDate") ?? "");
+	// Hours, when set, apply to every date in the range.
+	const endDate = String(data.get("endDate") ?? "");
 	if (startTime && endTime && endTime <= startTime)
 		return "The absence must end after it starts.";
 	if (endDate < startDate)
@@ -2876,6 +2876,10 @@ function AbsenceFields({
 		endTime: absence?.endTime ?? null,
 	});
 	const partial = hours.startTime !== null || hours.endTime !== null;
+	const [dates, setDates] = useState({
+		startDate: absence?.startDate ?? today,
+		endDate: absence?.endDate ?? today,
+	});
 	const options =
 		absence && !members.some((person) => person.id === absence.memberId)
 			? [
@@ -2923,28 +2927,14 @@ function AbsenceFields({
 					))}
 				</select>
 			</Field>
-			<Field label="From">
-				<input
-					name="startDate"
-					type="date"
-					required
-					defaultValue={absence?.startDate ?? today}
-					className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+			<div className="full-on-mobile col-span-2">
+				<DateRangePicker
+					startDate={dates.startDate}
+					endDate={dates.endDate}
+					today={today}
+					onChange={setDates}
 				/>
-			</Field>
-			{partial ? (
-				<div />
-			) : (
-				<Field label="Through">
-					<input
-						name="endDate"
-						type="date"
-						required
-						defaultValue={absence?.endDate ?? today}
-						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
-					/>
-				</Field>
-			)}
+			</div>
 			<div className="full-on-mobile col-span-2">
 				<TimeRangeFields
 					startTime={hours.startTime}
@@ -2954,6 +2944,11 @@ function AbsenceFields({
 					allDayLabel="All day"
 					onChange={setHours}
 				/>
+				{partial && dates.endDate > dates.startDate && (
+					<p className="mt-1.5 text-[11px] text-stone-500">
+						These hours apply to each day in the range.
+					</p>
+				)}
 				<input type="hidden" name="startTime" value={hours.startTime ?? ""} />
 				<input type="hidden" name="endTime" value={hours.endTime ?? ""} />
 			</div>
@@ -3070,6 +3065,163 @@ function longDate(date: string): string {
 		day: "numeric",
 		year: "numeric",
 	});
+}
+
+/**
+ * A date range: type the dates, or click the first and last day in the
+ * calendar. Submits as `startDate` and `endDate`.
+ */
+function DateRangePicker({
+	startDate,
+	endDate,
+	today,
+	onChange,
+}: {
+	startDate: string;
+	endDate: string;
+	today: string;
+	onChange: (range: { startDate: string; endDate: string }) => void;
+}) {
+	const [month, setMonth] = useState(`${(startDate || today).slice(0, 7)}-01`);
+	// Set after the first click, until the second click picks the end.
+	const [anchor, setAnchor] = useState<string | null>(null);
+	const [hovered, setHovered] = useState<string | null>(null);
+	const nextMonth = addMonthsISO(month, 1);
+	const days: string[] = [];
+	for (
+		let date = getMondayISO(month);
+		date < nextMonth || getWeekdayIndex(date) !== 0;
+		date = addDaysISO(date, 1)
+	)
+		days.push(date);
+	const preview =
+		anchor && hovered
+			? anchor <= hovered
+				? [anchor, hovered]
+				: [hovered, anchor]
+			: anchor
+				? [anchor, anchor]
+				: [startDate, endDate];
+	const [from, through] = preview;
+
+	function pick(date: string) {
+		if (!anchor) {
+			setAnchor(date);
+			onChange({ startDate: date, endDate: date });
+			return;
+		}
+		onChange(
+			date < anchor
+				? { startDate: date, endDate: anchor }
+				: { startDate: anchor, endDate: date },
+		);
+		setAnchor(null);
+		setHovered(null);
+	}
+
+	function showMonthOf(date: string) {
+		if (/^\d{4}-\d{2}-\d{2}$/.test(date)) setMonth(`${date.slice(0, 7)}-01`);
+	}
+
+	return (
+		<div className="grid gap-3">
+			<div className="grid grid-cols-2 gap-3">
+				<Field label="From">
+					<input
+						name="startDate"
+						type="date"
+						required
+						value={startDate}
+						onChange={(event) => {
+							const value = event.currentTarget.value;
+							setAnchor(null);
+							onChange({
+								startDate: value,
+								endDate: endDate && endDate < value ? value : endDate,
+							});
+							showMonthOf(value);
+						}}
+						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+					/>
+				</Field>
+				<Field label="Through">
+					<input
+						name="endDate"
+						type="date"
+						required
+						min={startDate || undefined}
+						value={endDate}
+						onChange={(event) => {
+							setAnchor(null);
+							onChange({ startDate, endDate: event.currentTarget.value });
+						}}
+						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+					/>
+				</Field>
+			</div>
+			<div className="rounded-lg border border-stone-200 p-2">
+				<div className="mb-2 flex items-center justify-between gap-2">
+					<IconButton
+						icon="left"
+						label="Previous month"
+						onClick={() => setMonth(addMonthsISO(month, -1))}
+					/>
+					<div className="text-center">
+						<strong
+							aria-live="polite"
+							className="block text-xs font-bold text-slate-700"
+						>
+							{formatDate(month, { month: "long", year: "numeric" })}
+						</strong>
+						<span className="text-[10px] text-stone-500">
+							{anchor ? "Select the last day" : "Select the first day"}
+						</span>
+					</div>
+					<IconButton
+						icon="right"
+						label="Next month"
+						onClick={() => setMonth(nextMonth)}
+					/>
+				</div>
+				<div
+					className="grid grid-cols-7 gap-0.5"
+					onMouseLeave={() => setHovered(null)}
+				>
+					{weekdayShort.map((label) => (
+						<div
+							key={label}
+							className="text-center text-[9px] font-bold uppercase tracking-[.08em] text-stone-400"
+						>
+							{label}
+						</div>
+					))}
+					{days.map((date) => {
+						const edge = date === from || date === through;
+						const inside = date > from && date < through;
+						const tone = edge
+							? "bg-emerald-700 font-bold text-white"
+							: inside
+								? "bg-emerald-100 text-emerald-900"
+								: "text-stone-700 hover:bg-stone-100";
+						return (
+							<button
+								key={date}
+								type="button"
+								aria-label={longDate(date)}
+								aria-pressed={edge || inside}
+								onClick={() => pick(date)}
+								onMouseEnter={() => setHovered(date)}
+								onFocus={() => setHovered(date)}
+								className={`h-8 rounded-md text-xs ${tone} ${date.startsWith(month.slice(0, 7)) ? "" : "opacity-40"} ${date === today ? "ring-1 ring-emerald-600 ring-inset" : ""}`}
+							>
+								{Number(date.slice(8))}
+							</button>
+						);
+					})}
+				</div>
+			</div>
+		</div>
+	);
 }
 
 function TimeRangeFields({

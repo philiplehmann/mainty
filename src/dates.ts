@@ -51,3 +51,8 @@ export function weeksBetween(from: string, to: string): number {
 			WEEK_MS,
 	);
 }
+
+/** Calendar days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetweenISO(from: string, to: string): number {
+	return Math.round((utcDate(to).getTime() - utcDate(from).getTime()) / DAY_MS);
+}

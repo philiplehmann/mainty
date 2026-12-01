@@ -470,8 +470,6 @@ function validateState(state: MaintenanceState): string | null {
 		}
 		const windowError = validateWindow(absence, "A partial-day absence");
 		if (windowError) return windowError;
-		if (absence.startTime !== null && absence.startDate !== absence.endDate)
-			return "A partial-day absence must start and end on the same date.";
 		if (!absenceTypes.some((option) => option.value === absence.type))
 			return "An absence has an unknown reason.";
 		if (!isTrimmed(absence.note, 180, true))

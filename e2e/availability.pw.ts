@@ -254,7 +254,7 @@ test("a partial-day holiday covers only its hours and counts toward the yearly l
 	await form.getByLabel("Reason").selectOption("vacation");
 	await form.getByLabel("From", { exact: true }).fill(monday);
 	await form.getByRole("checkbox", { name: "All day" }).uncheck();
-	await expect(form.getByLabel("Through")).toHaveCount(0);
+	await expect(form.getByLabel("Through")).toHaveValue(monday);
 	await form.getByLabel("Away from").fill("18:00");
 	await form.getByLabel("Back at").fill("22:00");
 	await form.getByRole("button", { name: "Add absence" }).click();
@@ -288,6 +288,66 @@ test("a partial-day holiday covers only its hours and counts toward the yearly l
 		.fill("");
 	await memberForm.getByRole("button", { name: "Save" }).click();
 	await expect(page.getByRole("status")).toHaveText("Team member updated.");
+});
+
+test("hours over a date range apply on every day, picked in the calendar", async ({
+	page,
+}) => {
+	await signIn(page, "admin@example.com", "admin123");
+	await resetSchedule(page);
+	const firstMonday = weekStart(9);
+	const secondMonday = weekStart(10);
+	const longDate = (date: string) =>
+		format(date, {
+			weekday: "long",
+			month: "long",
+			day: "numeric",
+			year: "numeric",
+		});
+
+	await openTeam(page);
+	const form = page.locator("form.absence-form");
+	await form.getByLabel("Person").selectOption(memberId);
+	await form.getByLabel("Reason").selectOption("training");
+	for (const date of [firstMonday, secondMonday]) {
+		const day = form.getByRole("button", { name: longDate(date) });
+		while ((await day.count()) === 0)
+			await form.getByRole("button", { name: "Next month" }).click();
+		await day.click();
+	}
+	await expect(form.getByLabel("From", { exact: true })).toHaveValue(
+		firstMonday,
+	);
+	await expect(form.getByLabel("Through")).toHaveValue(secondMonday);
+	await expect(
+		form.getByRole("button", { name: longDate(addDays(firstMonday, 3)) }),
+	).toHaveAttribute("aria-pressed", "true");
+	await form.getByRole("checkbox", { name: "All day" }).uncheck();
+	await expect(form).toContainText(
+		"These hours apply to each day in the range.",
+	);
+	await form.getByLabel("Away from").fill("18:00");
+	await form.getByLabel("Back at").fill("22:00");
+	await form.getByRole("button", { name: "Add absence" }).click();
+	await expect(page.getByRole("status")).toHaveText("Absence added.");
+	const row = page.getByRole("article", {
+		name: `${absenceName("Training", firstMonday, secondMonday)} · 18:00–22:00`,
+	});
+	await expect(row).toBeVisible();
+
+	// The 19:00 task falls inside the hours on both Mondays; the untimed one doesn't.
+	for (const [offset, monday] of [
+		[9, firstMonday],
+		[10, secondMonday],
+	] as const) {
+		await openWeek(page, offset);
+		await expectAssignee(page, monday, eveningTask, "Cover Colleague");
+		await expectAssignee(page, monday, dailyTask, "Playwright Member");
+	}
+
+	await openTeam(page);
+	await row.getByRole("button", { name: "Remove absence" }).click();
+	await expect(row).toHaveCount(0);
 });
 
 test("alternating-week patterns decide which weeks someone works", async ({
@@ -519,11 +579,6 @@ test("the API rejects malformed schedules, absences and plan data", async ({
 			unknownReason: await absence({ type: "holiday" }),
 			reversedDates: await absence({ endDate: "2027-03-01" }),
 			longNote: await absence({ note: "x".repeat(181) }),
-			partialOverDays: await absence({
-				endDate: "2027-04-02",
-				startTime: "08:00",
-				endTime: "12:00",
-			}),
 			partialInverted: await absence({ startTime: "12:00", endTime: "08:00" }),
 			partialStartOnly: await absence({ startTime: "08:00" }),
 			paddedName: await withMember({ name: " Playwright Member " }),
@@ -545,7 +600,6 @@ test("the API rejects malformed schedules, absences and plan data", async ({
 		unknownReason: 422,
 		reversedDates: 400,
 		longNote: 422,
-		partialOverDays: 400,
 		partialInverted: 400,
 		partialStartOnly: 400,
 		paddedName: 400,

@@ -260,7 +260,7 @@ export const absences = pgTable(
 		type: absenceType("type").notNull().default("other"),
 		/** Free-text note; the column keeps its original name. */
 		note: text("reason").notNull().default(""),
-		/** Both null for whole days; otherwise the hours off on a single date. */
+		/** Both null for whole days; otherwise the hours off on each date in the range. */
 		startTime: time("start_time"),
 		endTime: time("end_time"),
 	},
@@ -273,10 +273,7 @@ export const absences = pgTable(
 		),
 		check("absences_id", trimmedText(table.id, 120)),
 		check("absences_date_range", sql`${table.endDate} >= ${table.startDate}`),
-		check(
-			"absences_time_window",
-			sql`(${timeWindow(table.startTime, table.endTime)}) AND (${table.startTime} IS NULL OR ${table.startDate} = ${table.endDate})`,
-		),
+		check("absences_time_window", timeWindow(table.startTime, table.endTime)),
 		check(
 			"absences_note",
 			sql`${table.note} = btrim(${table.note}) AND char_length(${table.note}) <= 180`,
