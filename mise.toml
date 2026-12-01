@@ -1,5 +1,5 @@
 [tools]
-hk = "2.5.0"
+hk = "2.15.0"
 
 [env]
 _.path = ["node_modules/.bin"]
