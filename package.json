@@ -11,6 +11,7 @@
 		"dev:api": "bun --watch src/api-listener.ts",
 		"dev:web": "vite --host 127.0.0.1",
 		"build": "vite build",
+		"build:server": "bun build --target=bun --define 'process.env.NODE_ENV=\"production\"' --outdir dist/server src/api-listener.ts src/db/migrate.ts",
 		"start": "bun run build && bun src/api-listener.ts",
 		"test": "bun test src",
 		"test:e2e": "playwright test",
@@ -41,19 +42,19 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
-		"@playwright/test": "^1.65.1",
+		"@playwright/test": "^1.65.2",
 		"@tailwindcss/vite": "^4.3.5",
 		"@tanstack/router-plugin": "^1.170.0",
 		"@types/bun": "1.4.5",
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
-		"@vitejs/plugin-react": "^6.3.0",
-		"concurrently": "^10.0.7",
+		"@vitejs/plugin-react": "^6.3.1",
+		"concurrently": "^10.1.0",
 		"drizzle-kit": "^0.31.11",
-		"knip": "6.49.0",
-		"postgres": "^4.1.1",
+		"knip": "6.50.0",
+		"postgres": "^4.2.0",
 		"tailwindcss": "^4.3.5",
 		"typescript": "^7.0.2",
-		"vite": "^8.4.0"
+		"vite": "^8.4.1"
 	}
 }

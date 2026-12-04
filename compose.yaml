@@ -51,7 +51,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["bun", "src/db/migrate.ts"]
+    command: ["bun", "server/db/migrate.js"]
     restart: "no"
     environment:
       DATABASE_URL: ${APP_DATABASE_URL:-postgres://maintenance:maintenance@postgres:5432/maintenance}

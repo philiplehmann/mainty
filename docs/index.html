@@ -337,7 +337,7 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 		<div class="note"><p>Replace every example secret from <code>.env.example</code> and the Compose files before going live: the Better Auth secret, the OIDC client secret, the Garage key and <code>GARAGE_RPC_SECRET</code>.</p></div>
 
 		<h3>Database migrations</h3>
-		<p><code>db:push</code> is for development databases. Deployed databases apply the migrations in <code>drizzle/</code>, which ship in the Docker image: run <code>bun src/db/migrate.ts</code> from the image before the app starts, for example as a Kubernetes initContainer or a pre-deploy Job. Concurrent runs are serialized, so one initContainer per replica is safe. After a schema change, add a migration with <code>bun run db:generate</code>.</p>
+		<p><code>db:push</code> is for development databases. Deployed databases apply the migrations in <code>drizzle/</code>, which ship in the Docker image: run <code>bun server/db/migrate.js</code> from the image before the app starts, for example as a Kubernetes initContainer or a pre-deploy Job. Concurrent runs are serialized, so one initContainer per replica is safe. After a schema change, add a migration with <code>bun run db:generate</code>.</p>
 	</div>
 </section>
 

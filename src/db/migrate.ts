@@ -2,7 +2,8 @@
  * Applies the committed migrations in `drizzle/` to DATABASE_URL.
  *
  * Shipped in the production image so deployments can run it before the app
- * starts, e.g. as a Kubernetes initContainer or Job: `bun src/db/migrate.ts`.
+ * starts, e.g. as a Kubernetes initContainer or Job: `bun server/db/migrate.js`
+ * (the bundled copy of this file, built by `bun run build:server`).
  * Safe to run concurrently: a session-level advisory lock serializes runs and
  * later runs find nothing left to apply.
  */
