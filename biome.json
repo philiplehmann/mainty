@@ -11,7 +11,7 @@
 			"src/**/*",
 			"e2e/**/*",
 			"*.{ts,tsx,json,jsonc,css}",
-			"!!src/routeTree.gen.ts",
+			"!!src/client/routeTree.gen.ts",
 			"!!drizzle",
 			"!!node_modules",
 			"!!.output",
@@ -49,5 +49,72 @@
 				"organizeImports": "on"
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": ["src/client/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["**/server", "**/server/**"],
+										"message": "The client runs in the browser; it can't import server code. Move shared logic to src/shared."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/server/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["**/client", "**/client/**"],
+										"message": "The server can't import client code. Move shared logic to src/shared."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/shared/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"**/client",
+											"**/client/**",
+											"**/server",
+											"**/server/**"
+										],
+										"message": "src/shared is used by the client and the server, so it can only import other shared modules."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		}
+	]
 }

@@ -8,11 +8,11 @@
 	},
 	"scripts": {
 		"dev": "bun run db:push && concurrently -k -n api,web -c blue,green \"bun run dev:api\" \"bun run dev:web\"",
-		"dev:api": "bun --watch src/api-listener.ts",
+		"dev:api": "bun --watch src/server/api-listener.ts",
 		"dev:web": "vite --host 127.0.0.1",
 		"build": "vite build",
-		"build:server": "bun build --target=bun --define 'process.env.NODE_ENV=\"production\"' --outdir dist/server src/api-listener.ts src/db/migrate.ts",
-		"start": "bun run build && bun src/api-listener.ts",
+		"build:server": "bun build --target=bun --define 'process.env.NODE_ENV=\"production\"' --outdir dist/server src/server/api-listener.ts src/server/db/migrate.ts",
+		"start": "bun run build && bun src/server/api-listener.ts",
 		"test": "bun test src",
 		"test:e2e": "playwright test",
 		"test:e2e:install": "playwright install chromium",
@@ -25,7 +25,7 @@
 		"typecheck": "tsc --noEmit",
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
-		"db:migrate": "bun src/db/migrate.ts"
+		"db:migrate": "bun src/server/db/migrate.ts"
 	},
 	"dependencies": {
 		"@better-auth/drizzle-adapter": "^1.7.29",

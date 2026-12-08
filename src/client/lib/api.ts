@@ -1,0 +1,313 @@
+import type {
+	AbsenceMessage,
+	AbsenceStatus,
+	AuditEvent,
+	Expense,
+	ExpenseStatus,
+	MaintenanceState,
+	OrganizationSummary,
+	OrgRole,
+	TimeEntry,
+	Viewer,
+} from "../../shared/types";
+
+const serverApiOrigin =
+	(typeof process !== "undefined" && process.env.API_ORIGIN) ||
+	"http://127.0.0.1:3001";
+
+function apiUrl(path: string): string {
+	return typeof window === "undefined" ? `${serverApiOrigin}${path}` : path;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+	const response = await fetch(apiUrl(path), {
+		...init,
+		credentials: "include",
+		headers: {
+			Accept: "application/json",
+			...init?.headers,
+		},
+	});
+	if (!response.ok) {
+		const body = (await response.json().catch(() => null)) as {
+			error?: string;
+		} | null;
+		throw new Error(body?.error ?? `Request failed (${response.status}).`);
+	}
+	return (await response.json()) as T;
+}
+
+/** Base path for an organization's API routes, addressed by its slug. */
+export function orgPath(org: string, path = ""): string {
+	return `/api/orgs/${encodeURIComponent(org)}${path}`;
+}
+
+export class HttpError extends Error {
+	constructor(
+		message: string,
+		readonly status: number,
+	) {
+		super(message);
+	}
+}
+
+export interface OrganizationContext {
+	state: MaintenanceState;
+	viewer: Viewer;
+}
+
+/** The plan together with the signed-in user's role in the organization. */
+export async function fetchOrganization(
+	org: string,
+): Promise<OrganizationContext> {
+	const response = await fetch(apiUrl(orgPath(org, "/state")), {
+		credentials: "include",
+		headers: { Accept: "application/json" },
+	});
+	const body = (await response.json().catch(() => null)) as
+		| (OrganizationContext & { error?: string })
+		| null;
+	if (!response.ok || !body?.state)
+		throw new HttpError(
+			body?.error ?? `Request failed (${response.status}).`,
+			response.status,
+		);
+	return { state: body.state, viewer: body.viewer };
+}
+
+export async function fetchMaintenanceState(
+	org: string,
+): Promise<MaintenanceState> {
+	return (await fetchOrganization(org)).state;
+}
+
+export function fetchSession(): Promise<{
+	user: { id: string; name: string; email: string } | null;
+	organizations: OrganizationSummary[];
+}> {
+	return request("/api/session");
+}
+
+export function putMaintenanceState(
+	org: string,
+	state: MaintenanceState,
+): Promise<{
+	conflict: boolean;
+	state: MaintenanceState;
+}> {
+	return sendChange(orgPath(org, "/state"), "PUT", state);
+}
+
+function jsonRequest<T>(
+	path: string,
+	method: "POST" | "PUT" | "PATCH" | "DELETE",
+	body?: unknown,
+): Promise<T> {
+	return request<T>(path, {
+		method,
+		...(body === undefined
+			? {}
+			: {
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(body),
+				}),
+	});
+}
+
+export function createOrganization(
+	name: string,
+): Promise<{ organization: OrganizationSummary }> {
+	return jsonRequest("/api/orgs", "POST", { name });
+}
+
+export function updateOrganization(
+	org: string,
+	changes: { name?: string; slug?: string },
+): Promise<{ id: string; name: string; slug: string }> {
+	return jsonRequest(orgPath(org), "PATCH", changes);
+}
+
+export function deleteOrganization(org: string): Promise<{ deleted: true }> {
+	return jsonRequest(orgPath(org), "DELETE");
+}
+
+export function setMemberRole(
+	org: string,
+	memberId: string,
+	role: Exclude<OrgRole, "owner">,
+): Promise<{ state: MaintenanceState }> {
+	return jsonRequest(
+		orgPath(org, `/members/${encodeURIComponent(memberId)}/role`),
+		"PUT",
+		{ role },
+	);
+}
+
+export function transferOwnership(
+	org: string,
+	memberId: string,
+): Promise<{ state: MaintenanceState }> {
+	return jsonRequest(orgPath(org, "/transfer-ownership"), "POST", {
+		memberId,
+	});
+}
+
+/** Sends a targeted change; a 409 conflict resolves with the latest state. */
+export async function sendChange(
+	path: string,
+	method: "POST" | "PUT" | "DELETE",
+	body?: unknown,
+): Promise<{ conflict: boolean; state: MaintenanceState }> {
+	const response = await fetch(apiUrl(path), {
+		method,
+		credentials: "include",
+		headers: {
+			Accept: "application/json",
+			...(body === undefined ? {} : { "Content-Type": "application/json" }),
+		},
+		body: body === undefined ? undefined : JSON.stringify(body),
+	});
+	const result = (await response.json().catch(() => null)) as {
+		conflict?: boolean;
+		state?: MaintenanceState;
+		error?: string;
+	} | null;
+	if (!result?.state || (!response.ok && response.status !== 409))
+		throw new Error(result?.error ?? `Request failed (${response.status}).`);
+	return { conflict: Boolean(result.conflict), state: result.state };
+}
+
+/** The signed-in member's private calendar subscription URL for one organization. */
+export function fetchCalendarLink(org: string): Promise<{ url: string }> {
+	return request(orgPath(org, "/calendar-link"));
+}
+
+/** Issues a new calendar URL; the previous one stops working. */
+export function rotateCalendarLink(org: string): Promise<{ url: string }> {
+	return request(orgPath(org, "/calendar-link/rotate"), { method: "POST" });
+}
+
+export function fetchTime(
+	org: string,
+	query: { from: string; to: string; memberId?: string },
+): Promise<{ entries: TimeEntry[]; running: TimeEntry | null }> {
+	const params = new URLSearchParams({ from: query.from, to: query.to });
+	if (query.memberId) params.set("memberId", query.memberId);
+	return request(orgPath(org, `/time?${params}`));
+}
+
+export function saveTimeEntry(
+	org: string,
+	entry: TimeEntry,
+	isNew: boolean,
+): Promise<{ entry: TimeEntry }> {
+	return isNew
+		? jsonRequest(orgPath(org, "/time"), "POST", entry)
+		: jsonRequest(
+				orgPath(org, `/time/${encodeURIComponent(entry.id)}`),
+				"PUT",
+				entry,
+			);
+}
+
+export function deleteTimeEntry(org: string, id: string): Promise<unknown> {
+	return jsonRequest(orgPath(org, `/time/${encodeURIComponent(id)}`), "DELETE");
+}
+
+export function startTimer(
+	org: string,
+	input: { date: string; time: string; comment?: string },
+): Promise<{ entry: TimeEntry }> {
+	return jsonRequest(orgPath(org, "/time/start"), "POST", input);
+}
+
+export function stopTimer(
+	org: string,
+	input: { date: string; time: string },
+): Promise<{ entries: TimeEntry[]; notice: string | null }> {
+	return jsonRequest(orgPath(org, "/time/stop"), "POST", input);
+}
+
+export function fetchExpenses(org: string): Promise<{ expenses: Expense[] }> {
+	return request(orgPath(org, "/expenses"));
+}
+
+/** Creates (no id) or updates an expense from its form, including the receipt file. */
+export function saveExpense(
+	org: string,
+	form: FormData,
+	id?: string,
+): Promise<{ expense: Expense }> {
+	return request(
+		orgPath(org, id ? `/expenses/${encodeURIComponent(id)}` : "/expenses"),
+		{ method: id ? "PUT" : "POST", body: form },
+	);
+}
+
+export function deleteExpense(org: string, id: string): Promise<unknown> {
+	return jsonRequest(
+		orgPath(org, `/expenses/${encodeURIComponent(id)}`),
+		"DELETE",
+	);
+}
+
+export function reviewExpense(
+	org: string,
+	id: string,
+	review: { status: ExpenseStatus; note: string },
+): Promise<{ expense: Expense }> {
+	return jsonRequest(
+		orgPath(org, `/expenses/${encodeURIComponent(id)}/review`),
+		"POST",
+		review,
+	);
+}
+
+export function receiptUrl(org: string, id: string): string {
+	return orgPath(org, `/expenses/${encodeURIComponent(id)}/receipt`);
+}
+
+export function fetchAudit(
+	org: string,
+	query: { before?: number; entityType?: string },
+): Promise<{ events: AuditEvent[]; hasMore: boolean }> {
+	const params = new URLSearchParams();
+	if (query.before) params.set("before", String(query.before));
+	if (query.entityType) params.set("entityType", query.entityType);
+	return request(orgPath(org, `/audit?${params}`));
+}
+
+/** Messages on absences: all for administrators, own absences for members. */
+export function fetchAbsenceMessages(
+	org: string,
+	memberId?: string,
+): Promise<{ messages: AbsenceMessage[] }> {
+	const params = new URLSearchParams();
+	if (memberId) params.set("memberId", memberId);
+	return request(orgPath(org, `/absences/messages?${params}`));
+}
+
+export function postAbsenceMessage(
+	org: string,
+	absenceId: string,
+	body: string,
+): Promise<{ message: AbsenceMessage }> {
+	return jsonRequest(
+		orgPath(org, `/absences/${encodeURIComponent(absenceId)}/messages`),
+		"POST",
+		{ body },
+	);
+}
+
+/** Approves, rejects or reopens an absence, with an optional message. */
+export function reviewAbsence(
+	org: string,
+	absenceId: string,
+	review: { status: AbsenceStatus; message?: string },
+): Promise<{ conflict: boolean; state: MaintenanceState }> {
+	return sendChange(
+		orgPath(org, `/absences/${encodeURIComponent(absenceId)}/review`),
+		"POST",
+		review,
+	);
+}

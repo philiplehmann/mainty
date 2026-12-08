@@ -1,12 +1,12 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
 	"entry": ["src/**/*.test.ts"],
-	"ignore": [".agents/**"],
+	"ignore": [".agents/**", "src/client/routeTree.gen.ts"],
 	"ignoreIssues": {
-		"src/types.ts": ["exports"],
-		"src/auth.ts": ["exports"],
-		"src/db/repository.ts": ["exports"],
-		"src/scheduler.ts": ["exports"]
+		"src/shared/types.ts": ["exports"],
+		"src/server/auth.ts": ["exports"],
+		"src/server/db/repository.ts": ["exports"],
+		"src/shared/scheduler.ts": ["exports"]
 	},
 	"ignoreBinaries": ["hk"]
 }
