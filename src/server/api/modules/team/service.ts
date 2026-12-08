@@ -1,8 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import type {
-	Actor,
-	MaintenanceState,
-	WorkSchedule,
+  Actor,
+  MaintenanceState,
+  WorkSchedule,
 } from "../../../../shared/types";
 import { recordAudit } from "../../../db/audit";
 import { db } from "../../../db/connection";
@@ -10,85 +10,85 @@ import { calendarFeeds, organizations, teamMembers } from "../../../db/schema";
 import { type ChangeResult, reject, saveChange } from "../state/service";
 
 type NewMember = Omit<
-	MaintenanceState["team"][number],
-	"accountLinked" | "role"
+  MaintenanceState["team"][number],
+  "accountLinked" | "role"
 >;
 
 export function addMember(orgId: string, actor: Actor, member: NewMember) {
-	return saveChange(
-		orgId,
-		actor,
-		(current) => ({
-			...current,
-			team: [
-				...current.team,
-				{ ...member, accountLinked: false, role: "member" },
-			],
-		}),
-		"Unable to add team member.",
-	);
+  return saveChange(
+    orgId,
+    actor,
+    (current) => ({
+      ...current,
+      team: [
+        ...current.team,
+        { ...member, accountLinked: false, role: "member" },
+      ],
+    }),
+    "Unable to add team member.",
+  );
 }
 
 export function setSchedule(
-	orgId: string,
-	actor: Actor,
-	memberId: string,
-	schedule: WorkSchedule,
+  orgId: string,
+  actor: Actor,
+  memberId: string,
+  schedule: WorkSchedule,
 ): Promise<ChangeResult> {
-	return saveChange(
-		orgId,
-		actor,
-		(current) => {
-			if (!current.team.some((member) => member.id === memberId))
-				return reject(404, "Team member not found.");
-			return {
-				...current,
-				team: current.team.map((member) =>
-					member.id === memberId ? { ...member, schedule } : member,
-				),
-			};
-		},
-		"Unable to save the working schedule.",
-	);
+  return saveChange(
+    orgId,
+    actor,
+    (current) => {
+      if (!current.team.some((member) => member.id === memberId))
+        return reject(404, "Team member not found.");
+      return {
+        ...current,
+        team: current.team.map((member) =>
+          member.id === memberId ? { ...member, schedule } : member,
+        ),
+      };
+    },
+    "Unable to save the working schedule.",
+  );
 }
 
 /** Detaches a roster entry from its account. Returns an error, or null. */
 export async function unlinkMember(
-	orgId: string,
-	actor: Actor,
-	memberId: string,
+  orgId: string,
+  actor: Actor,
+  memberId: string,
 ): Promise<{ status: 400 | 404; error: string } | null> {
-	const memberInOrg = and(
-		eq(teamMembers.id, memberId),
-		eq(teamMembers.organizationId, orgId),
-	);
-	const [member] = await db
-		.select({ role: teamMembers.role, name: teamMembers.name })
-		.from(teamMembers)
-		.where(memberInOrg);
-	if (!member) return { status: 404, error: "Team member not found." };
-	if (member.role === "owner")
-		return {
-			status: 400,
-			error: "Transfer ownership before unlinking the owner's account.",
-		};
-	await db.transaction(async (tx) => {
-		await tx.update(teamMembers).set({ userId: null }).where(memberInOrg);
-		// The feed URL was issued to the account being unlinked; it must stop working.
-		await tx.delete(calendarFeeds).where(eq(calendarFeeds.memberId, memberId));
-		await recordAudit(tx, orgId, actor, [
-			{
-				action: "member.unlinked",
-				entityType: "member",
-				entityId: memberId,
-				summary: `Unlinked the account of ${member.name}`,
-				changes: null,
-			},
-		]);
-		await tx
-			.update(organizations)
-			.set({ revision: sql`${organizations.revision} + 1` })
-			.where(eq(organizations.id, orgId));
-	});
-	return null;
+  const memberInOrg = and(
+    eq(teamMembers.id, memberId),
+    eq(teamMembers.organizationId, orgId),
+  );
+  const [member] = await db
+    .select({ role: teamMembers.role, name: teamMembers.name })
+    .from(teamMembers)
+    .where(memberInOrg);
+  if (!member) return { status: 404, error: "Team member not found." };
+  if (member.role === "owner")
+    return {
+      status: 400,
+      error: "Transfer ownership before unlinking the owner's account.",
+    };
+  await db.transaction(async (tx) => {
+    await tx.update(teamMembers).set({ userId: null }).where(memberInOrg);
+    // The feed URL was issued to the account being unlinked; it must stop working.
+    await tx.delete(calendarFeeds).where(eq(calendarFeeds.memberId, memberId));
+    await recordAudit(tx, orgId, actor, [
+      {
+        action: "member.unlinked",
+        entityType: "member",
+        entityId: memberId,
+        summary: `Unlinked the account of ${member.name}`,
+        changes: null,
+      },
+    ]);
+    await tx
+      .update(organizations)
+      .set({ revision: sql`${organizations.revision} + 1` })
+      .where(eq(organizations.id, orgId));
+  });
+  return null;
 }

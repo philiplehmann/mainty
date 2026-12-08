@@ -3,16 +3,16 @@ import { fetchOrganization, fetchSession, HttpError } from "./api";
 
 /** The signed-in user and their organizations. */
 export const sessionQuery = queryOptions({
-	queryKey: ["session"],
-	queryFn: fetchSession,
+  queryKey: ["session"],
+  queryFn: fetchSession,
 });
 
 /** One organization's plan and the viewer's role in it, by URL slug. */
 export const organizationQuery = (slug: string) =>
-	queryOptions({
-		queryKey: ["organization", slug],
-		queryFn: () => fetchOrganization(slug),
-		// A 4xx (signed out, not a member) won't change on retry.
-		retry: (count, error) =>
-			!(error instanceof HttpError && error.status < 500) && count < 1,
-	});
+  queryOptions({
+    queryKey: ["organization", slug],
+    queryFn: () => fetchOrganization(slug),
+    // A 4xx (signed out, not a member) won't change on retry.
+    retry: (count, error) =>
+      !(error instanceof HttpError && error.status < 500) && count < 1,
+  });

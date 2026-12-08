@@ -13,11 +13,11 @@ import { drizzle } from "drizzle-orm/bun-sql";
 import { migrate } from "drizzle-orm/bun-sql/migrator";
 
 const databaseUrl =
-	process.env.DATABASE_URL ??
-	"postgres://maintenance:maintenance@localhost:15432/maintenance";
+  process.env.DATABASE_URL ??
+  "postgres://maintenance:maintenance@localhost:15432/maintenance";
 const migrationsFolder =
-	process.env.MIGRATIONS_FOLDER ??
-	fileURLToPath(new URL("../../../drizzle", import.meta.url));
+  process.env.MIGRATIONS_FOLDER ??
+  fileURLToPath(new URL("../../../drizzle", import.meta.url));
 // Arbitrary constant identifying the migration lock for this app.
 const migrationLockId = 7_315_220_481;
 
@@ -25,17 +25,17 @@ const migrationLockId = 7_315_220_481;
 const db = drizzle({ connection: { url: databaseUrl, max: 1 } });
 
 try {
-	console.log(`Applying migrations from ${migrationsFolder}`);
-	await db.execute(sql`select pg_advisory_lock(${migrationLockId})`);
-	try {
-		await migrate(db, { migrationsFolder });
-	} finally {
-		await db.execute(sql`select pg_advisory_unlock(${migrationLockId})`);
-	}
-	console.log("Migrations applied");
+  console.log(`Applying migrations from ${migrationsFolder}`);
+  await db.execute(sql`select pg_advisory_lock(${migrationLockId})`);
+  try {
+    await migrate(db, { migrationsFolder });
+  } finally {
+    await db.execute(sql`select pg_advisory_unlock(${migrationLockId})`);
+  }
+  console.log("Migrations applied");
 } catch (error) {
-	console.error("Migration failed:", error);
-	process.exitCode = 1;
+  console.error("Migration failed:", error);
+  process.exitCode = 1;
 } finally {
-	await db.$client.close();
+  await db.$client.close();
 }

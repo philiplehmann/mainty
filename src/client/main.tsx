@@ -10,7 +10,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Root element #root was not found.");
 
 createRoot(root).render(
-	<StrictMode>
-		<RouterProvider router={router} />
-	</StrictMode>,
+  <StrictMode>
+    <RouterProvider router={router} />
+  </StrictMode>,
 );
