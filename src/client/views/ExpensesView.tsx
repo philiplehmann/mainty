@@ -40,6 +40,7 @@ import {
 	reviewExpense,
 	saveExpense,
 } from "../lib/api";
+import { downloadCsv } from "../lib/csv";
 import { errorMessage, nameOf, type ViewProps } from "./shared";
 
 const currencies = ["CHF", "EUR", "USD", "GBP"];
@@ -349,6 +350,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
 			search: { status: value === "all" ? undefined : value },
 			replace: true,
 		});
+	const [exportMonth, setExportMonth] = useState(today.slice(0, 7));
 	const [editing, setEditing] = useState<Expense | null>(null);
 	const [rejecting, setRejecting] = useState<Expense | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -408,6 +410,53 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
 			<PageHeader
 				eyebrow="Records · Expenses"
 				title="Expenses"
+				actions={
+					<>
+						<Field label="Export month">
+							<Input
+								type="month"
+								required
+								value={exportMonth}
+								onChange={(event) => setExportMonth(event.currentTarget.value)}
+							/>
+						</Field>
+						<Button
+							disabled={!query.isSuccess || !exportMonth}
+							onClick={() => {
+								const records = shown.filter((expense) =>
+									expense.date.startsWith(`${exportMonth}-`),
+								);
+								const totals = new Map<string, number>();
+								for (const expense of records)
+									totals.set(
+										expense.currency,
+										(totals.get(expense.currency) ?? 0) + expense.amountCents,
+									);
+								downloadCsv(`expenses-${exportMonth}-${filter}.csv`, [
+									["Member", "Date", "Amount", "Currency", "Status", "Comment"],
+									...records.map((expense) => [
+										nameOf(state, expense.memberId),
+										expense.date,
+										(expense.amountCents / 100).toFixed(2),
+										expense.currency,
+										expense.status,
+										expense.comment,
+									]),
+									...[...totals].map(([currency, cents]) => [
+										"Total",
+										"",
+										(cents / 100).toFixed(2),
+										currency,
+										"",
+										"",
+									]),
+								]);
+							}}
+						>
+							Export CSV
+						</Button>
+					</>
+				}
 				subtitle="Submit out-of-pocket costs with a receipt. Administrators approve or reject them and mark them reimbursed once paid."
 			/>
 			<StatGrid>
