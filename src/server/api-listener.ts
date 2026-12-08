@@ -14,7 +14,8 @@ if (process.env.NODE_ENV === "production") {
 	new Elysia()
 		.all("/api", ({ request }) => app.fetch(request))
 		.all("/api/*", ({ request }) => app.fetch(request))
-		.get("/health", () => ({ status: "ok" }))
+		.get("/health", ({ request }) => app.fetch(request))
+		.get("/ready", ({ request }) => app.fetch(request))
 		.use(
 			await staticPlugin({
 				assets: resolve(clientDir, "assets"),

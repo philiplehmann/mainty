@@ -194,3 +194,7 @@ The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` 
 `plugins/access.ts` provides the `signedIn` and `org` macros. They resolve the user or org viewer, enforce roles, and reject cross-origin changes. Shared schema primitives live in `utils/`.
 
 Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. `compose.yaml` is for local development and tests only: it starts Keycloak in dev mode with an `admin`/`admin` console and falls back to the published example credentials for Garage and PostgreSQL. In production, run the app image on port 3000 behind TLS with its own PostgreSQL, S3 storage and OIDC provider, and set every secret (`BETTER_AUTH_SECRET`, `OIDC_CLIENT_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `DATABASE_URL`) explicitly.
+
+## Operational checks
+
+`GET /health` checks process liveness. `GET /ready` checks PostgreSQL and returns 503 when unavailable; use it for deployment readiness. Receipt storage is optional and does not gate readiness. API responses include `x-request-id`; request logs include that identifier, method, path, status and duration without query strings or bodies.
