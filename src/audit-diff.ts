@@ -162,6 +162,7 @@ export function diffStates(
 				"startTime",
 				"endTime",
 				"note",
+				"status",
 			],
 			label: (absence) => describeAbsence(absence, memberName),
 		}),

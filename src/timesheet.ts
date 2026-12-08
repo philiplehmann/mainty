@@ -1,3 +1,4 @@
+import { isEffective } from "./absence-review";
 import {
 	absenceDaysOn,
 	contractDayMinutes,
@@ -34,7 +35,7 @@ export function targetMinutes(
 	if (!workingWindowsOn(member.schedule, date).length) return 0;
 	const day = contractDayMinutes(member, date);
 	const absent = absences
-		.filter((absence) => absence.memberId === member.id)
+		.filter((absence) => absence.memberId === member.id && isEffective(absence))
 		.reduce(
 			(total, absence) => total + absenceDaysOn(absence, member, date),
 			0,

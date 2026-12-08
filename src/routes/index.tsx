@@ -1,16 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useState } from "react";
+import {
+	Badge,
+	Button,
+	CardLink,
+	CenteredCard,
+	FieldWithAction,
+	FormError,
+	FormGrid,
+	Hint,
+	Input,
+	PageMessage,
+} from "../components/ui";
 import { createOrganization } from "../lib/api";
 import { sessionQuery } from "../lib/session";
+import { roleLabels } from "../org/format";
 import { SignInPage } from "../SignInPage";
 import type { OrgRole } from "../types";
-
-const roleLabels: Record<OrgRole, string> = {
-	owner: "Owner",
-	admin: "Administrator",
-	member: "Team member",
-};
 
 export const Route = createFileRoute("/")({
 	ssr: false,
@@ -23,15 +30,14 @@ export const Route = createFileRoute("/")({
 function IndexPage() {
 	const { choose } = Route.useSearch();
 	const { data: session, isPending, error } = useQuery(sessionQuery);
-	if (isPending)
-		return <div className="p-8 text-sm text-stone-500">Loading…</div>;
+	if (isPending) return <PageMessage>Loading…</PageMessage>;
 	if (error)
 		return (
-			<div className="p-8 text-sm text-red-700">
+			<PageMessage tone="error">
 				{error instanceof Error
 					? error.message
 					: "Unable to load your session."}
-			</div>
+			</PageMessage>
 		);
 	if (!session?.user) return <SignInPage />;
 	const [only] = session.organizations;
@@ -66,83 +72,73 @@ function OrganizationPicker({
 		},
 	});
 	return (
-		<main className="grid min-h-screen place-items-center bg-stone-50 p-6">
-			<section className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-7 shadow-sm">
-				<p className="text-xs font-bold uppercase tracking-widest text-emerald-700">
-					Maintenance planner
-				</p>
-				<h1 className="mt-2 text-xl font-bold text-slate-800">
-					Choose an organization
-				</h1>
-				{organizations.length ? (
-					<ul className="mt-5 grid gap-2 p-0">
-						{organizations.map((organization) => (
-							<li key={organization.id} className="list-none">
-								<Link
-									to="/o/$slug"
-									params={{ slug: organization.slug }}
-									className="flex items-center justify-between rounded-lg border border-stone-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:border-emerald-200 hover:bg-emerald-50/40"
-								>
-									<span className="truncate">{organization.name}</span>
-									<span className="ml-3 whitespace-nowrap text-[11px] font-medium text-stone-500">
-										{roleLabels[organization.role]}
-									</span>
-								</Link>
-							</li>
-						))}
-					</ul>
-				) : (
-					<p className="mt-3 text-sm leading-6 text-stone-500">
-						You don’t belong to an organization yet. Create one below, or ask an
-						administrator to add <strong>{email}</strong> to theirs.
-					</p>
-				)}
-				<form
-					className="mt-6 grid gap-2 border-t border-stone-100 pt-5"
-					onSubmit={(event) => {
-						event.preventDefault();
-						const trimmed = name.trim();
-						if (trimmed) create.mutate(trimmed);
-					}}
-				>
-					<label
-						htmlFor="organization-name"
-						className="text-xs font-semibold text-stone-600"
+		<CenteredCard title="Choose an organization" width="md">
+			{organizations.length ? (
+				<ul className="m-0 grid gap-2 p-0">
+					{organizations.map((organization) => (
+						<li key={organization.id} className="list-none">
+							<CardLink
+								to="/o/$slug"
+								params={{ slug: organization.slug }}
+								className="items-center"
+							>
+								<span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-700">
+									{organization.name}
+								</span>
+								<Badge>{roleLabels[organization.role]}</Badge>
+							</CardLink>
+						</li>
+					))}
+				</ul>
+			) : (
+				<Hint>
+					You don’t belong to an organization yet. Create one below, or ask an
+					administrator to add <strong>{email}</strong> to theirs.
+				</Hint>
+			)}
+			<form
+				className="border-t border-stone-100 pt-4"
+				onSubmit={(event) => {
+					event.preventDefault();
+					const trimmed = name.trim();
+					if (trimmed) create.mutate(trimmed);
+				}}
+			>
+				<FormGrid>
+					<FieldWithAction
+						label="New organization"
+						hint="You become its owner and can invite others by adding their email to the team."
+						action={
+							<Button
+								variant="primary"
+								type="submit"
+								disabled={create.isPending}
+							>
+								Create
+							</Button>
+						}
 					>
-						New organization
-					</label>
-					<div className="flex gap-2">
-						<input
-							id="organization-name"
+						<Input
 							required
 							maxLength={100}
 							value={name}
 							onChange={(event) => setName(event.currentTarget.value)}
 							placeholder="e.g. Facilities Zurich"
-							className="h-10 min-w-0 flex-1 rounded-lg border border-stone-200 px-3 text-sm"
 						/>
-						<button
-							type="submit"
-							disabled={create.isPending}
-							className="rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white disabled:opacity-60"
-						>
-							Create
-						</button>
-					</div>
+					</FieldWithAction>
 					{create.error && (
-						<p className="m-0 text-sm text-red-700">
+						<FormError>
 							{create.error instanceof Error
 								? create.error.message
 								: "The organization could not be created."}
-						</p>
+						</FormError>
 					)}
-					<p className="m-0 text-[11px] leading-5 text-stone-400">
-						You become its owner and can invite others by adding their email to
-						the team.
-					</p>
-				</form>
-				<button
-					type="button"
+				</FormGrid>
+			</form>
+			<div>
+				<Button
+					variant="ghost"
+					size="sm"
 					onClick={async () => {
 						await fetch("/api/auth/sign-out", {
 							method: "POST",
@@ -150,11 +146,10 @@ function OrganizationPicker({
 						});
 						window.location.assign("/");
 					}}
-					className="mt-5 text-xs font-semibold text-stone-500"
 				>
 					Sign out
-				</button>
-			</section>
-		</main>
+				</Button>
+			</div>
+		</CenteredCard>
 	);
 }

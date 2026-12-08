@@ -79,6 +79,9 @@ describe("buildPlan", () => {
 			startTime: null,
 			endTime: null,
 			note: "Annual leave",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 
 		const plan = buildPlan(state, "2026-10-05", 2);
@@ -147,6 +150,9 @@ describe("buildPlan", () => {
 			startTime: null,
 			endTime: null,
 			note: "Away",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		}));
 
 		const monday = buildPlan(state, "2026-10-05", 1).find(
@@ -238,6 +244,9 @@ describe("buildPlan absences", () => {
 			startTime: null,
 			endTime: null,
 			note: "",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 		const tuesday = on(state, "2026-10-06");
 		expect(tuesday.assignedMemberId).toBe("linus");
@@ -256,6 +265,9 @@ describe("buildPlan absences", () => {
 			startTime: null,
 			endTime: null,
 			note: "Refresher course",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 		const plan = buildPlan(state, "2026-10-05", 1);
 		const assigned = Object.fromEntries(
@@ -283,6 +295,9 @@ describe("buildPlan absences", () => {
 			startTime: null,
 			endTime: null,
 			note: "",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 		member(state, "linus").schedule = weeklySchedule([1, 2, 3, 4]);
 		const monday = on(state, "2026-10-05");
@@ -303,6 +318,9 @@ describe("buildPlan absences", () => {
 			startTime: null,
 			endTime: null,
 			note: "",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 		const monday = on(state, "2026-10-05");
 		expect(monday.assignedMemberId).toBe("grace");
@@ -556,6 +574,9 @@ describe("buildPlan partial-day absences", () => {
 			startTime: "08:00",
 			endTime,
 			note: "",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 		return state;
 	}
@@ -620,6 +641,9 @@ describe("buildPlan with many absences", () => {
 			startTime: null,
 			endTime: null,
 			note: "",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		}));
 		expect(buildPlan(state, "2026-10-05", 2)).toEqual(plain);
 	});

@@ -1,3 +1,4 @@
+import { withReview } from "../../../absence-review";
 import { loadState, saveState } from "../../../db/repository";
 import { taskOccursOn } from "../../../scheduler";
 import type { Actor, MaintenanceState, Viewer } from "../../../types";
@@ -132,7 +133,15 @@ function prepareStateUpdate(
 			403,
 			"A linked team member's email is locked to the verified account. Unlink the account first to change it.",
 		);
-	if (viewer.isAdmin) return { ...incoming, team };
+	// Approval fields always come from the stored absence, never the submission.
+	const reviewed = (absence: MaintenanceState["absences"][number]) =>
+		withReview(
+			viewer,
+			current.absences.find((candidate) => candidate.id === absence.id),
+			absence,
+		);
+	if (viewer.isAdmin)
+		return { ...incoming, team, absences: incoming.absences.map(reviewed) };
 
 	if (isStateAdminOnlyChange(current, { ...incoming, team }))
 		return reject(
@@ -198,7 +207,7 @@ function prepareStateUpdate(
 			...current.absences.filter((absence) => absence.memberId !== ownId),
 			...currentOwn.flatMap((absence) => {
 				const submitted = submittedOwnById.get(absence.id);
-				return submitted ? [submitted] : [];
+				return submitted ? [reviewed(submitted)] : [];
 			}),
 		],
 	};

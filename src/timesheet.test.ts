@@ -34,6 +34,9 @@ function absence(overrides: Partial<Absence> = {}): Absence {
 		startTime: null,
 		endTime: null,
 		note: "",
+		status: "approved",
+		reviewedBy: null,
+		reviewedAt: null,
 		...overrides,
 	};
 }

@@ -118,6 +118,9 @@ describe("absenceOn", () => {
 				startTime: null,
 				endTime: null,
 				note: "",
+				status: "approved" as const,
+				reviewedBy: null,
+				reviewedAt: null,
 			},
 		];
 		expect(absenceOn(absences, "ada", "2026-10-04")).toBeUndefined();
@@ -248,6 +251,9 @@ function absence(overrides: Partial<Absence> = {}): Absence {
 		startTime: null,
 		endTime: null,
 		note: "",
+		status: "approved",
+		reviewedBy: null,
+		reviewedAt: null,
 		...overrides,
 	};
 }
@@ -370,6 +376,13 @@ describe("vacationDaysUsed", () => {
 				endTime: "12:00",
 			}),
 			absence({ id: "c", type: "sick", startDate: "2026-10-06" }),
+			// Rejected requests don't use up holiday.
+			absence({
+				id: "d",
+				startDate: "2026-11-02",
+				endDate: "2026-11-03",
+				status: "rejected",
+			}),
 		];
 		expect(vacationDaysUsed({ team, absences }, "ada", 2026)).toBe(2.5);
 		expect(vacationDaysUsed({ team, absences }, "ada", 2027)).toBe(0);

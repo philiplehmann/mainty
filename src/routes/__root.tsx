@@ -3,9 +3,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
 	createRootRouteWithContext,
 	HeadContent,
-	Link,
 	Outlet,
 } from "@tanstack/react-router";
+import { CenteredCard, Hint, TextLink } from "../components/ui";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 	{
@@ -30,20 +30,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 			</>
 		),
 		notFoundComponent: () => (
-			<main className="grid min-h-screen place-items-center p-6 text-center">
-				<div>
-					<h1 className="text-xl font-bold text-slate-800">Page not found</h1>
-					<p className="mt-2 text-sm text-stone-500">
-						That page isn’t part of the maintenance planner.
-					</p>
-					<Link
-						to="/"
-						className="mt-4 inline-block text-sm font-semibold text-emerald-800"
-					>
-						Return to the planner
-					</Link>
-				</div>
-			</main>
+			<CenteredCard title="Page not found">
+				<Hint>That page isn’t part of the maintenance planner.</Hint>
+				<TextLink to="/">Return to the planner</TextLink>
+			</CenteredCard>
 		),
 	},
 );

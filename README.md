@@ -86,6 +86,14 @@ Absences have a reason (holiday, sick, accident, military/civil service, trainin
 
 Tasks can have an optional due time. A member can take an occurrence when they are active, not absent, and working that day – and, for timed tasks, working at that time. A planned owner who is unavailable keeps the rotation slot; the next available roster member covers only that occurrence, and the plan shows why (for example “Covering for Ada · Sick”). Explicit assignments outside someone's working hours remain visible with a warning. When nobody is available, the occurrence is shown as uncovered.
 
+## Absences and approvals
+
+Absences a team member records are **requests**: they start as *pending* and an administrator approves or rejects them (`POST /api/orgs/:org/absences/:id/review`). Absences an administrator records are approved right away. Changing the dates, hours or reason of an approved or rejected request sends it back to pending; editing only the note keeps the decision. Pending and approved absences reassign tasks, count toward holiday entitlement and appear in calendar feeds (pending ones marked as such); rejected absences are kept for the record but have no effect. Approval fields are always set by the server, never taken from submitted state.
+
+Each absence has a message thread between its owner and the administrators (`GET /api/orgs/:org/absences/messages`, `POST /api/orgs/:org/absences/:id/messages`); a review can include a message. Team members only see threads on their own absences.
+
+In the UI, *Members* lists the roster and each member has a page with their details, role, sign-in, working schedule, teams and holiday balance, plus an *Absences* tab with every absence, its status and its messages. Administrators see all requests, with the number waiting for a decision, under *Absence requests*.
+
 ## Time tracking
 
 Members start and stop a timer or add time blocks by hand, each with an optional comment. Entries use the browser's local date and time; a timer that runs past midnight is split at 24:00 (or stopped at midnight if it ran for several days). Entries for one person may not overlap, and each person has at most one running timer.
@@ -111,7 +119,7 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
 - Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
 
-Every organization has a URL slug; owners and administrators can change it under *Team & absences → Organization*, after which links using the old address stop working.
+Every organization has a URL slug; owners and administrators can change it under *Administration → Organization*, after which links using the old address stop working.
 
 `db:push` is for development databases. Deployed databases apply the migrations in `drizzle/`, which ship in the Docker image: run `bun server/db/migrate.js` from the image with the app's `DATABASE_URL` before starting the app, for example as a Kubernetes initContainer or a pre-deploy Job (locally: `bun run db:migrate`). Concurrent runs are serialized with an advisory lock, so one initContainer per replica is safe. After a schema change, add a migration with `bun run db:generate`.
 
@@ -126,6 +134,18 @@ initContainers:
 ```
 
 A database created with `db:push` has no migration history, so `migrate` would try to create existing tables; start such databases fresh.
+
+## UI components
+
+Pages are built only from the component library in `src/components/ui/` (imported from `src/components/ui`); its `index.ts` lists every component by purpose. Every page in an organization has the same shape:
+
+- `PageHeader` (eyebrow, title, one-sentence subtitle, main actions on the right), then optionally a `StatGrid` of `Stat`s and a `Toolbar` with filters.
+- The content: `Columns` (main content left, related settings or summaries in the aside) or a `Stack` of `Panel`s and `ListSection`s.
+- Records in lists are `Card`s with a `CardHeader` (title, badges, icon-button actions) and an optional `CardFooter`; status and categories are `Badge`s with a semantic tone.
+- Forms use `FormGrid` with `Field`/`FieldGroup` around `Input`, `Select`, `Textarea`, `Checkbox` and friends, and end in `FormActions`; dialogs are `Modal`s.
+- Screens outside an organization (sign-in, organization picker, not found) use `CenteredCard`.
+
+Add a component to the library when a pattern repeats instead of styling raw elements in a page; only purpose-built widgets such as the calendar day cells and the plan's day columns style their own markup.
 
 ## Commands
 

@@ -1,4 +1,6 @@
 import type {
+	AbsenceMessage,
+	AbsenceStatus,
 	AuditEvent,
 	Expense,
 	ExpenseStatus,
@@ -273,4 +275,39 @@ export function fetchAudit(
 	if (query.before) params.set("before", String(query.before));
 	if (query.entityType) params.set("entityType", query.entityType);
 	return request(orgPath(org, `/audit?${params}`));
+}
+
+/** Messages on absences: all for administrators, own absences for members. */
+export function fetchAbsenceMessages(
+	org: string,
+	memberId?: string,
+): Promise<{ messages: AbsenceMessage[] }> {
+	const params = new URLSearchParams();
+	if (memberId) params.set("memberId", memberId);
+	return request(orgPath(org, `/absences/messages?${params}`));
+}
+
+export function postAbsenceMessage(
+	org: string,
+	absenceId: string,
+	body: string,
+): Promise<{ message: AbsenceMessage }> {
+	return jsonRequest(
+		orgPath(org, `/absences/${encodeURIComponent(absenceId)}/messages`),
+		"POST",
+		{ body },
+	);
+}
+
+/** Approves, rejects or reopens an absence, with an optional message. */
+export function reviewAbsence(
+	org: string,
+	absenceId: string,
+	review: { status: AbsenceStatus; message?: string },
+): Promise<{ conflict: boolean; state: MaintenanceState }> {
+	return sendChange(
+		orgPath(org, `/absences/${encodeURIComponent(absenceId)}/review`),
+		"POST",
+		review,
+	);
 }

@@ -11,6 +11,18 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as OSlugRouteImport } from './routes/o.$slug'
+import { Route as OSlugIndexRouteImport } from './routes/o.$slug.index'
+import { Route as OSlugAbsencesRouteImport } from './routes/o.$slug.absences'
+import { Route as OSlugAuditRouteImport } from './routes/o.$slug.audit'
+import { Route as OSlugExpensesRouteImport } from './routes/o.$slug.expenses'
+import { Route as OSlugSettingsRouteImport } from './routes/o.$slug.settings'
+import { Route as OSlugTasksRouteImport } from './routes/o.$slug.tasks'
+import { Route as OSlugTeamsRouteImport } from './routes/o.$slug.teams'
+import { Route as OSlugTimeRouteImport } from './routes/o.$slug.time'
+import { Route as OSlugMembersIndexRouteImport } from './routes/o.$slug.members.index'
+import { Route as OSlugMembersMemberIdRouteImport } from './routes/o.$slug.members.$memberId'
+import { Route as OSlugMembersMemberIdIndexRouteImport } from './routes/o.$slug.members.$memberId.index'
+import { Route as OSlugMembersMemberIdAbsencesRouteImport } from './routes/o.$slug.members.$memberId.absences'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +34,168 @@ const OSlugRoute = OSlugRouteImport.update({
   path: '/o/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OSlugIndexRoute = OSlugIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugAbsencesRoute = OSlugAbsencesRouteImport.update({
+  id: '/absences',
+  path: '/absences',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugAuditRoute = OSlugAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugExpensesRoute = OSlugExpensesRouteImport.update({
+  id: '/expenses',
+  path: '/expenses',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugSettingsRoute = OSlugSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugTasksRoute = OSlugTasksRouteImport.update({
+  id: '/tasks',
+  path: '/tasks',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugTeamsRoute = OSlugTeamsRouteImport.update({
+  id: '/teams',
+  path: '/teams',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugTimeRoute = OSlugTimeRouteImport.update({
+  id: '/time',
+  path: '/time',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugMembersIndexRoute = OSlugMembersIndexRouteImport.update({
+  id: '/members/',
+  path: '/members/',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugMembersMemberIdRoute = OSlugMembersMemberIdRouteImport.update({
+  id: '/members/$memberId',
+  path: '/members/$memberId',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugMembersMemberIdIndexRoute =
+  OSlugMembersMemberIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => OSlugMembersMemberIdRoute,
+  } as any)
+const OSlugMembersMemberIdAbsencesRoute =
+  OSlugMembersMemberIdAbsencesRouteImport.update({
+    id: '/absences',
+    path: '/absences',
+    getParentRoute: () => OSlugMembersMemberIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/o/$slug': typeof OSlugRoute
+  '/o/$slug': typeof OSlugRouteWithChildren
+  '/o/$slug/absences': typeof OSlugAbsencesRoute
+  '/o/$slug/audit': typeof OSlugAuditRoute
+  '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/settings': typeof OSlugSettingsRoute
+  '/o/$slug/tasks': typeof OSlugTasksRoute
+  '/o/$slug/teams': typeof OSlugTeamsRoute
+  '/o/$slug/time': typeof OSlugTimeRoute
+  '/o/$slug/': typeof OSlugIndexRoute
+  '/o/$slug/members/$memberId': typeof OSlugMembersMemberIdRouteWithChildren
+  '/o/$slug/members/': typeof OSlugMembersIndexRoute
+  '/o/$slug/members/$memberId/absences': typeof OSlugMembersMemberIdAbsencesRoute
+  '/o/$slug/members/$memberId/': typeof OSlugMembersMemberIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/o/$slug': typeof OSlugRoute
+  '/o/$slug/absences': typeof OSlugAbsencesRoute
+  '/o/$slug/audit': typeof OSlugAuditRoute
+  '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/settings': typeof OSlugSettingsRoute
+  '/o/$slug/tasks': typeof OSlugTasksRoute
+  '/o/$slug/teams': typeof OSlugTeamsRoute
+  '/o/$slug/time': typeof OSlugTimeRoute
+  '/o/$slug': typeof OSlugIndexRoute
+  '/o/$slug/members': typeof OSlugMembersIndexRoute
+  '/o/$slug/members/$memberId/absences': typeof OSlugMembersMemberIdAbsencesRoute
+  '/o/$slug/members/$memberId': typeof OSlugMembersMemberIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/o/$slug': typeof OSlugRoute
+  '/o/$slug': typeof OSlugRouteWithChildren
+  '/o/$slug/absences': typeof OSlugAbsencesRoute
+  '/o/$slug/audit': typeof OSlugAuditRoute
+  '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/settings': typeof OSlugSettingsRoute
+  '/o/$slug/tasks': typeof OSlugTasksRoute
+  '/o/$slug/teams': typeof OSlugTeamsRoute
+  '/o/$slug/time': typeof OSlugTimeRoute
+  '/o/$slug/': typeof OSlugIndexRoute
+  '/o/$slug/members/$memberId': typeof OSlugMembersMemberIdRouteWithChildren
+  '/o/$slug/members/': typeof OSlugMembersIndexRoute
+  '/o/$slug/members/$memberId/absences': typeof OSlugMembersMemberIdAbsencesRoute
+  '/o/$slug/members/$memberId/': typeof OSlugMembersMemberIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/o/$slug'
+  fullPaths:
+    | '/'
+    | '/o/$slug'
+    | '/o/$slug/absences'
+    | '/o/$slug/audit'
+    | '/o/$slug/expenses'
+    | '/o/$slug/settings'
+    | '/o/$slug/tasks'
+    | '/o/$slug/teams'
+    | '/o/$slug/time'
+    | '/o/$slug/'
+    | '/o/$slug/members/$memberId'
+    | '/o/$slug/members/'
+    | '/o/$slug/members/$memberId/absences'
+    | '/o/$slug/members/$memberId/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/o/$slug'
-  id: '__root__' | '/' | '/o/$slug'
+  to:
+    | '/'
+    | '/o/$slug/absences'
+    | '/o/$slug/audit'
+    | '/o/$slug/expenses'
+    | '/o/$slug/settings'
+    | '/o/$slug/tasks'
+    | '/o/$slug/teams'
+    | '/o/$slug/time'
+    | '/o/$slug'
+    | '/o/$slug/members'
+    | '/o/$slug/members/$memberId/absences'
+    | '/o/$slug/members/$memberId'
+  id:
+    | '__root__'
+    | '/'
+    | '/o/$slug'
+    | '/o/$slug/absences'
+    | '/o/$slug/audit'
+    | '/o/$slug/expenses'
+    | '/o/$slug/settings'
+    | '/o/$slug/tasks'
+    | '/o/$slug/teams'
+    | '/o/$slug/time'
+    | '/o/$slug/'
+    | '/o/$slug/members/$memberId'
+    | '/o/$slug/members/'
+    | '/o/$slug/members/$memberId/absences'
+    | '/o/$slug/members/$memberId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  OSlugRoute: typeof OSlugRoute
+  OSlugRoute: typeof OSlugRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +214,137 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/o/$slug/': {
+      id: '/o/$slug/'
+      path: '/'
+      fullPath: '/o/$slug/'
+      preLoaderRoute: typeof OSlugIndexRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/absences': {
+      id: '/o/$slug/absences'
+      path: '/absences'
+      fullPath: '/o/$slug/absences'
+      preLoaderRoute: typeof OSlugAbsencesRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/audit': {
+      id: '/o/$slug/audit'
+      path: '/audit'
+      fullPath: '/o/$slug/audit'
+      preLoaderRoute: typeof OSlugAuditRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/expenses': {
+      id: '/o/$slug/expenses'
+      path: '/expenses'
+      fullPath: '/o/$slug/expenses'
+      preLoaderRoute: typeof OSlugExpensesRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/settings': {
+      id: '/o/$slug/settings'
+      path: '/settings'
+      fullPath: '/o/$slug/settings'
+      preLoaderRoute: typeof OSlugSettingsRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/tasks': {
+      id: '/o/$slug/tasks'
+      path: '/tasks'
+      fullPath: '/o/$slug/tasks'
+      preLoaderRoute: typeof OSlugTasksRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/teams': {
+      id: '/o/$slug/teams'
+      path: '/teams'
+      fullPath: '/o/$slug/teams'
+      preLoaderRoute: typeof OSlugTeamsRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/time': {
+      id: '/o/$slug/time'
+      path: '/time'
+      fullPath: '/o/$slug/time'
+      preLoaderRoute: typeof OSlugTimeRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/members/': {
+      id: '/o/$slug/members/'
+      path: '/members'
+      fullPath: '/o/$slug/members/'
+      preLoaderRoute: typeof OSlugMembersIndexRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/members/$memberId': {
+      id: '/o/$slug/members/$memberId'
+      path: '/members/$memberId'
+      fullPath: '/o/$slug/members/$memberId'
+      preLoaderRoute: typeof OSlugMembersMemberIdRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/members/$memberId/': {
+      id: '/o/$slug/members/$memberId/'
+      path: '/'
+      fullPath: '/o/$slug/members/$memberId/'
+      preLoaderRoute: typeof OSlugMembersMemberIdIndexRouteImport
+      parentRoute: typeof OSlugMembersMemberIdRoute
+    }
+    '/o/$slug/members/$memberId/absences': {
+      id: '/o/$slug/members/$memberId/absences'
+      path: '/absences'
+      fullPath: '/o/$slug/members/$memberId/absences'
+      preLoaderRoute: typeof OSlugMembersMemberIdAbsencesRouteImport
+      parentRoute: typeof OSlugMembersMemberIdRoute
+    }
   }
 }
 
+interface OSlugMembersMemberIdRouteChildren {
+  OSlugMembersMemberIdAbsencesRoute: typeof OSlugMembersMemberIdAbsencesRoute
+  OSlugMembersMemberIdIndexRoute: typeof OSlugMembersMemberIdIndexRoute
+}
+
+const OSlugMembersMemberIdRouteChildren: OSlugMembersMemberIdRouteChildren = {
+  OSlugMembersMemberIdAbsencesRoute: OSlugMembersMemberIdAbsencesRoute,
+  OSlugMembersMemberIdIndexRoute: OSlugMembersMemberIdIndexRoute,
+}
+
+const OSlugMembersMemberIdRouteWithChildren =
+  OSlugMembersMemberIdRoute._addFileChildren(OSlugMembersMemberIdRouteChildren)
+
+interface OSlugRouteChildren {
+  OSlugAbsencesRoute: typeof OSlugAbsencesRoute
+  OSlugAuditRoute: typeof OSlugAuditRoute
+  OSlugExpensesRoute: typeof OSlugExpensesRoute
+  OSlugSettingsRoute: typeof OSlugSettingsRoute
+  OSlugTasksRoute: typeof OSlugTasksRoute
+  OSlugTeamsRoute: typeof OSlugTeamsRoute
+  OSlugTimeRoute: typeof OSlugTimeRoute
+  OSlugIndexRoute: typeof OSlugIndexRoute
+  OSlugMembersMemberIdRoute: typeof OSlugMembersMemberIdRouteWithChildren
+  OSlugMembersIndexRoute: typeof OSlugMembersIndexRoute
+}
+
+const OSlugRouteChildren: OSlugRouteChildren = {
+  OSlugAbsencesRoute: OSlugAbsencesRoute,
+  OSlugAuditRoute: OSlugAuditRoute,
+  OSlugExpensesRoute: OSlugExpensesRoute,
+  OSlugSettingsRoute: OSlugSettingsRoute,
+  OSlugTasksRoute: OSlugTasksRoute,
+  OSlugTeamsRoute: OSlugTeamsRoute,
+  OSlugTimeRoute: OSlugTimeRoute,
+  OSlugIndexRoute: OSlugIndexRoute,
+  OSlugMembersMemberIdRoute: OSlugMembersMemberIdRouteWithChildren,
+  OSlugMembersIndexRoute: OSlugMembersIndexRoute,
+}
+
+const OSlugRouteWithChildren = OSlugRoute._addFileChildren(OSlugRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  OSlugRoute: OSlugRoute,
+  OSlugRoute: OSlugRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

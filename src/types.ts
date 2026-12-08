@@ -40,6 +40,14 @@ export const absenceTypeValues = [
 
 export type AbsenceType = (typeof absenceTypeValues)[number];
 
+/**
+ * Absences recorded by administrators start approved; those a team member
+ * requests wait for review. Rejected absences don't affect the plan.
+ */
+export const absenceStatusValues = ["pending", "approved", "rejected"] as const;
+
+export type AbsenceStatus = (typeof absenceStatusValues)[number];
+
 export const orgRoleValues = ["owner", "admin", "member"] as const;
 
 export type OrgRole = (typeof orgRoleValues)[number];
@@ -135,6 +143,22 @@ export interface Absence {
 	/** "HH:MM", exclusive; "24:00" ends at midnight. */
 	endTime: string | null;
 	note: string;
+	/** Set by the server: see `absenceStatusValues`. */
+	status: AbsenceStatus;
+	/** Team member ID of the administrator who decided, or recorded it. */
+	reviewedBy: string | null;
+	/** ISO timestamp of the decision. */
+	reviewedAt: string | null;
+}
+
+/** A message on an absence, between its owner and the administrators. */
+export interface AbsenceMessage {
+	id: string;
+	absenceId: string;
+	authorMemberId: string | null;
+	authorName: string;
+	body: string;
+	createdAt: string;
 }
 
 export interface OccurrenceRecord {

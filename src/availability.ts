@@ -1,3 +1,4 @@
+import { isEffective } from "./absence-review";
 import {
 	addDaysISO,
 	getMondayISO,
@@ -119,6 +120,7 @@ export function absenceOn(
 ): Absence | undefined {
 	return absences.find(
 		(absence) =>
+			isEffective(absence) &&
 			absence.memberId === memberId &&
 			absence.startDate <= date &&
 			absence.endDate >= date,
@@ -229,7 +231,12 @@ export function vacationDaysUsed(
 	const last = `${year}-12-31`;
 	let total = 0;
 	for (const absence of state.absences) {
-		if (absence.memberId !== memberId || absence.type !== "vacation") continue;
+		if (
+			absence.memberId !== memberId ||
+			absence.type !== "vacation" ||
+			!isEffective(absence)
+		)
+			continue;
 		const end = absence.endDate < last ? absence.endDate : last;
 		for (
 			let date = absence.startDate > first ? absence.startDate : first;

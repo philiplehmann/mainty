@@ -1,15 +1,30 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import {
+	Badge,
 	Button,
+	Card,
+	CardHeader,
+	Cell,
 	EmptyState,
 	Field,
+	FormActions,
+	FormGrid,
 	formatDate,
-	Icon,
 	IconButton,
+	Input,
+	ListSection,
 	Modal,
-	PageHeading,
+	Notice,
+	PageHeader,
 	Panel,
+	Row,
+	Select,
+	Stack,
+	Stat,
+	StatGrid,
+	Table,
+	Textarea,
 } from "../components/ui";
 import { addDaysISO } from "../dates";
 import {
@@ -100,25 +115,11 @@ function signed(minutes: number | null): string {
 	return `${minutes > 0 ? "+" : ""}${formatMinutes(minutes)} h`;
 }
 
-function balanceTone(minutes: number | null): string {
-	if (!minutes) return "text-stone-600";
-	return minutes > 0 ? "text-emerald-700" : "text-red-700";
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-	return (
-		<section
-			aria-label={label}
-			className="rounded-xl border border-stone-100 bg-stone-50/60 p-3"
-		>
-			<div className="text-[10px] font-bold uppercase tracking-[.1em] text-stone-400">
-				{label}
-			</div>
-			<div className="mt-1 text-lg font-bold tracking-tight text-slate-800">
-				{value}
-			</div>
-		</section>
-	);
+function balanceTone(
+	minutes: number | null,
+): "positive" | "negative" | undefined {
+	if (!minutes) return undefined;
+	return minutes > 0 ? "positive" : "negative";
 }
 
 function EntryEditor({
@@ -160,72 +161,55 @@ function EntryEditor({
 			}
 			onClose={onCancel}
 		>
-			<form className="grid grid-cols-2 gap-3" onSubmit={submit}>
-				{canChooseMember && (
-					<div className="col-span-2">
-						<Field label="Person">
-							<select
-								name="memberId"
-								defaultValue={entry.memberId}
-								className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm"
-							>
+			<form onSubmit={submit}>
+				<FormGrid columns={2}>
+					{canChooseMember && (
+						<Field label="Person" wide>
+							<Select name="memberId" defaultValue={entry.memberId}>
 								{members.map((member) => (
 									<option key={member.id} value={member.id}>
 										{member.name}
 									</option>
 								))}
-							</select>
+							</Select>
 						</Field>
-					</div>
-				)}
-				<div className="col-span-2">
-					<Field label="Date">
-						<input
-							name="date"
-							type="date"
-							required
-							defaultValue={entry.date}
-							className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
-						/>
+					)}
+					<Field label="Date" wide>
+						<Input name="date" type="date" required defaultValue={entry.date} />
 					</Field>
-				</div>
-				<Field label="Start">
-					<input
-						name="startTime"
-						type="time"
-						required
-						defaultValue={entry.startTime}
-						className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
-					/>
-				</Field>
-				{!running && (
-					<Field label="End">
-						<input
-							name="endTime"
+					<Field label="Start">
+						<Input
+							name="startTime"
 							type="time"
 							required
-							defaultValue={entry.endTime ?? ""}
-							className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
+							defaultValue={entry.startTime}
 						/>
 					</Field>
-				)}
-				<div className="col-span-2">
-					<Field label="What was done (optional)">
-						<textarea
+					{!running && (
+						<Field label="End">
+							<Input
+								name="endTime"
+								type="time"
+								required
+								defaultValue={entry.endTime ?? ""}
+							/>
+						</Field>
+					)}
+					<Field label="What was done (optional)" wide>
+						<Textarea
 							name="comment"
 							maxLength={500}
 							rows={3}
 							defaultValue={entry.comment}
-							className="rounded-lg border border-stone-200 px-3 py-2 text-sm"
 						/>
 					</Field>
-				</div>
-				<div className="col-span-2 flex justify-end gap-2 border-t border-stone-100 pt-3">
-					<Button onClick={onCancel}>Cancel</Button>
-					<Button primary type="submit" disabled={saving}>
-						Save time
-					</Button>
-				</div>
+					<FormActions>
+						<Button onClick={onCancel}>Cancel</Button>
+						<Button variant="primary" type="submit" disabled={saving}>
+							Save time
+						</Button>
+					</FormActions>
+				</FormGrid>
 			</form>
 		</Modal>
 	);
@@ -313,19 +297,19 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 
 	return (
 		<>
-			<PageHeading
-				eyebrow="People · Time"
+			<PageHeader
+				eyebrow="Records · Time"
 				title="Time tracking"
 				subtitle="Start and stop the timer as you work, or add and correct time by hand. Overtime is measured against the weekly hours in each person's contract."
 			/>
-			<div className="grid gap-4">
+			<Stack>
 				<Panel
 					title="Timer"
 					subtitle={`Today, ${formatDate(today, { weekday: "long", month: "long", day: "numeric" })}`}
 				>
 					<div className="flex flex-wrap items-center gap-4">
 						<section aria-label="Today" className="min-w-[180px]">
-							<div className="text-3xl font-bold tracking-tight text-slate-800">
+							<div className="font-mono text-3xl font-bold tracking-tight text-slate-800">
 								{formatMinutes(todayWorked)} h
 							</div>
 							<div className="mt-1 text-xs text-stone-500">
@@ -336,19 +320,18 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 						</section>
 						{running ? (
 							<div className="flex flex-1 flex-wrap items-center justify-end gap-3">
-								<div
-									role="status"
-									aria-label="Timer running"
-									className="flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800"
-								>
-									<span className="h-2 w-2 animate-pulse rounded-full bg-emerald-600" />
-									Running since {running.startTime}
-									{running.date !== today && ` on ${formatDate(running.date)}`}{" "}
-									· {formatMinutes(runningMinutes(running, now))} h
-								</div>
+								<span role="status" aria-label="Timer running">
+									<Badge tone="green">
+										<span className="mr-1.5 h-2 w-2 animate-pulse rounded-full bg-emerald-600" />
+										Running since {running.startTime}
+										{running.date !== today &&
+											` on ${formatDate(running.date)}`}{" "}
+										· {formatMinutes(runningMinutes(running, now))} h
+									</Badge>
+								</span>
 								<Button onClick={() => setEditing(running)}>Edit</Button>
 								<Button
-									primary
+									variant="primary"
 									disabled={busy}
 									onClick={() =>
 										void act(() => stopTimer(org, localNow()), "Timer stopped.")
@@ -372,16 +355,20 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 									).then((started) => started && setComment(""));
 								}}
 							>
-								<input
+								<Input
 									value={comment}
 									onChange={(event) => setComment(event.currentTarget.value)}
 									maxLength={500}
 									aria-label="What are you working on? (optional)"
 									placeholder="What are you working on? (optional)"
-									className="h-10 min-w-[220px] flex-1 rounded-lg border border-stone-200 px-3 text-sm"
+									className="min-w-[220px] flex-1 basis-56"
 								/>
-								<Button primary type="submit" disabled={busy}>
-									<Icon name="timer" size={14} />
+								<Button
+									variant="primary"
+									icon="timer"
+									type="submit"
+									disabled={busy}
+								>
 									Start timer
 								</Button>
 							</form>
@@ -393,42 +380,44 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 					title="Overview"
 					subtitle="Balances run from the first tracked day of the year through yesterday. Absences count as worked for the share of the day they cover."
 				>
-					<div className="mb-4 flex flex-wrap items-end gap-3">
+					<div className="mb-4 grid max-w-md grid-cols-2 gap-3">
 						<Field label="Month">
-							<input
+							<Input
 								type="month"
 								value={month}
 								onChange={(event) =>
 									event.currentTarget.value &&
 									setMonth(event.currentTarget.value)
 								}
-								className="h-10 rounded-lg border border-stone-200 px-3 text-sm"
 							/>
 						</Field>
 						{viewer.isAdmin && (
 							<Field label="Person">
-								<select
+								<Select
 									value={memberId}
 									onChange={(event) => setMemberId(event.currentTarget.value)}
-									className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm"
 								>
 									{members.map((candidate) => (
 										<option key={candidate.id} value={candidate.id}>
 											{candidate.name}
 										</option>
 									))}
-								</select>
+								</Select>
 							</Field>
 						)}
 					</div>
 					{balances && member && (
 						<>
-							<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-								<Metric
+							<StatGrid columns={4}>
+								<Stat
+									icon="timer"
+									tone="green"
 									label="Worked this month"
 									value={`${formatMinutes(balances.monthWorked)} h`}
 								/>
-								<Metric
+								<Stat
+									icon="calendar"
+									tone="blue"
 									label="Expected to date"
 									value={
 										balances.monthTarget === null
@@ -436,85 +425,74 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 											: `${formatMinutes(balances.monthTarget)} h`
 									}
 								/>
-								<Metric
+								<Stat
+									icon="clock"
+									tone="amber"
 									label="Month balance"
 									value={signed(balances.monthBalance)}
+									valueTone={balanceTone(balances.monthBalance)}
 								/>
-								<Metric
+								<Stat
+									icon="repeat"
 									label={`Overtime ${year}`}
 									value={signed(balances.yearBalance)}
+									valueTone={balanceTone(balances.yearBalance)}
 								/>
-							</div>
+							</StatGrid>
 							{member.weeklyHours === null && (
-								<p className="mt-3 text-xs text-amber-800">
-									{member.name} has no weekly hours yet. Set them on the Team &
-									absences page to calculate overtime.
-								</p>
+								<Notice tone="warning">
+									{member.name} has no weekly hours yet. Set the contract hours
+									on their member page to calculate overtime.
+								</Notice>
 							)}
 						</>
 					)}
 					{viewer.isAdmin && (
-						<div className="mt-5 overflow-x-auto">
-							<table className="w-full min-w-[560px] text-left text-xs">
-								<caption className="mb-2 text-left text-[11px] font-bold uppercase tracking-[.12em] text-stone-500">
-									Team ·{" "}
-									{formatDate(monthStart, { month: "long", year: "numeric" })}
-								</caption>
-								<thead className="text-[10px] uppercase tracking-wide text-stone-400">
-									<tr>
-										<th className="py-2 font-semibold">Person</th>
-										<th className="py-2 font-semibold">Contract</th>
-										<th className="py-2 font-semibold">Worked</th>
-										<th className="py-2 font-semibold">Expected</th>
-										<th className="py-2 font-semibold">Month</th>
-										<th className="py-2 font-semibold">Overtime {year}</th>
-									</tr>
-								</thead>
-								<tbody>
-									{members.map((candidate) => {
-										const row = balancesFor(
-											candidate,
-											state,
-											entries,
-											month,
-											today,
-										);
-										return (
-											<tr
-												key={candidate.id}
-												className="border-t border-stone-100"
-											>
-												<td className="py-2 font-semibold text-slate-700">
-													{candidate.name}
-												</td>
-												<td className="py-2 text-stone-500">
-													{candidate.weeklyHours === null
-														? "–"
-														: `${candidate.weeklyHours} h/week`}
-												</td>
-												<td className="py-2">
-													{formatMinutes(row.monthWorked)} h
-												</td>
-												<td className="py-2">
-													{row.monthTarget === null
-														? "–"
-														: `${formatMinutes(row.monthTarget)} h`}
-												</td>
-												<td
-													className={`py-2 font-semibold ${balanceTone(row.monthBalance)}`}
-												>
-													{signed(row.monthBalance)}
-												</td>
-												<td
-													className={`py-2 font-semibold ${balanceTone(row.yearBalance)}`}
-												>
-													{signed(row.yearBalance)}
-												</td>
-											</tr>
-										);
-									})}
-								</tbody>
-							</table>
+						<div className="mt-5">
+							<Table
+								minWidth={560}
+								caption={`Team · ${formatDate(monthStart, { month: "long", year: "numeric" })}`}
+								headers={[
+									"Person",
+									"Contract",
+									"Worked",
+									"Expected",
+									"Month",
+									`Overtime ${year}`,
+								]}
+							>
+								{members.map((candidate) => {
+									const row = balancesFor(
+										candidate,
+										state,
+										entries,
+										month,
+										today,
+									);
+									return (
+										<Row key={candidate.id}>
+											<Cell strong>{candidate.name}</Cell>
+											<Cell tone="muted">
+												{candidate.weeklyHours === null
+													? "–"
+													: `${candidate.weeklyHours} h/week`}
+											</Cell>
+											<Cell>{formatMinutes(row.monthWorked)} h</Cell>
+											<Cell>
+												{row.monthTarget === null
+													? "–"
+													: `${formatMinutes(row.monthTarget)} h`}
+											</Cell>
+											<Cell strong tone={balanceTone(row.monthBalance)}>
+												{signed(row.monthBalance)}
+											</Cell>
+											<Cell strong tone={balanceTone(row.yearBalance)}>
+												{signed(row.yearBalance)}
+											</Cell>
+										</Row>
+									);
+								})}
+							</Table>
 						</div>
 					)}
 				</Panel>
@@ -522,10 +500,10 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 				<Panel
 					title={`Entries · ${member?.name ?? ""}`}
 					subtitle={formatDate(monthStart, { month: "long", year: "numeric" })}
-				>
-					<div className="mb-3 flex justify-end">
+					actions={
 						<Button
-							primary
+							variant="primary"
+							icon="plus"
 							onClick={() =>
 								setEditing({
 									id: "",
@@ -537,14 +515,14 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 								})
 							}
 						>
-							<Icon name="plus" size={14} />
 							Add time
 						</Button>
-					</div>
+					}
+				>
 					{query.isLoading ? (
 						<EmptyState>Loading time entries…</EmptyState>
 					) : days.length ? (
-						<div className="grid gap-3">
+						<Stack>
 							{days.map((date) => {
 								const dayEntries = shown.filter((entry) => entry.date === date);
 								const worked = dayEntries.reduce(
@@ -555,83 +533,83 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 									? targetMinutes(member, state.absences, date)
 									: null;
 								return (
-									<section
+									<ListSection
 										key={date}
-										aria-label={formatDate(date, {
+										title={`${formatDate(date, {
+											weekday: "short",
+											month: "short",
+											day: "numeric",
+										})} · ${formatMinutes(worked)} h${target !== null ? ` of ${formatMinutes(target)} h` : ""}`}
+										label={formatDate(date, {
 											weekday: "long",
 											month: "long",
 											day: "numeric",
 										})}
 									>
-										<div className="mb-1.5 flex items-baseline justify-between text-xs">
-											<h3 className="font-bold text-slate-700">
-												{formatDate(date, {
-													weekday: "short",
-													month: "short",
-													day: "numeric",
-												})}
-											</h3>
-											<span className="text-stone-500">
-												{formatMinutes(worked)} h
-												{target !== null && ` of ${formatMinutes(target)} h`}
-											</span>
-										</div>
-										<div className="grid gap-1.5">
-											{dayEntries.map((entry) => (
-												<article
-													key={entry.id}
-													aria-label={`${entry.date} ${entry.startTime}–${entry.endTime ?? "running"}`}
-													className="flex items-start justify-between gap-3 rounded-lg border border-stone-100 bg-white p-2.5"
-												>
-													<div className="min-w-0">
-														<div className="text-xs font-semibold text-slate-700">
+										{dayEntries.map((entry) => (
+											<Card
+												as="article"
+												padding="sm"
+												key={entry.id}
+												aria-label={`${entry.date} ${entry.startTime}–${entry.endTime ?? "running"}`}
+											>
+												<CardHeader
+													title={
+														<span className="text-xs">
 															{entry.startTime}–{entry.endTime ?? "running"}
-															<span className="ml-2 font-normal text-stone-500">
-																{entry.endTime
-																	? `${formatMinutes(entryMinutes(entry))} h`
-																	: "Timer running"}
-															</span>
-														</div>
-														{entry.comment && (
-															<p className="mt-1 whitespace-pre-line text-[11px] text-stone-500">
-																{entry.comment}
-															</p>
-														)}
-													</div>
-													<div className="flex gap-1">
-														<IconButton
-															icon="edit"
-															label="Edit time"
-															onClick={() => setEditing(entry)}
-														/>
-														<IconButton
-															icon="trash"
-															label="Remove time"
-															danger
-															onClick={() => {
-																if (!window.confirm("Remove this time entry?"))
-																	return;
-																void act(
-																	() => deleteTimeEntry(org, entry.id),
-																	"Time entry removed.",
-																);
-															}}
-														/>
-													</div>
-												</article>
-											))}
-										</div>
-									</section>
+														</span>
+													}
+													badges={
+														<span className="text-xs font-normal text-stone-500">
+															{entry.endTime
+																? `${formatMinutes(entryMinutes(entry))} h`
+																: "Timer running"}
+														</span>
+													}
+													actions={
+														<>
+															<IconButton
+																icon="edit"
+																label="Edit time"
+																onClick={() => setEditing(entry)}
+															/>
+															<IconButton
+																icon="trash"
+																label="Remove time"
+																danger
+																onClick={() => {
+																	if (
+																		!window.confirm("Remove this time entry?")
+																	)
+																		return;
+																	void act(
+																		() => deleteTimeEntry(org, entry.id),
+																		"Time entry removed.",
+																	);
+																}}
+															/>
+														</>
+													}
+												>
+													{entry.comment && (
+														<span className="whitespace-pre-line text-[11px]">
+															{entry.comment}
+														</span>
+													)}
+												</CardHeader>
+											</Card>
+										))}
+									</ListSection>
 								);
 							})}
-						</div>
+						</Stack>
 					) : (
 						<EmptyState>
 							No time recorded for {nameOf(state, memberId)} in this month.
 						</EmptyState>
 					)}
 				</Panel>
-			</div>
+			</Stack>
 			{editing && (
 				<EntryEditor
 					key={editing.id || "new"}

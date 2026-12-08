@@ -8,13 +8,14 @@ import {
 } from "../availability";
 import { addDaysISO, isValidISODate } from "../dates";
 import { STATE_LIMITS } from "../limits";
-import type {
-	Actor,
-	AssignmentPolicy,
-	MaintenanceState,
-	OccurrenceRecord,
-	Weekday,
-	WorkSchedule,
+import {
+	type Actor,
+	type AssignmentPolicy,
+	absenceStatusValues,
+	type MaintenanceState,
+	type OccurrenceRecord,
+	type Weekday,
+	type WorkSchedule,
 } from "../types";
 import { recordAudit } from "./audit";
 import { db, type Executor } from "./client";
@@ -265,6 +266,9 @@ export async function loadState(
 			startTime: minutes(row.startTime),
 			endTime: minutes(row.endTime),
 			note: row.note,
+			status: row.status,
+			reviewedBy: row.reviewedBy,
+			reviewedAt: row.reviewedAt?.toISOString() ?? null,
 		})),
 		occurrences,
 	};
@@ -474,6 +478,13 @@ function validateState(state: MaintenanceState): string | null {
 			return "An absence has an unknown reason.";
 		if (!isTrimmed(absence.note, 180, true))
 			return "Absence notes must be 180 characters or fewer, without surrounding spaces.";
+		if (!absenceStatusValues.includes(absence.status))
+			return "An absence has an unknown approval status.";
+		if (
+			absence.reviewedAt !== null &&
+			Number.isNaN(Date.parse(absence.reviewedAt))
+		)
+			return "An absence has an invalid review time.";
 	}
 
 	for (const [occurrenceId, record] of Object.entries(state.occurrences)) {
@@ -789,20 +800,30 @@ export async function saveState(
 				(candidate) => candidate.id === absence.id,
 			);
 			if (!previous || !same(previous, absence)) {
+				const values = {
+					memberId: absence.memberId,
+					type: absence.type,
+					startDate: absence.startDate,
+					endDate: absence.endDate,
+					startTime: absence.startTime,
+					endTime: absence.endTime,
+					note: absence.note,
+					status: absence.status,
+					// A reviewer who is no longer on the roster is forgotten, as the
+					// foreign key would do when they are removed.
+					reviewedBy:
+						absence.reviewedBy &&
+						incoming.team.some((person) => person.id === absence.reviewedBy)
+							? absence.reviewedBy
+							: null,
+					reviewedAt: absence.reviewedAt ? new Date(absence.reviewedAt) : null,
+				};
 				await tx
 					.insert(absences)
-					.values({ ...absence, organizationId: orgId })
+					.values({ id: absence.id, organizationId: orgId, ...values })
 					.onConflictDoUpdate({
 						target: absences.id,
-						set: {
-							memberId: absence.memberId,
-							type: absence.type,
-							startDate: absence.startDate,
-							endDate: absence.endDate,
-							startTime: absence.startTime,
-							endTime: absence.endTime,
-							note: absence.note,
-						},
+						set: values,
 						setWhere: eq(absences.organizationId, orgId),
 					});
 			}

@@ -1,0 +1,632 @@
+import { Link, Outlet, useParams } from "@tanstack/react-router";
+import { useState } from "react";
+import {
+	describeRule,
+	describeSchedule,
+	scheduledWeeklyHours,
+	vacationDaysUsed,
+} from "../availability";
+import { AbsenceEditor, AbsenceList } from "../components/absences";
+import { CalendarLinkPanel } from "../components/CalendarLinkPanel";
+import { ScheduleEditor } from "../components/schedule";
+import {
+	Avatar,
+	Badge,
+	Breadcrumbs,
+	Button,
+	Checkbox,
+	Columns,
+	CountBadge,
+	DetailList,
+	EmptyState,
+	Field,
+	FormActions,
+	FormGrid,
+	formatDate,
+	Hint,
+	Input,
+	Item,
+	ItemList,
+	Notice,
+	PageHeader,
+	Panel,
+	SectionHeading,
+	Select,
+	Stat,
+	StatGrid,
+	TabLink,
+	Tabs,
+	TextLink,
+} from "../components/ui";
+import { orgPath, sendChange, setMemberRole } from "../lib/api";
+import { canManageMember, useOrg } from "../org/context";
+import { dateRange, formatAmount, readAmount, roleLabels } from "../org/format";
+import type { MaintenanceState } from "../types";
+
+type Member = MaintenanceState["team"][number];
+
+const shortDate = { month: "short", day: "numeric", year: "numeric" } as const;
+
+function useMember(): Member | undefined {
+	const { memberId } = useParams({ from: "/o/$slug/members/$memberId" });
+	return useOrg().state.team.find((person) => person.id === memberId);
+}
+
+/** One person: header and tabs for their settings and their absences. */
+export function MemberLayout() {
+	const { org, state, viewer } = useOrg();
+	const person = useMember();
+	if (!person)
+		return (
+			<EmptyState>
+				This person isn’t on the roster of {viewer.organizationName}.{" "}
+				<TextLink to="/o/$slug/members" params={{ slug: org }}>
+					Back to members
+				</TextLink>
+			</EmptyState>
+		);
+	const role = person.role ?? "member";
+	const pending = state.absences.filter(
+		(absence) => absence.memberId === person.id && absence.status === "pending",
+	).length;
+	return (
+		<>
+			<Breadcrumbs>
+				<Link
+					to="/o/$slug/members"
+					params={{ slug: org }}
+					className="font-semibold hover:text-emerald-800"
+				>
+					Members
+				</Link>
+				<span className="text-slate-700">{person.name}</span>
+			</Breadcrumbs>
+			<PageHeader
+				title={person.name}
+				leading={
+					<Avatar
+						name={person.name}
+						size="lg"
+						tone={person.active ? "green" : "muted"}
+					/>
+				}
+				meta={
+					<>
+						<Badge tone={role === "member" ? "neutral" : "green"}>
+							{roleLabels[role]}
+						</Badge>
+						{!person.active && <Badge tone="red">Inactive</Badge>}
+						{person.id === viewer.teamMemberId && (
+							<Badge tone="green">This is you</Badge>
+						)}
+						<span>{person.email ?? "No email"}</span>
+						<span>·</span>
+						<span>
+							{person.accountLinked ? "Account linked" : "Not signed in yet"}
+						</span>
+					</>
+				}
+			/>
+			<Tabs label="Member sections">
+				<TabLink
+					to="/o/$slug/members/$memberId"
+					params={{ slug: org, memberId: person.id }}
+					activeOptions={{ exact: true }}
+				>
+					Profile & settings
+				</TabLink>
+				<TabLink
+					to="/o/$slug/members/$memberId/absences"
+					params={{ slug: org, memberId: person.id }}
+				>
+					Absences
+					<CountBadge count={pending} label="waiting for approval" />
+				</TabLink>
+			</Tabs>
+			<Outlet />
+		</>
+	);
+}
+
+function HolidaySummary({ person }: { person: Member }) {
+	const { org, state, today } = useOrg();
+	const year = Number(today.slice(0, 4));
+	const used = vacationDaysUsed(state, person.id, year);
+	const limit = person.vacationDays;
+	const over = limit !== null && used > limit;
+	const pending = state.absences.filter(
+		(absence) => absence.memberId === person.id && absence.status === "pending",
+	).length;
+	return (
+		<Panel
+			title={`Holiday ${year}`}
+			subtitle="Working days of approved and pending holiday this calendar year."
+		>
+			<div className="flex items-baseline gap-2">
+				<span
+					className={`font-mono text-3xl font-bold ${over ? "text-red-700" : "text-slate-800"}`}
+				>
+					{formatAmount(used)}
+				</span>
+				<span className="text-sm text-stone-500">
+					{limit !== null
+						? `of ${formatAmount(limit)} days used`
+						: `day${used === 1 ? "" : "s"} taken · no entitlement set`}
+				</span>
+			</div>
+			{limit !== null && (
+				<>
+					<div className="mt-3 h-2 overflow-hidden rounded-full bg-stone-100">
+						<div
+							className={`h-full rounded-full ${over ? "bg-red-500" : "bg-emerald-600"}`}
+							style={{
+								width: `${Math.min(100, limit ? (used / limit) * 100 : 100)}%`,
+							}}
+						/>
+					</div>
+					<p
+						className={`mb-0 mt-2 text-xs ${over ? "font-semibold text-red-700" : "text-stone-500"}`}
+					>
+						{over
+							? `${formatAmount(used - limit)} days over the entitlement`
+							: `${formatAmount(limit - used)} days left`}
+					</p>
+				</>
+			)}
+			<div className="mt-3">
+				<TextLink
+					to="/o/$slug/members/$memberId/absences"
+					params={{ slug: org, memberId: person.id }}
+				>
+					{pending
+						? `${pending} request${pending === 1 ? "" : "s"} waiting for approval →`
+						: "See all absences →"}
+				</TextLink>
+			</div>
+		</Panel>
+	);
+}
+
+function DetailsPanel({ person }: { person: Member }) {
+	const { state, viewer, saving, save } = useOrg();
+	const readOnly = !viewer.isAdmin;
+	const isOwner = person.role === "owner";
+	const emailLocked = person.accountLinked && !isOwner;
+	return (
+		<Panel
+			title="Details"
+			subtitle={
+				readOnly
+					? "Administrators manage names, emails and contracts."
+					: "The email links this entry to a sign-in. Inactive people are left out of rotations and cover."
+			}
+		>
+			<form
+				key={`${person.name}|${person.email}|${person.active}|${person.weeklyHours}|${person.vacationDays}`}
+				aria-label={`Details for ${person.name}`}
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (readOnly) return;
+					const data = new FormData(event.currentTarget);
+					const draft = structuredClone(state);
+					const target = draft.team.find(
+						(candidate) => candidate.id === person.id,
+					);
+					if (!target) return;
+					target.name = String(data.get("name") ?? "").trim();
+					target.email = String(data.get("email") ?? "").trim() || null;
+					// The owner's checkbox is disabled and so missing from the form data.
+					target.active = isOwner || data.has("active");
+					target.weeklyHours = readAmount(data, "weeklyHours");
+					target.vacationDays = readAmount(data, "vacationDays");
+					void save(draft, "Team member updated.");
+				}}
+			>
+				<FormGrid columns={2}>
+					<Field label="Name">
+						<Input
+							name="name"
+							required
+							maxLength={80}
+							defaultValue={person.name}
+							disabled={readOnly}
+						/>
+					</Field>
+					<Field
+						label="Email"
+						hint={
+							emailLocked
+								? "Locked to the linked account. Unlink to change it."
+								: undefined
+						}
+					>
+						<Input
+							name={emailLocked ? undefined : "email"}
+							type="email"
+							defaultValue={person.email ?? ""}
+							placeholder="Email for account link"
+							disabled={readOnly || emailLocked}
+						/>
+					</Field>
+					{emailLocked && (
+						<input type="hidden" name="email" value={person.email ?? ""} />
+					)}
+					<Field label="Contract hours per week">
+						<Input
+							name="weeklyHours"
+							type="number"
+							min={0}
+							max={100}
+							step={0.25}
+							defaultValue={person.weeklyHours ?? ""}
+							disabled={readOnly}
+						/>
+					</Field>
+					<Field label="Holiday days per year">
+						<Input
+							name="vacationDays"
+							type="number"
+							min={0}
+							max={365}
+							step={0.5}
+							defaultValue={person.vacationDays ?? ""}
+							disabled={readOnly}
+						/>
+					</Field>
+					<Checkbox
+						name="active"
+						label="Active"
+						hint={isOwner ? "The owner is always active." : undefined}
+						defaultChecked={person.active}
+						disabled={readOnly || isOwner}
+						className="col-span-2"
+					/>
+					{!readOnly && (
+						<FormActions>
+							<Button variant="primary" type="submit" disabled={saving}>
+								Save details
+							</Button>
+						</FormActions>
+					)}
+				</FormGrid>
+			</form>
+		</Panel>
+	);
+}
+
+function SchedulePanel({ person }: { person: Member }) {
+	const { org, state, viewer, today, saving, run } = useOrg();
+	const [editing, setEditing] = useState(false);
+	const scheduled = scheduledWeeklyHours(person.schedule, today);
+	const hoursDiffer =
+		person.weeklyHours !== null &&
+		scheduled !== null &&
+		Math.abs(scheduled - person.weeklyHours) >= 0.01;
+	const upcomingChanges = person.schedule.exceptions.filter(
+		(exception) => exception.date >= today,
+	).length;
+	return (
+		<Panel
+			title="Working schedule"
+			subtitle="Decides on which days and at which times this person can take a task."
+			actions={
+				canManageMember(viewer, person.id) && (
+					<Button size="sm" icon="edit" onClick={() => setEditing(true)}>
+						Edit working schedule
+					</Button>
+				)
+			}
+		>
+			<div className="grid gap-3">
+				{person.schedule.rules.length ? (
+					<ItemList label="Working patterns">
+						{person.schedule.rules.map((rule) => (
+							<Item
+								key={rule.id}
+								icon="clock"
+								meta={`from ${formatDate(rule.startDate, shortDate)}${rule.endDate ? ` to ${formatDate(rule.endDate, shortDate)}` : ""}`}
+							>
+								{describeRule(rule)}
+							</Item>
+						))}
+					</ItemList>
+				) : (
+					<EmptyState>{describeSchedule(person.schedule)}</EmptyState>
+				)}
+				<Hint>
+					{upcomingChanges
+						? `${upcomingChanges} upcoming calendar change${upcomingChanges === 1 ? "" : "s"}.`
+						: "No upcoming calendar changes."}
+					{scheduled !== null &&
+						!hoursDiffer &&
+						` Schedule: ${formatAmount(scheduled)} h/week.`}
+				</Hint>
+				{hoursDiffer && scheduled !== null && (
+					<Notice tone="warning">
+						The patterns add up to {formatAmount(scheduled)} h/week; the
+						contract says {formatAmount(person.weeklyHours ?? 0)} h.
+					</Notice>
+				)}
+			</div>
+			{editing && (
+				<ScheduleEditor
+					person={person}
+					absences={state.absences.filter(
+						(absence) =>
+							absence.memberId === person.id && absence.status !== "rejected",
+					)}
+					today={today}
+					saving={saving}
+					onCancel={() => setEditing(false)}
+					onSave={(schedule) =>
+						void run(
+							() =>
+								sendChange(
+									orgPath(
+										org,
+										`/team/${encodeURIComponent(person.id)}/schedule`,
+									),
+									"PUT",
+									schedule,
+								),
+							`Working schedule saved for ${person.name}.`,
+						).then((saved) => saved && setEditing(false))
+					}
+				/>
+			)}
+		</Panel>
+	);
+}
+
+function AccessPanel({ person }: { person: Member }) {
+	const { org, viewer, saving, run, runMembershipChange } = useOrg();
+	const role = person.role ?? "member";
+	const canChange = viewer.isAdmin && role !== "owner";
+	return (
+		<Panel
+			title="Role & sign-in"
+			subtitle="Administrators configure the plan and review absences and expenses. Ownership is handed over in the organization settings."
+		>
+			<DetailList
+				items={[
+					{
+						label: "Role",
+						value: canChange ? (
+							<Select
+								size="sm"
+								aria-label={`${person.name} role`}
+								value={role}
+								disabled={saving}
+								onChange={(event) => {
+									const next = event.currentTarget.value as "admin" | "member";
+									void runMembershipChange(
+										() => setMemberRole(org, person.id, next),
+										`${person.name} is now ${next === "admin" ? "an administrator" : "a team member"}.`,
+									);
+								}}
+								className="w-auto"
+							>
+								<option value="member">{roleLabels.member}</option>
+								<option value="admin">{roleLabels.admin}</option>
+							</Select>
+						) : (
+							roleLabels[role]
+						),
+					},
+					{
+						label: "Account",
+						value: (
+							<>
+								{person.accountLinked
+									? "Linked to a sign-in"
+									: person.email
+										? "Links at first sign-in"
+										: "Add an email to allow sign-in"}
+								{person.accountLinked && canChange && (
+									<Button
+										size="sm"
+										variant="danger"
+										onClick={() => {
+											if (
+												!window.confirm(
+													`Unlink the account for ${person.name}?`,
+												)
+											)
+												return;
+											void run(
+												() =>
+													sendChange(
+														orgPath(
+															org,
+															`/team/${encodeURIComponent(person.id)}/unlink`,
+														),
+														"POST",
+													),
+												"Account unlinked.",
+											);
+										}}
+									>
+										Unlink
+									</Button>
+								)}
+							</>
+						),
+					},
+				]}
+			/>
+		</Panel>
+	);
+}
+
+function TeamsPanel({ person }: { person: Member }) {
+	const { org, state } = useOrg();
+	const teams = state.teams.filter((team) =>
+		team.memberIds.includes(person.id),
+	);
+	return (
+		<Panel
+			title="Teams"
+			subtitle="Members of a sharing team see each other's absences in their calendars."
+		>
+			{teams.length ? (
+				<div className="flex flex-wrap gap-1.5">
+					{teams.map((team) => (
+						<Badge key={team.id}>{team.name}</Badge>
+					))}
+				</div>
+			) : (
+				<Hint>Not in any team.</Hint>
+			)}
+			<div className="mt-3">
+				<TextLink to="/o/$slug/teams" params={{ slug: org }}>
+					Manage teams →
+				</TextLink>
+			</div>
+		</Panel>
+	);
+}
+
+function UpcomingTasksPanel({ person }: { person: Member }) {
+	const { org, today, horizon } = useOrg();
+	const upcoming = horizon.plan
+		.filter((item) => item.assignedMemberId === person.id && item.date >= today)
+		.slice(0, 8);
+	return (
+		<Panel
+			title="Upcoming tasks"
+			subtitle="The next assignments in the 12-week plan, including absence cover."
+		>
+			{upcoming.length ? (
+				<ItemList label="Upcoming tasks">
+					{upcoming.map((item) => (
+						<Item
+							key={item.id}
+							icon="tasks"
+							meta={formatDate(item.date, {
+								weekday: "short",
+								month: "short",
+								day: "numeric",
+							})}
+						>
+							{item.taskTitle}
+							{item.assignmentSource === "absence" && (
+								<span className="ml-2">
+									<Badge tone="amber">cover</Badge>
+								</span>
+							)}
+						</Item>
+					))}
+				</ItemList>
+			) : (
+				<EmptyState>Nothing assigned in the next 12 weeks.</EmptyState>
+			)}
+			<div className="mt-3">
+				<TextLink to="/o/$slug" params={{ slug: org }}>
+					Open the plan →
+				</TextLink>
+			</div>
+		</Panel>
+	);
+}
+
+/** Everything that can be set for one person. */
+export function MemberProfileView() {
+	const { viewer } = useOrg();
+	const person = useMember();
+	if (!person) return null;
+	return (
+		<Columns
+			main={
+				<>
+					<DetailsPanel person={person} />
+					<SchedulePanel person={person} />
+					<UpcomingTasksPanel person={person} />
+				</>
+			}
+			aside={
+				<>
+					<HolidaySummary person={person} />
+					<AccessPanel person={person} />
+					<TeamsPanel person={person} />
+					{person.id === viewer.teamMemberId && <CalendarLinkPanel />}
+				</>
+			}
+		/>
+	);
+}
+
+/** One person's absences with their approval status and messages. */
+export function MemberAbsencesView() {
+	const { state, viewer, today } = useOrg();
+	const person = useMember();
+	const [adding, setAdding] = useState(false);
+	if (!person) return null;
+	const absences = state.absences.filter(
+		(absence) => absence.memberId === person.id,
+	);
+	const count = (status: string) =>
+		absences.filter((absence) => absence.status === status).length;
+	const current = absences.find(
+		(absence) =>
+			absence.status !== "rejected" &&
+			absence.startDate <= today &&
+			absence.endDate >= today,
+	);
+	const own = person.id === viewer.teamMemberId;
+	return (
+		<>
+			<SectionHeading
+				title={own ? "My absences" : `Absences of ${person.name}`}
+				subtitle={
+					current
+						? `Away now: ${dateRange(current.startDate, current.endDate)}.`
+						: own && !viewer.isAdmin
+							? "Request time off here. Administrators approve or reject it, and you can exchange messages about each request."
+							: "Approved and pending absences reassign tasks on those dates. Rejected ones are kept for the record."
+				}
+				actions={
+					canManageMember(viewer, person.id) && (
+						<Button
+							variant="primary"
+							icon="plus"
+							onClick={() => setAdding(true)}
+						>
+							{viewer.isAdmin ? "Record absence" : "Request time off"}
+						</Button>
+					)
+				}
+			/>
+			<StatGrid>
+				<Stat
+					icon="away"
+					value={count("pending")}
+					label="waiting for approval"
+					tone="amber"
+				/>
+				<Stat
+					icon="check"
+					value={count("approved")}
+					label="approved"
+					tone="green"
+				/>
+				<Stat
+					icon="close"
+					value={count("rejected")}
+					label="rejected"
+					tone="red"
+				/>
+			</StatGrid>
+			<AbsenceList
+				absences={absences}
+				empty={
+					own
+						? "You haven't recorded any absences yet."
+						: `${person.name} has no recorded absences.`
+				}
+			/>
+			{adding && (
+				<AbsenceEditor memberId={person.id} onClose={() => setAdding(false)} />
+			)}
+		</>
+	);
+}

@@ -2,10 +2,17 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
 	Button,
+	Card,
+	CardHeader,
+	Cell,
 	EmptyState,
-	Field,
-	PageHeading,
+	PageHeader,
 	Panel,
+	Row,
+	Select,
+	Table,
+	Toolbar,
+	ToolbarField,
 } from "../components/ui";
 import { fetchAudit } from "../lib/api";
 import type { AuditChanges, AuditEvent } from "../types";
@@ -52,53 +59,47 @@ function ChangeDetails({ changes }: { changes: AuditChanges }) {
 		);
 	}
 	return (
-		<table className="w-full text-left text-[11px]">
-			<thead className="text-[10px] uppercase tracking-wide text-stone-400">
-				<tr>
-					<th className="py-1 pr-3 font-semibold">Field</th>
-					<th className="py-1 pr-3 font-semibold">Before</th>
-					<th className="py-1 font-semibold">After</th>
-				</tr>
-			</thead>
-			<tbody>
-				{Object.entries(
-					changes as Record<string, { from: unknown; to: unknown }>,
-				).map(([field, change]) => (
-					<tr key={field} className="border-t border-stone-100 align-top">
-						<td className="py-1 pr-3 font-semibold text-stone-600">{field}</td>
-						<td className="py-1 pr-3 text-red-700">
-							<pre className="max-h-40 overflow-auto whitespace-pre-wrap">
-								{formatValue(change.from)}
-							</pre>
-						</td>
-						<td className="py-1 text-emerald-800">
-							<pre className="max-h-40 overflow-auto whitespace-pre-wrap">
-								{formatValue(change.to)}
-							</pre>
-						</td>
-					</tr>
-				))}
-			</tbody>
-		</table>
+		<Table headers={["Field", "Before", "After"]}>
+			{Object.entries(
+				changes as Record<string, { from: unknown; to: unknown }>,
+			).map(([field, change]) => (
+				<Row key={field}>
+					<Cell strong>{field}</Cell>
+					<Cell tone="negative">
+						<pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap">
+							{formatValue(change.from)}
+						</pre>
+					</Cell>
+					<Cell tone="positive">
+						<pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap">
+							{formatValue(change.to)}
+						</pre>
+					</Cell>
+				</Row>
+			))}
+		</Table>
 	);
 }
 
 function EventRow({ event }: { event: AuditEvent }) {
 	return (
-		<li className="rounded-lg border border-stone-100 bg-white p-3">
-			<div className="flex flex-wrap items-baseline justify-between gap-2">
-				<p className="text-xs font-semibold text-slate-700">{event.summary}</p>
-				<time dateTime={event.at} className="text-[10px] text-stone-400">
-					{formatTimestamp(event.at)}
-				</time>
-			</div>
-			<div className="mt-1 text-[11px] text-stone-500">
-				by {event.actorName}
-				{event.actorUserId ? "" : " (system)"} · {event.action}
-			</div>
+		<Card as="li" padding="sm">
+			<CardHeader
+				title={<span className="text-xs">{event.summary}</span>}
+				actions={
+					<time dateTime={event.at} className="text-[10px] text-stone-400">
+						{formatTimestamp(event.at)}
+					</time>
+				}
+			>
+				<span className="text-[11px]">
+					by {event.actorName}
+					{event.actorUserId ? "" : " (system)"} · {event.action}
+				</span>
+			</CardHeader>
 			{event.changes && (
 				<details className="mt-2">
-					<summary className="cursor-pointer text-[11px] font-semibold text-emerald-700">
+					<summary className="cursor-pointer text-[11px] font-semibold text-emerald-800">
 						Details
 					</summary>
 					<div className="mt-2">
@@ -106,7 +107,7 @@ function EventRow({ event }: { event: AuditEvent }) {
 					</div>
 				</details>
 			)}
-		</li>
+		</Card>
 	);
 }
 
@@ -126,35 +127,39 @@ export function AuditView({ org }: ViewProps) {
 	const events = query.data?.pages.flatMap((page) => page.events) ?? [];
 	return (
 		<>
-			<PageHeading
-				eyebrow="Organization · History"
+			<PageHeader
+				eyebrow="Administration · History"
 				title="Audit log"
 				subtitle="Every change to the plan, the team, time tracking and expenses, with who made it and when. Entries can't be edited or removed."
+				actions={
+					<Button icon="repeat" onClick={() => void query.refetch()}>
+						Refresh
+					</Button>
+				}
 			/>
+			<Toolbar>
+				<ToolbarField label="Show">
+					<Select
+						size="sm"
+						value={entityType}
+						onChange={(event) => setEntityType(event.currentTarget.value)}
+					>
+						{entityTypes.map((option) => (
+							<option key={option.value} value={option.value}>
+								{option.label}
+							</option>
+						))}
+					</Select>
+				</ToolbarField>
+			</Toolbar>
 			<Panel title="Changes" subtitle="Newest first.">
-				<div className="mb-4 flex flex-wrap items-end gap-3">
-					<Field label="Show">
-						<select
-							value={entityType}
-							onChange={(event) => setEntityType(event.currentTarget.value)}
-							className="h-10 rounded-lg border border-stone-200 bg-white px-3 text-sm"
-						>
-							{entityTypes.map((option) => (
-								<option key={option.value} value={option.value}>
-									{option.label}
-								</option>
-							))}
-						</select>
-					</Field>
-					<Button onClick={() => void query.refetch()}>Refresh</Button>
-				</div>
 				{query.isLoading ? (
 					<EmptyState>Loading the audit log…</EmptyState>
 				) : query.isError ? (
 					<EmptyState>{query.error.message}</EmptyState>
 				) : events.length ? (
 					<>
-						<ol aria-label="Audit log" className="grid gap-2">
+						<ol aria-label="Audit log" className="m-0 grid gap-2 p-0">
 							{events.map((event) => (
 								<EventRow key={event.id} event={event} />
 							))}
