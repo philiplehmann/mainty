@@ -25,13 +25,14 @@ import {
 	memberName,
 } from "../org/format";
 import { addDaysISO } from "../scheduler";
-import type {
-	Absence,
-	AbsenceMessage,
-	AbsenceStatus,
-	AbsenceType,
-	MaintenanceState,
-	Viewer,
+import {
+	type Absence,
+	type AbsenceMessage,
+	type AbsenceStatus,
+	type AbsenceType,
+	absenceStatusValues,
+	type MaintenanceState,
+	type Viewer,
 } from "../types";
 import { DateRangePicker, TimeRangeFields } from "./schedule";
 import {
@@ -59,6 +60,9 @@ import {
 	Textarea,
 	type Tone,
 } from "./ui";
+
+/** Status filters on the absence requests page; "all" shows every status. */
+export const absenceStatusFilters = [...absenceStatusValues, "all"] as const;
 
 export const absenceStatusLabel: Record<AbsenceStatus, string> = {
 	pending: "Pending",

@@ -105,10 +105,10 @@ test("verified roster email links the member to their organization only", async 
 	).toHaveValue("playwright-member");
 	await page
 		.getByRole("combobox", { name: "Show plan for" })
-		.selectOption("__all");
+		.selectOption("all");
 	await expect(
 		page.getByRole("combobox", { name: "Show plan for" }),
-	).toHaveValue("__all");
+	).toHaveValue("all");
 	await expect(page.getByText("Other org secret task")).toHaveCount(0);
 
 	const session = await call(page, "/api/session");

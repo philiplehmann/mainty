@@ -1,4 +1,4 @@
-import { Navigate } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import {
 	AbsenceEditor,
@@ -16,27 +16,26 @@ import {
 	Toolbar,
 	ToolbarField,
 } from "../components/ui";
+import { EVERYONE } from "../lib/search";
 import { useOrg } from "../org/context";
 import { type AbsenceStatus, absenceStatusValues } from "../types";
 
+const route = getRouteApi("/o/$slug/absences");
+
 /**
  * Every absence in the organization for administrators, starting with the
- * requests that wait for a decision. Team members go to their own absences.
+ * requests that wait for a decision. Filters live in the URL.
  */
 export function AbsencesView() {
-	const { org, state, viewer, today } = useOrg();
-	const [status, setStatus] = useState<AbsenceStatus | "all">("pending");
-	const [memberId, setMemberId] = useState("__all");
-	const [includePast, setIncludePast] = useState(false);
+	const { state, today } = useOrg();
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
+	const setSearch = (patch: Partial<typeof search>) =>
+		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+	const status = search.status ?? "pending";
+	const memberId = search.member ?? EVERYONE;
+	const includePast = search.past ?? false;
 	const [adding, setAdding] = useState(false);
-	if (!viewer.isAdmin)
-		return (
-			<Navigate
-				to="/o/$slug/members/$memberId/absences"
-				params={{ slug: org, memberId: viewer.teamMemberId }}
-				replace
-			/>
-		);
 	const count = (value: AbsenceStatus) =>
 		state.absences.filter((absence) => absence.status === value).length;
 	const awayToday = new Set(
@@ -52,7 +51,7 @@ export function AbsencesView() {
 	const shown = state.absences.filter(
 		(absence) =>
 			(status === "all" || absence.status === status) &&
-			(memberId === "__all" || absence.memberId === memberId) &&
+			(memberId === EVERYONE || absence.memberId === memberId) &&
 			// Open requests stay visible until they are decided, even in the past.
 			(includePast || absence.status === "pending" || absence.endDate >= today),
 	);
@@ -102,9 +101,12 @@ export function AbsencesView() {
 								size="sm"
 								aria-label="Filter by person"
 								value={memberId}
-								onChange={(event) => setMemberId(event.currentTarget.value)}
+								onChange={(event) => {
+									const value = event.currentTarget.value;
+									setSearch({ member: value === EVERYONE ? undefined : value });
+								}}
 							>
-								<option value="__all">Everyone</option>
+								<option value={EVERYONE}>Everyone</option>
 								{state.team.map((person) => (
 									<option key={person.id} value={person.id}>
 										{person.name}
@@ -115,7 +117,9 @@ export function AbsencesView() {
 						<Checkbox
 							label="Include past"
 							checked={includePast}
-							onChange={(event) => setIncludePast(event.currentTarget.checked)}
+							onChange={(event) =>
+								setSearch({ past: event.currentTarget.checked || undefined })
+							}
 						/>
 					</>
 				}
@@ -123,7 +127,9 @@ export function AbsencesView() {
 				<FilterTabs
 					label="Filter by status"
 					value={status}
-					onChange={setStatus}
+					onChange={(value) =>
+						setSearch({ status: value === "pending" ? undefined : value })
+					}
 					options={[
 						...absenceStatusValues.map((value) => ({
 							value,

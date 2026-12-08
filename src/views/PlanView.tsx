@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { getRouteApi } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { absenceTypeLabel } from "../availability";
 import {
 	Badge,
@@ -15,6 +16,7 @@ import {
 	Toolbar,
 	ToolbarField,
 } from "../components/ui";
+import { EVERYONE } from "../lib/search";
 import { useOrg } from "../org/context";
 import {
 	activeMembers,
@@ -25,19 +27,39 @@ import {
 import { addDaysISO, buildPlan, getMondayISO } from "../scheduler";
 import type { MaintenanceState, PlannedOccurrence } from "../types";
 
+const route = getRouteApi("/o/$slug/");
+
 /** The week's tasks, who does them and what changes when someone is away. */
 export function PlanView() {
 	const { state, viewer, today, horizon, save } = useOrg();
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
 	const thisWeek = getMondayISO(today);
-	const [selectedWeek, setSelectedWeek] = useState(thisWeek);
-	const [planMemberFilter, setPlanMemberFilter] = useState(viewer.teamMemberId);
+	const selectedWeek = search.week ? getMondayISO(search.week) : thisWeek;
+	const planMemberFilter = search.member ?? viewer.teamMemberId;
+	const setSelectedWeek = (week: string) =>
+		void navigate({
+			search: (prev) => ({
+				...prev,
+				week: week === thisWeek ? undefined : week,
+			}),
+			replace: true,
+		});
+	const setPlanMemberFilter = (member: string) =>
+		void navigate({
+			search: (prev) => ({
+				...prev,
+				member: member === viewer.teamMemberId ? undefined : member,
+			}),
+			replace: true,
+		});
 	const members = activeMembers(state);
 	const currentPlan = useMemo(
 		() => buildPlan(state, selectedWeek, 1),
 		[state, selectedWeek],
 	);
 	const visiblePlan =
-		planMemberFilter === "__all"
+		planMemberFilter === EVERYONE
 			? currentPlan
 			: currentPlan.filter(
 					(item) =>
@@ -143,7 +165,7 @@ export function PlanView() {
 									setPlanMemberFilter(event.currentTarget.value)
 								}
 							>
-								<option value="__all">Everyone</option>
+								<option value={EVERYONE}>Everyone</option>
 								{members.map((person) => (
 									<option key={person.id} value={person.id}>
 										{person.id === viewer.teamMemberId ? "Me" : person.name}
@@ -173,8 +195,8 @@ export function PlanView() {
 					unit="week"
 					label={weekLabel}
 					hint={dateRange(selectedWeek, addDaysISO(selectedWeek, 6))}
-					onPrevious={() => setSelectedWeek((week) => addDaysISO(week, -7))}
-					onNext={() => setSelectedWeek((week) => addDaysISO(week, 7))}
+					onPrevious={() => setSelectedWeek(addDaysISO(selectedWeek, -7))}
+					onNext={() => setSelectedWeek(addDaysISO(selectedWeek, 7))}
 				/>
 				{selectedWeek !== thisWeek && (
 					<Button size="sm" onClick={() => setSelectedWeek(thisWeek)}>

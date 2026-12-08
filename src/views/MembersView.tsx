@@ -1,5 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import {
 	describeSchedule,
 	vacationDaysUsed,
@@ -21,11 +20,20 @@ import {
 import { useOrg } from "../org/context";
 import { formatAmount, idFor, roleLabels } from "../org/format";
 
+const route = getRouteApi("/o/$slug/members/");
+
 /** The roster: everyone in the organization, with a link to their page. */
 export function MembersView() {
 	const { org, state, viewer, today, save, saving } = useOrg();
 	const navigate = useNavigate();
-	const [showInactive, setShowInactive] = useState(true);
+	const search = route.useSearch();
+	const setSearch = route.useNavigate();
+	const showInactive = search.inactive ?? true;
+	const setShowInactive = (value: boolean) =>
+		void setSearch({
+			search: { inactive: value ? undefined : false },
+			replace: true,
+		});
 	const year = Number(today.slice(0, 4));
 	const inactiveCount = state.team.filter((person) => !person.active).length;
 	const people = [...state.team]

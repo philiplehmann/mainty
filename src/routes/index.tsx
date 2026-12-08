@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import {
 	Badge,
@@ -14,7 +14,7 @@ import {
 	PageMessage,
 } from "../components/ui";
 import { createOrganization } from "../lib/api";
-import { sessionQuery } from "../lib/session";
+import { sessionQuery } from "../lib/queries";
 import { roleLabels } from "../org/format";
 import { SignInPage } from "../SignInPage";
 import type { OrgRole } from "../types";
@@ -24,11 +24,25 @@ export const Route = createFileRoute("/")({
 	/** `choose` shows the picker even when the user belongs to one organization. */
 	validateSearch: (search: Record<string, unknown>): { choose?: boolean } =>
 		search.choose === true || search.choose === "true" ? { choose: true } : {},
+	/** Someone in exactly one organization goes straight to it. */
+	beforeLoad: async ({ context, search }) => {
+		if (search.choose) return;
+		const session = await context.queryClient
+			.ensureQueryData(sessionQuery)
+			// The page shows sign-in or the error itself.
+			.catch(() => null);
+		const [only] = session?.user ? session.organizations : [];
+		if (only && session?.organizations.length === 1)
+			throw redirect({
+				to: "/o/$slug",
+				params: { slug: only.slug },
+				replace: true,
+			});
+	},
 	component: IndexPage,
 });
 
 function IndexPage() {
-	const { choose } = Route.useSearch();
 	const { data: session, isPending, error } = useQuery(sessionQuery);
 	if (isPending) return <PageMessage>Loading…</PageMessage>;
 	if (error)
@@ -40,9 +54,6 @@ function IndexPage() {
 			</PageMessage>
 		);
 	if (!session?.user) return <SignInPage />;
-	const [only] = session.organizations;
-	if (!choose && only && session.organizations.length === 1)
-		return <Navigate to="/o/$slug" params={{ slug: only.slug }} replace />;
 	return (
 		<OrganizationPicker
 			email={session.user.email}

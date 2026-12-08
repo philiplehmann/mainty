@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { getRouteApi } from "@tanstack/react-router";
 import {
 	Button,
 	Card,
@@ -111,8 +111,14 @@ function EventRow({ event }: { event: AuditEvent }) {
 	);
 }
 
+const route = getRouteApi("/o/$slug/audit");
+
 export function AuditView({ org }: ViewProps) {
-	const [entityType, setEntityType] = useState("");
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
+	const entityType = search.entity ?? "";
+	const setEntityType = (value: string) =>
+		void navigate({ search: { entity: value || undefined }, replace: true });
 	const query = useInfiniteQuery({
 		queryKey: ["audit", org, entityType],
 		queryFn: ({ pageParam }) =>
