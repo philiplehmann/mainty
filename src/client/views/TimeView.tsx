@@ -236,6 +236,9 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 	const setMemberId = (value: string) =>
 		setSearch({ member: value === viewer.teamMemberId ? undefined : value });
 	const [editing, setEditing] = useState<TimeEntry | null>(null);
+	const [stopAt, setStopAt] = useState<{ date: string; time: string } | null>(
+		null,
+	);
 	const [busy, setBusy] = useState(false);
 	const [comment, setComment] = useState("");
 	const [now, setNow] = useState(() => new Date());
@@ -316,6 +319,74 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 				title="Time tracking"
 				subtitle="Start and stop the timer as you work, or add and correct time by hand. Overtime is measured against the weekly hours in each person's contract."
 			/>
+			{running &&
+				(running.date !== today || runningMinutes(running, now) >= 12 * 60) && (
+					<Notice>
+						This timer has been running for a long time. Review when you
+						finished before stopping it.
+					</Notice>
+				)}
+			{stopAt && running && (
+				<Modal
+					title="Review timer end"
+					eyebrow="Time tracking"
+					description="Choose when you finished. Overnight work is split at midnight. For longer periods, save this shift and add other days separately."
+					onClose={() => setStopAt(null)}
+				>
+					<form
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (
+								`${stopAt.date}T${stopAt.time}` >
+								`${localNow().date}T${localNow().time}`
+							) {
+								notify("The end time cannot be in the future.", true);
+								return;
+							}
+							void act(() => stopTimer(org, stopAt), "Timer stopped.").then(
+								(saved) => {
+									if (saved) setStopAt(null);
+								},
+							);
+						}}
+					>
+						<FormGrid>
+							<Field label="End date">
+								<Input
+									type="date"
+									required
+									min={running.date}
+									max={[addDaysISO(running.date, 1), today].sort()[0]}
+									value={stopAt.date}
+									onChange={(event) =>
+										setStopAt({ ...stopAt, date: event.currentTarget.value })
+									}
+								/>
+							</Field>
+							<Field label="End time">
+								<Input
+									type="time"
+									required
+									value={stopAt.time}
+									onChange={(event) =>
+										setStopAt({ ...stopAt, time: event.currentTarget.value })
+									}
+								/>
+							</Field>
+						</FormGrid>
+						{stopAt.date === running.date &&
+							stopAt.time === running.startTime && (
+								<Notice>Stopping at the start time discards this entry.</Notice>
+							)}
+						<FormActions>
+							<Button onClick={() => setStopAt(null)}>Cancel</Button>
+							<Button type="submit" variant="primary" disabled={busy}>
+								Save end time
+							</Button>
+						</FormActions>
+					</form>
+				</Modal>
+			)}
 			<Stack>
 				<Panel
 					title="Timer"
@@ -348,7 +419,16 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 									variant="primary"
 									disabled={busy}
 									onClick={() =>
-										void act(() => stopTimer(org, localNow()), "Timer stopped.")
+										running.date !== today ||
+										runningMinutes(running, now) >= 12 * 60
+											? setStopAt({
+													date: running.date,
+													time: running.startTime,
+												})
+											: void act(
+													() => stopTimer(org, localNow()),
+													"Timer stopped.",
+												)
 									}
 								>
 									Stop timer
