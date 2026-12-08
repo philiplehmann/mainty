@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
 import type { Actor, AuditChanges, AuditEvent } from "../../shared/types";
 import type { AuditInput } from "../audit-diff";
 import { db, type Executor } from "./connection";
@@ -31,7 +31,15 @@ export async function recordAudit(
  */
 export async function listAudit(
 	orgId: string,
-	options: { before?: number; limit: number; entityType?: string },
+	options: {
+		before?: number;
+		limit: number;
+		entityType?: string;
+		from?: string;
+		to?: string;
+		actor?: string;
+		entityId?: string;
+	},
 ): Promise<AuditEvent[]> {
 	const rows = await db
 		.select({ event: auditEvents, rosterName: teamMembers.name })
@@ -46,6 +54,16 @@ export async function listAudit(
 		.where(
 			and(
 				eq(auditEvents.organizationId, orgId),
+				options.from
+					? gte(auditEvents.at, new Date(`${options.from}T00:00:00.000Z`))
+					: undefined,
+				options.to
+					? lte(auditEvents.at, new Date(`${options.to}T23:59:59.999Z`))
+					: undefined,
+				options.actor ? eq(auditEvents.actorName, options.actor) : undefined,
+				options.entityId
+					? eq(auditEvents.entityId, options.entityId)
+					: undefined,
 				options.before ? lt(auditEvents.id, options.before) : undefined,
 				options.entityType
 					? eq(auditEvents.entityType, options.entityType)
