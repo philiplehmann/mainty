@@ -8,9 +8,9 @@ import { appOrigin } from "../utils/origin";
 type OrgRequirement = true | { admin: string } | { owner: string };
 
 function isCrossOriginChange(request: Request): boolean {
-	if (request.method === "GET" || request.method === "HEAD") return false;
-	const origin = request.headers.get("origin");
-	return Boolean(origin) && origin !== appOrigin();
+  if (request.method === "GET" || request.method === "HEAD") return false;
+  const origin = request.headers.get("origin");
+  return Boolean(origin) && origin !== appOrigin();
 }
 
 const crossOriginError = { error: "Cross-origin changes are not allowed." };
@@ -26,46 +26,46 @@ const signInError = { error: "Sign in to use the planner." };
  *   without the required role a 403. Handlers use `viewer.organizationId`.
  */
 export const access = new Elysia({ name: "access" }).macro({
-	signedIn: {
-		async resolve({ request, status }) {
-			if (isCrossOriginChange(request)) return status(403, crossOriginError);
-			const session = await getAuthSession(request.headers);
-			if (!session) return status(401, signInError);
-			return { user: session.user };
-		},
-	},
-	org: (requirement: OrgRequirement) => ({
-		async resolve({ request, params, status }) {
-			if (isCrossOriginChange(request)) return status(403, crossOriginError);
-			const session = await getAuthSession(request.headers);
-			if (!session) return status(401, signInError);
-			const { user } = session;
-			// Only used on routes under /api/orgs/:org.
-			const { org = "" } = params as { org?: string };
-			const membership = await findMembership(user.id, org);
-			if (!membership) return status(404, { error: "Organization not found." });
-			const viewer: Viewer = {
-				userId: user.id,
-				name: user.name,
-				email: user.email,
-				organizationId: membership.id,
-				organizationSlug: membership.slug,
-				organizationName: membership.organizationName,
-				teamMemberId: membership.teamMemberId,
-				role: membership.role,
-				isAdmin: membership.role !== "member",
-			};
-			if (requirement !== true) {
-				if ("owner" in requirement && viewer.role !== "owner")
-					return status(403, {
-						error: `Only the owner may ${requirement.owner}.`,
-					});
-				if ("admin" in requirement && !viewer.isAdmin)
-					return status(403, {
-						error: `Only organization administrators may ${requirement.admin}.`,
-					});
-			}
-			return { viewer };
-		},
-	}),
+  signedIn: {
+    async resolve({ request, status }) {
+      if (isCrossOriginChange(request)) return status(403, crossOriginError);
+      const session = await getAuthSession(request.headers);
+      if (!session) return status(401, signInError);
+      return { user: session.user };
+    },
+  },
+  org: (requirement: OrgRequirement) => ({
+    async resolve({ request, params, status }) {
+      if (isCrossOriginChange(request)) return status(403, crossOriginError);
+      const session = await getAuthSession(request.headers);
+      if (!session) return status(401, signInError);
+      const { user } = session;
+      // Only used on routes under /api/orgs/:org.
+      const { org = "" } = params as { org?: string };
+      const membership = await findMembership(user.id, org);
+      if (!membership) return status(404, { error: "Organization not found." });
+      const viewer: Viewer = {
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        organizationId: membership.id,
+        organizationSlug: membership.slug,
+        organizationName: membership.organizationName,
+        teamMemberId: membership.teamMemberId,
+        role: membership.role,
+        isAdmin: membership.role !== "member",
+      };
+      if (requirement !== true) {
+        if ("owner" in requirement && viewer.role !== "owner")
+          return status(403, {
+            error: `Only the owner may ${requirement.owner}.`,
+          });
+        if ("admin" in requirement && !viewer.isAdmin)
+          return status(403, {
+            error: `Only organization administrators may ${requirement.admin}.`,
+          });
+      }
+      return { viewer };
+    },
+  }),
 });

@@ -5,12 +5,12 @@ import { useOrg } from "../org/context";
 import { ExpensesView } from "../views/ExpensesView";
 
 export const Route = createFileRoute("/o/$slug/expenses")({
-	validateSearch: (
-		search: Record<string, unknown>,
-	): { status?: ExpenseStatus } => ({
-		status: searchEnum(expenseStatusValues, search.status),
-	}),
-	component: function Page() {
-		return <ExpensesView {...useOrg().viewProps} />;
-	},
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { status?: ExpenseStatus } => ({
+    status: searchEnum(expenseStatusValues, search.status),
+  }),
+  component: function Page() {
+    return <ExpensesView {...useOrg().viewProps} />;
+  },
 });

@@ -12,264 +12,264 @@ import { actorOf } from "../state/service";
 type Row = typeof timeEntries.$inferSelect;
 
 function toEntry(row: Row): TimeEntry {
-	return {
-		id: row.id,
-		memberId: row.memberId,
-		date: row.date,
-		startTime: row.startTime.slice(0, 5),
-		endTime: row.endTime?.slice(0, 5) ?? null,
-		comment: row.comment,
-	};
+  return {
+    id: row.id,
+    memberId: row.memberId,
+    date: row.date,
+    startTime: row.startTime.slice(0, 5),
+    endTime: row.endTime?.slice(0, 5) ?? null,
+    comment: row.comment,
+  };
 }
 
 function label(entry: TimeEntry, name: string): string {
-	return `time for ${name} on ${entry.date} (${entry.startTime}–${entry.endTime ?? "running"})`;
+  return `time for ${name} on ${entry.date} (${entry.startTime}–${entry.endTime ?? "running"})`;
 }
 
 /** Members manage their own time; administrators anyone's. Returns the member's name. */
 async function authorize(
-	orgId: string,
-	viewer: Viewer,
-	memberId: string,
+  orgId: string,
+  viewer: Viewer,
+  memberId: string,
 ): Promise<string> {
-	if (!viewer.isAdmin && memberId !== viewer.teamMemberId)
-		throw new RequestError(403, "Team members may only track their own time.");
-	const [member] = await db
-		.select({ name: teamMembers.name })
-		.from(teamMembers)
-		.where(
-			and(eq(teamMembers.id, memberId), eq(teamMembers.organizationId, orgId)),
-		);
-	if (!member) throw new RequestError(404, "Team member not found.");
-	return member.name;
+  if (!viewer.isAdmin && memberId !== viewer.teamMemberId)
+    throw new RequestError(403, "Team members may only track their own time.");
+  const [member] = await db
+    .select({ name: teamMembers.name })
+    .from(teamMembers)
+    .where(
+      and(eq(teamMembers.id, memberId), eq(teamMembers.organizationId, orgId)),
+    );
+  if (!member) throw new RequestError(404, "Team member not found.");
+  return member.name;
 }
 
 function validate(entry: Omit<TimeEntry, "id" | "memberId">): void {
-	if (!isValidISODate(entry.date))
-		throw new RequestError(400, "Choose a valid date.");
-	if (!isValidTime(entry.startTime))
-		throw new RequestError(400, "Enter a start time as HH:MM.");
-	if (
-		entry.endTime !== null &&
-		((entry.endTime !== "24:00" && !isValidTime(entry.endTime)) ||
-			entry.endTime <= entry.startTime)
-	)
-		throw new RequestError(400, "The end time must be after the start time.");
-	if (entry.comment !== entry.comment.trim() || entry.comment.length > 500)
-		throw new RequestError(
-			400,
-			"Comments must be 500 characters or fewer, without surrounding spaces.",
-		);
+  if (!isValidISODate(entry.date))
+    throw new RequestError(400, "Choose a valid date.");
+  if (!isValidTime(entry.startTime))
+    throw new RequestError(400, "Enter a start time as HH:MM.");
+  if (
+    entry.endTime !== null &&
+    ((entry.endTime !== "24:00" && !isValidTime(entry.endTime)) ||
+      entry.endTime <= entry.startTime)
+  )
+    throw new RequestError(400, "The end time must be after the start time.");
+  if (entry.comment !== entry.comment.trim() || entry.comment.length > 500)
+    throw new RequestError(
+      400,
+      "Comments must be 500 characters or fewer, without surrounding spaces.",
+    );
 }
 
 async function entriesOn(
-	executor: Executor,
-	memberId: string,
-	date: string,
+  executor: Executor,
+  memberId: string,
+  date: string,
 ): Promise<TimeEntry[]> {
-	const rows = await executor
-		.select()
-		.from(timeEntries)
-		.where(and(eq(timeEntries.memberId, memberId), eq(timeEntries.date, date)));
-	return rows.map(toEntry);
+  const rows = await executor
+    .select()
+    .from(timeEntries)
+    .where(and(eq(timeEntries.memberId, memberId), eq(timeEntries.date, date)));
+  return rows.map(toEntry);
 }
 
 async function assertNoOverlap(
-	executor: Executor,
-	entry: Omit<TimeEntry, "id" | "comment">,
-	ignoreId?: string,
+  executor: Executor,
+  entry: Omit<TimeEntry, "id" | "comment">,
+  ignoreId?: string,
 ): Promise<void> {
-	const clash = overlappingEntry(
-		await entriesOn(executor, entry.memberId, entry.date),
-		entry,
-		ignoreId,
-	);
-	if (clash)
-		throw new RequestError(
-			409,
-			`This overlaps the entry from ${clash.startTime} to ${clash.endTime ?? "now (running)"}.`,
-		);
+  const clash = overlappingEntry(
+    await entriesOn(executor, entry.memberId, entry.date),
+    entry,
+    ignoreId,
+  );
+  if (clash)
+    throw new RequestError(
+      409,
+      `This overlaps the entry from ${clash.startTime} to ${clash.endTime ?? "now (running)"}.`,
+    );
 }
 
 async function findEntry(orgId: string, id: string): Promise<TimeEntry> {
-	const [row] = await db
-		.select()
-		.from(timeEntries)
-		.where(and(eq(timeEntries.id, id), eq(timeEntries.organizationId, orgId)));
-	if (!row) throw new RequestError(404, "Time entry not found.");
-	return toEntry(row);
+  const [row] = await db
+    .select()
+    .from(timeEntries)
+    .where(and(eq(timeEntries.id, id), eq(timeEntries.organizationId, orgId)));
+  if (!row) throw new RequestError(404, "Time entry not found.");
+  return toEntry(row);
 }
 
 async function runningEntry(
-	executor: Executor,
-	memberId: string,
+  executor: Executor,
+  memberId: string,
 ): Promise<TimeEntry | null> {
-	const [row] = await executor
-		.select()
-		.from(timeEntries)
-		.where(
-			and(eq(timeEntries.memberId, memberId), isNull(timeEntries.endTime)),
-		);
-	return row ? toEntry(row) : null;
+  const [row] = await executor
+    .select()
+    .from(timeEntries)
+    .where(
+      and(eq(timeEntries.memberId, memberId), isNull(timeEntries.endTime)),
+    );
+  return row ? toEntry(row) : null;
 }
 
 /** Entries in a date range: the viewer's own, or anyone's for administrators. */
 export async function listTime(
-	orgId: string,
-	viewer: Viewer,
-	query: { from: string; to: string; memberId?: string },
+  orgId: string,
+  viewer: Viewer,
+  query: { from: string; to: string; memberId?: string },
 ): Promise<{ entries: TimeEntry[]; running: TimeEntry | null }> {
-	if (!isValidISODate(query.from) || !isValidISODate(query.to))
-		throw new RequestError(400, "Choose valid dates.");
-	const memberId = viewer.isAdmin ? query.memberId : viewer.teamMemberId;
-	if (!viewer.isAdmin && query.memberId && query.memberId !== memberId)
-		throw new RequestError(403, "Team members may only see their own time.");
-	const rows = await db
-		.select()
-		.from(timeEntries)
-		.where(
-			and(
-				eq(timeEntries.organizationId, orgId),
-				gte(timeEntries.date, query.from),
-				lte(timeEntries.date, query.to),
-				memberId ? eq(timeEntries.memberId, memberId) : undefined,
-			),
-		)
-		.orderBy(
-			asc(timeEntries.date),
-			asc(timeEntries.startTime),
-			asc(timeEntries.id),
-		);
-	return {
-		entries: rows.map(toEntry),
-		running: await runningEntry(db, viewer.teamMemberId),
-	};
+  if (!isValidISODate(query.from) || !isValidISODate(query.to))
+    throw new RequestError(400, "Choose valid dates.");
+  const memberId = viewer.isAdmin ? query.memberId : viewer.teamMemberId;
+  if (!viewer.isAdmin && query.memberId && query.memberId !== memberId)
+    throw new RequestError(403, "Team members may only see their own time.");
+  const rows = await db
+    .select()
+    .from(timeEntries)
+    .where(
+      and(
+        eq(timeEntries.organizationId, orgId),
+        gte(timeEntries.date, query.from),
+        lte(timeEntries.date, query.to),
+        memberId ? eq(timeEntries.memberId, memberId) : undefined,
+      ),
+    )
+    .orderBy(
+      asc(timeEntries.date),
+      asc(timeEntries.startTime),
+      asc(timeEntries.id),
+    );
+  return {
+    entries: rows.map(toEntry),
+    running: await runningEntry(db, viewer.teamMemberId),
+  };
 }
 
 export async function createEntry(
-	orgId: string,
-	viewer: Viewer,
-	entry: TimeEntry,
+  orgId: string,
+  viewer: Viewer,
+  entry: TimeEntry,
 ): Promise<TimeEntry> {
-	const name = await authorize(orgId, viewer, entry.memberId);
-	if (entry.endTime === null)
-		throw new RequestError(400, "Use the timer to track open-ended time.");
-	validate(entry);
-	await db.transaction(async (tx) => {
-		await assertNoOverlap(tx, entry);
-		await tx.insert(timeEntries).values({ ...entry, organizationId: orgId });
-		await recordAudit(tx, orgId, actorOf(viewer), [
-			{
-				action: "time_entry.created",
-				entityType: "time_entry",
-				entityId: entry.id,
-				summary: `Added ${label(entry, name)}`,
-				changes: { after: entry },
-			},
-		]);
-	});
-	return entry;
+  const name = await authorize(orgId, viewer, entry.memberId);
+  if (entry.endTime === null)
+    throw new RequestError(400, "Use the timer to track open-ended time.");
+  validate(entry);
+  await db.transaction(async (tx) => {
+    await assertNoOverlap(tx, entry);
+    await tx.insert(timeEntries).values({ ...entry, organizationId: orgId });
+    await recordAudit(tx, orgId, actorOf(viewer), [
+      {
+        action: "time_entry.created",
+        entityType: "time_entry",
+        entityId: entry.id,
+        summary: `Added ${label(entry, name)}`,
+        changes: { after: entry },
+      },
+    ]);
+  });
+  return entry;
 }
 
 export async function updateEntry(
-	orgId: string,
-	viewer: Viewer,
-	id: string,
-	patch: TimeEntry,
+  orgId: string,
+  viewer: Viewer,
+  id: string,
+  patch: TimeEntry,
 ): Promise<TimeEntry> {
-	const existing = await findEntry(orgId, id);
-	await authorize(orgId, viewer, existing.memberId);
-	const name = await authorize(orgId, viewer, patch.memberId);
-	const next = { ...patch, id };
-	// Only a running entry may stay open; the timer stops it.
-	if (next.endTime === null && existing.endTime !== null)
-		throw new RequestError(400, "Enter an end time.");
-	validate(next);
-	await db.transaction(async (tx) => {
-		await assertNoOverlap(tx, next, id);
-		await tx
-			.update(timeEntries)
-			.set({
-				memberId: next.memberId,
-				date: next.date,
-				startTime: next.startTime,
-				endTime: next.endTime,
-				comment: next.comment,
-				updatedAt: new Date(),
-			})
-			.where(eq(timeEntries.id, id));
-		const changes = Object.fromEntries(
-			(["memberId", "date", "startTime", "endTime", "comment"] as const)
-				.filter((field) => existing[field] !== next[field])
-				.map((field) => [field, { from: existing[field], to: next[field] }]),
-		);
-		if (Object.keys(changes).length)
-			await recordAudit(tx, orgId, actorOf(viewer), [
-				{
-					action: "time_entry.updated",
-					entityType: "time_entry",
-					entityId: id,
-					summary: `Changed ${label(next, name)}`,
-					changes,
-				},
-			]);
-	});
-	return next;
+  const existing = await findEntry(orgId, id);
+  await authorize(orgId, viewer, existing.memberId);
+  const name = await authorize(orgId, viewer, patch.memberId);
+  const next = { ...patch, id };
+  // Only a running entry may stay open; the timer stops it.
+  if (next.endTime === null && existing.endTime !== null)
+    throw new RequestError(400, "Enter an end time.");
+  validate(next);
+  await db.transaction(async (tx) => {
+    await assertNoOverlap(tx, next, id);
+    await tx
+      .update(timeEntries)
+      .set({
+        memberId: next.memberId,
+        date: next.date,
+        startTime: next.startTime,
+        endTime: next.endTime,
+        comment: next.comment,
+        updatedAt: new Date(),
+      })
+      .where(eq(timeEntries.id, id));
+    const changes = Object.fromEntries(
+      (["memberId", "date", "startTime", "endTime", "comment"] as const)
+        .filter((field) => existing[field] !== next[field])
+        .map((field) => [field, { from: existing[field], to: next[field] }]),
+    );
+    if (Object.keys(changes).length)
+      await recordAudit(tx, orgId, actorOf(viewer), [
+        {
+          action: "time_entry.updated",
+          entityType: "time_entry",
+          entityId: id,
+          summary: `Changed ${label(next, name)}`,
+          changes,
+        },
+      ]);
+  });
+  return next;
 }
 
 export async function deleteEntry(
-	orgId: string,
-	viewer: Viewer,
-	id: string,
+  orgId: string,
+  viewer: Viewer,
+  id: string,
 ): Promise<void> {
-	const existing = await findEntry(orgId, id);
-	const name = await authorize(orgId, viewer, existing.memberId);
-	await db.transaction(async (tx) => {
-		await tx.delete(timeEntries).where(eq(timeEntries.id, id));
-		await recordAudit(tx, orgId, actorOf(viewer), [
-			{
-				action: "time_entry.deleted",
-				entityType: "time_entry",
-				entityId: id,
-				summary: `Removed ${label(existing, name)}`,
-				changes: { before: existing },
-			},
-		]);
-	});
+  const existing = await findEntry(orgId, id);
+  const name = await authorize(orgId, viewer, existing.memberId);
+  await db.transaction(async (tx) => {
+    await tx.delete(timeEntries).where(eq(timeEntries.id, id));
+    await recordAudit(tx, orgId, actorOf(viewer), [
+      {
+        action: "time_entry.deleted",
+        entityType: "time_entry",
+        entityId: id,
+        summary: `Removed ${label(existing, name)}`,
+        changes: { before: existing },
+      },
+    ]);
+  });
 }
 
 /** Starts the viewer's timer at their local date and time. */
 export async function startTimer(
-	orgId: string,
-	viewer: Viewer,
-	input: { date: string; time: string; comment?: string },
+  orgId: string,
+  viewer: Viewer,
+  input: { date: string; time: string; comment?: string },
 ): Promise<TimeEntry> {
-	const entry: TimeEntry = {
-		id: `time-${crypto.randomUUID()}`,
-		memberId: viewer.teamMemberId,
-		date: input.date,
-		startTime: input.time,
-		endTime: null,
-		comment: input.comment?.trim() ?? "",
-	};
-	validate(entry);
-	const name = await authorize(orgId, viewer, viewer.teamMemberId);
-	await db.transaction(async (tx) => {
-		if (await runningEntry(tx, viewer.teamMemberId))
-			throw new RequestError(409, "Your timer is already running.");
-		await assertNoOverlap(tx, entry);
-		await tx.insert(timeEntries).values({ ...entry, organizationId: orgId });
-		await recordAudit(tx, orgId, actorOf(viewer), [
-			{
-				action: "time_entry.started",
-				entityType: "time_entry",
-				entityId: entry.id,
-				summary: `Started the timer for ${name} on ${entry.date} at ${entry.startTime}`,
-				changes: null,
-			},
-		]);
-	});
-	return entry;
+  const entry: TimeEntry = {
+    id: `time-${crypto.randomUUID()}`,
+    memberId: viewer.teamMemberId,
+    date: input.date,
+    startTime: input.time,
+    endTime: null,
+    comment: input.comment?.trim() ?? "",
+  };
+  validate(entry);
+  const name = await authorize(orgId, viewer, viewer.teamMemberId);
+  await db.transaction(async (tx) => {
+    if (await runningEntry(tx, viewer.teamMemberId))
+      throw new RequestError(409, "Your timer is already running.");
+    await assertNoOverlap(tx, entry);
+    await tx.insert(timeEntries).values({ ...entry, organizationId: orgId });
+    await recordAudit(tx, orgId, actorOf(viewer), [
+      {
+        action: "time_entry.started",
+        entityType: "time_entry",
+        entityId: entry.id,
+        summary: `Started the timer for ${name} on ${entry.date} at ${entry.startTime}`,
+        changes: null,
+      },
+    ]);
+  });
+  return entry;
 }
 
 /**
@@ -278,77 +278,77 @@ export async function startTimer(
  * within the starting minute discards the entry.
  */
 export async function stopTimer(
-	orgId: string,
-	viewer: Viewer,
-	input: { date: string; time: string },
+  orgId: string,
+  viewer: Viewer,
+  input: { date: string; time: string },
 ): Promise<{ entries: TimeEntry[]; notice: string | null }> {
-	if (!isValidISODate(input.date) || !isValidTime(input.time))
-		throw new RequestError(400, "Invalid stop time.");
-	const actor: Actor = actorOf(viewer);
-	const name = await authorize(orgId, viewer, viewer.teamMemberId);
-	return db.transaction(async (tx) => {
-		const running = await runningEntry(tx, viewer.teamMemberId);
-		if (!running) throw new RequestError(409, "Your timer is not running.");
-		if (
-			input.date < running.date ||
-			(input.date === running.date && input.time < running.startTime)
-		)
-			throw new RequestError(400, "The timer cannot stop before it started.");
+  if (!isValidISODate(input.date) || !isValidTime(input.time))
+    throw new RequestError(400, "Invalid stop time.");
+  const actor: Actor = actorOf(viewer);
+  const name = await authorize(orgId, viewer, viewer.teamMemberId);
+  return db.transaction(async (tx) => {
+    const running = await runningEntry(tx, viewer.teamMemberId);
+    if (!running) throw new RequestError(409, "Your timer is not running.");
+    if (
+      input.date < running.date ||
+      (input.date === running.date && input.time < running.startTime)
+    )
+      throw new RequestError(400, "The timer cannot stop before it started.");
 
-		if (input.date === running.date && input.time === running.startTime) {
-			await tx.delete(timeEntries).where(eq(timeEntries.id, running.id));
-			await recordAudit(tx, orgId, actor, [
-				{
-					action: "time_entry.discarded",
-					entityType: "time_entry",
-					entityId: running.id,
-					summary: `Discarded a timer for ${name} shorter than a minute`,
-					changes: null,
-				},
-			]);
-			return {
-				entries: [],
-				notice: "Less than a minute was tracked, so nothing was saved.",
-			};
-		}
+    if (input.date === running.date && input.time === running.startTime) {
+      await tx.delete(timeEntries).where(eq(timeEntries.id, running.id));
+      await recordAudit(tx, orgId, actor, [
+        {
+          action: "time_entry.discarded",
+          entityType: "time_entry",
+          entityId: running.id,
+          summary: `Discarded a timer for ${name} shorter than a minute`,
+          changes: null,
+        },
+      ]);
+      return {
+        entries: [],
+        notice: "Less than a minute was tracked, so nothing was saved.",
+      };
+    }
 
-		const sameDay = input.date === running.date;
-		const stopped = { ...running, endTime: sameDay ? input.time : "24:00" };
-		await tx
-			.update(timeEntries)
-			.set({ endTime: stopped.endTime, updatedAt: new Date() })
-			.where(eq(timeEntries.id, running.id));
-		const saved: TimeEntry[] = [stopped];
-		let notice: string | null = null;
-		if (!sameDay) {
-			if (input.date === addDaysISO(running.date, 1) && input.time > "00:00") {
-				const continued: TimeEntry = {
-					id: `time-${crypto.randomUUID()}`,
-					memberId: running.memberId,
-					date: input.date,
-					startTime: "00:00",
-					endTime: input.time,
-					comment: running.comment,
-				};
-				await assertNoOverlap(tx, continued);
-				await tx
-					.insert(timeEntries)
-					.values({ ...continued, organizationId: orgId });
-				saved.push(continued);
-			} else
-				notice = `The timer ran since ${running.date}; it was stopped at midnight that day. Please check the entry.`;
-		}
-		await recordAudit(tx, orgId, actor, [
-			{
-				action: "time_entry.stopped",
-				entityType: "time_entry",
-				entityId: running.id,
-				summary: `Stopped the timer for ${name}: ${saved
-					.map((entry) => `${entry.date} ${entry.startTime}–${entry.endTime}`)
-					.join(", ")}`,
-				changes: { after: saved },
-			},
-		]);
-		return { entries: saved, notice };
-	});
+    const sameDay = input.date === running.date;
+    const stopped = { ...running, endTime: sameDay ? input.time : "24:00" };
+    await tx
+      .update(timeEntries)
+      .set({ endTime: stopped.endTime, updatedAt: new Date() })
+      .where(eq(timeEntries.id, running.id));
+    const saved: TimeEntry[] = [stopped];
+    let notice: string | null = null;
+    if (!sameDay) {
+      if (input.date === addDaysISO(running.date, 1) && input.time > "00:00") {
+        const continued: TimeEntry = {
+          id: `time-${crypto.randomUUID()}`,
+          memberId: running.memberId,
+          date: input.date,
+          startTime: "00:00",
+          endTime: input.time,
+          comment: running.comment,
+        };
+        await assertNoOverlap(tx, continued);
+        await tx
+          .insert(timeEntries)
+          .values({ ...continued, organizationId: orgId });
+        saved.push(continued);
+      } else
+        notice = `The timer ran since ${running.date}; it was stopped at midnight that day. Please check the entry.`;
+    }
+    await recordAudit(tx, orgId, actor, [
+      {
+        action: "time_entry.stopped",
+        entityType: "time_entry",
+        entityId: running.id,
+        summary: `Stopped the timer for ${name}: ${saved
+          .map((entry) => `${entry.date} ${entry.startTime}–${entry.endTime}`)
+          .join(", ")}`,
+        changes: { after: saved },
+      },
+    ]);
+    return { entries: saved, notice };
+  });
 }
