@@ -80,6 +80,9 @@ function makeState(): MaintenanceState {
 				startTime: null,
 				endTime: null,
 				note: "Ada's note",
+				status: "approved",
+				reviewedBy: null,
+				reviewedAt: null,
 			},
 			{
 				id: "l1",
@@ -90,6 +93,9 @@ function makeState(): MaintenanceState {
 				startTime: null,
 				endTime: null,
 				note: "Flu",
+				status: "approved",
+				reviewedBy: null,
+				reviewedAt: null,
 			},
 			{
 				id: "g1",
@@ -100,6 +106,9 @@ function makeState(): MaintenanceState {
 				startTime: null,
 				endTime: null,
 				note: "",
+				status: "approved",
+				reviewedBy: null,
+				reviewedAt: null,
 			},
 			{
 				id: "t1",
@@ -110,6 +119,9 @@ function makeState(): MaintenanceState {
 				startTime: null,
 				endTime: null,
 				note: "",
+				status: "approved",
+				reviewedBy: null,
+				reviewedAt: null,
 			},
 			{
 				id: "old",
@@ -120,6 +132,9 @@ function makeState(): MaintenanceState {
 				startTime: null,
 				endTime: null,
 				note: "",
+				status: "approved",
+				reviewedBy: null,
+				reviewedAt: null,
 			},
 		],
 		occurrences: {},
@@ -207,6 +222,9 @@ describe("buildFeedEvents", () => {
 			startTime: "14:00",
 			endTime: "15:30",
 			note: "",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 		const event = buildFeedEvents(state, "ada", today).find(
 			(item) => item.uid === "absence-dentist@maintenance-planner",
@@ -230,6 +248,9 @@ describe("buildFeedEvents", () => {
 			startTime: "08:00",
 			endTime: "12:00",
 			note: "",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 		const event = buildFeedEvents(state, "ada", today).find(
 			(item) => item.uid === "absence-part-time@maintenance-planner",

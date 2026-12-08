@@ -1,3 +1,4 @@
+import { isEffective } from "./absence-review";
 import { absentAt, isWorkingAt } from "./availability";
 import {
 	addDaysISO,
@@ -45,6 +46,7 @@ function planContext(
 ): PlanContext {
 	const absencesByDay = new Map<string, Absence[]>();
 	for (const absence of state.absences) {
+		if (!isEffective(absence)) continue;
 		if (absence.endDate < firstDay || absence.startDate > lastDay) continue;
 		let date = absence.startDate > firstDay ? absence.startDate : firstDay;
 		const end = absence.endDate < lastDay ? absence.endDate : lastDay;

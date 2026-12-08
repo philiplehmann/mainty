@@ -14,7 +14,7 @@ const png = Buffer.from(
 );
 
 async function openPage(page: Page, name: string) {
-	await page.getByRole("button", { name, exact: true }).click();
+	await page.getByRole("link", { name, exact: true }).click();
 	await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
 
@@ -150,6 +150,16 @@ test("a team member submits an expense with a receipt and an administrator reimb
 	await adminRow.getByRole("button", { name: "Mark reimbursed" }).click();
 	await expect(adminRow).toContainText("Reimbursed");
 	expect((await admin.request.get(href)).status()).toBe(200);
+	// The status tabs filter the list and show how many are in each.
+	const tabs = admin.getByRole("tablist", { name: "Filter by status" });
+	await tabs.getByRole("tab", { name: /^Pending/ }).click();
+	await expect(adminRow).toHaveCount(0);
+	await tabs.getByRole("tab", { name: /^Reimbursed \(\d+\)$/ }).click();
+	await expect(adminRow).toBeVisible();
+	await expect(tabs.getByRole("tab", { name: /^Reimbursed/ })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
 
 	// Once approved, the owner can no longer change or remove it.
 	await member.reload();
@@ -198,9 +208,7 @@ test("administrators read the audit log; team members cannot", async ({
 
 	const member = await browser.newPage();
 	await signIn(member, "member@example.com", "member123");
-	await expect(member.getByRole("button", { name: "Audit log" })).toHaveCount(
-		0,
-	);
+	await expect(member.getByRole("link", { name: "Audit log" })).toHaveCount(0);
 	const status = await member.evaluate(() =>
 		fetch("/api/orgs/playwright-org/audit").then((response) => response.status),
 	);

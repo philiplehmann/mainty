@@ -1,9 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
-import { App } from "../App";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
+import {
+	CenteredCard,
+	FormError,
+	PageMessage,
+	TextLink,
+} from "../components/ui";
 import { fetchOrganization, HttpError } from "../lib/api";
 import { sessionQuery } from "../lib/session";
-import { getMondayISO } from "../scheduler";
+import { OrgApp } from "../org/OrgApp";
 
 export const Route = createFileRoute("/o/$slug")({
 	ssr: false,
@@ -19,45 +24,34 @@ function OrganizationPage() {
 			!(error instanceof HttpError && error.status < 500) && count < 1,
 	});
 	const session = useQuery(sessionQuery);
-	const initialToday = new Date().toISOString().slice(0, 10);
+	const today = new Date().toISOString().slice(0, 10);
 	if (organization.isPending || session.isPending)
-		return (
-			<div className="p-8 text-sm text-stone-500">
-				Loading maintenance plan…
-			</div>
-		);
+		return <PageMessage>Loading maintenance plan…</PageMessage>;
 	const { error } = organization;
 	if (error instanceof HttpError && error.status === 401)
 		return <Navigate to="/" replace />;
 	if (error || !organization.data)
 		return (
-			<main className="grid min-h-screen place-items-center p-6 text-center">
-				<div>
-					<p className="text-sm text-red-700">
-						{error instanceof HttpError && error.status === 404
-							? "This organization doesn’t exist or you’re not a member of it."
-							: error instanceof Error
-								? error.message
-								: "Unable to load the maintenance plan."}
-					</p>
-					<Link
-						to="/"
-						search={{ choose: true }}
-						className="mt-4 inline-block text-sm font-semibold text-emerald-800"
-					>
-						Choose another organization
-					</Link>
-				</div>
-			</main>
+			<CenteredCard title="Organization unavailable">
+				<FormError>
+					{error instanceof HttpError && error.status === 404
+						? "This organization doesn’t exist or you’re not a member of it."
+						: error instanceof Error
+							? error.message
+							: "Unable to load the maintenance plan."}
+				</FormError>
+				<TextLink to="/" search={{ choose: true }}>
+					Choose another organization
+				</TextLink>
+			</CenteredCard>
 		);
 	return (
-		<App
+		<OrgApp
 			// Remount when switching organizations so no state leaks between them
 			// (keyed by id, so changing the web address keeps the page as is).
 			key={organization.data.viewer.organizationId}
 			initialState={organization.data.state}
-			initialWeek={getMondayISO(initialToday)}
-			initialToday={initialToday}
+			today={today}
 			viewer={organization.data.viewer}
 			organizations={session.data?.organizations ?? []}
 		/>

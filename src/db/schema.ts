@@ -20,6 +20,7 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 import {
+	absenceStatusValues,
 	absenceTypeValues,
 	expenseStatusValues,
 	orgRoleValues,
@@ -27,6 +28,7 @@ import {
 import { authUser } from "./auth-schema";
 
 export const absenceType = pgEnum("absence_type", absenceTypeValues);
+export const absenceStatus = pgEnum("absence_status", absenceStatusValues);
 export const assignmentMode = pgEnum("assignment_mode", ["fixed", "rotation"]);
 export const rotationCycle = pgEnum("rotation_cycle", ["week", "occurrence"]);
 export const orgRole = pgEnum("org_role", orgRoleValues);
@@ -263,6 +265,11 @@ export const absences = pgTable(
 		/** Both null for whole days; otherwise the hours off on each date in the range. */
 		startTime: time("start_time"),
 		endTime: time("end_time"),
+		status: absenceStatus("status").notNull().default("pending"),
+		reviewedBy: text("reviewed_by").references(() => teamMembers.id, {
+			onDelete: "set null",
+		}),
+		reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
 	},
 	(table) => [
 		index("absences_org_idx").on(table.organizationId),
@@ -278,6 +285,33 @@ export const absences = pgTable(
 			"absences_note",
 			sql`${table.note} = btrim(${table.note}) AND char_length(${table.note}) <= 180`,
 		),
+	],
+);
+
+/** Conversation about one absence between its owner and the administrators. */
+export const absenceMessages = pgTable(
+	"absence_messages",
+	{
+		id: text("id").primaryKey(),
+		organizationId: organizationId(),
+		absenceId: text("absence_id")
+			.notNull()
+			.references(() => absences.id, { onDelete: "cascade" }),
+		authorMemberId: text("author_member_id").references(() => teamMembers.id, {
+			onDelete: "set null",
+		}),
+		/** Kept so the message stays attributed after the author leaves. */
+		authorName: text("author_name").notNull(),
+		body: text("body").notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(table) => [
+		index("absence_messages_absence_idx").on(table.absenceId, table.createdAt),
+		index("absence_messages_org_idx").on(table.organizationId),
+		check("absence_messages_id", trimmedText(table.id, 120)),
+		check("absence_messages_body", trimmedText(table.body, 1000)),
 	],
 );
 

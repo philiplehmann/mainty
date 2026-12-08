@@ -1,3 +1,4 @@
+import { isEffective } from "./absence-review";
 import { absenceTypeLabel } from "./availability";
 import { addDaysISO, daysBetweenISO } from "./dates";
 import type { CalendarEvent } from "./ical";
@@ -74,16 +75,17 @@ export function buildFeedEvents(
 
 	const visible = visibleAbsenceMemberIds(state, memberId);
 	for (const absence of state.absences) {
-		if (!visible.has(absence.memberId)) continue;
+		if (!visible.has(absence.memberId) || !isEffective(absence)) continue;
 		if (absence.endDate < windowStart || absence.startDate > windowEnd)
 			continue;
 		const own = absence.memberId === memberId;
 		const name = names.get(absence.memberId) ?? "Someone";
+		const pending = absence.status === "pending" ? " (pending approval)" : "";
 		const details = {
 			uid: `absence-${absence.id}@${UID_DOMAIN}`,
 			summary: own
-				? absenceTypeLabel(absence.type)
-				: `${name} – ${absenceTypeLabel(absence.type)}`,
+				? `${absenceTypeLabel(absence.type)}${pending}`
+				: `${name} – ${absenceTypeLabel(absence.type)}${pending}`,
 			// Notes can be personal (e.g. sick leave); only the owner sees them.
 			description: own ? absence.note : undefined,
 		};

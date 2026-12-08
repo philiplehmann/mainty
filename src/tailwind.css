@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
-@source "./App.tsx";
+@source "./components/**/*.{ts,tsx}";
+@source "./org/**/*.tsx";
+@source "./views/**/*.tsx";
 @source "./routes/**/*.tsx";
 
 :root {
@@ -16,21 +18,24 @@ body {
 	min-width: 320px;
 	min-height: 100vh;
 }
-button,
-input,
-select,
-textarea {
-	font: inherit;
-}
-button {
-	cursor: pointer;
-}
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-	outline: 3px solid rgb(16 113 70 / 25%);
-	outline-offset: 2px;
+/* In the base layer, so Tailwind's text-size utilities still apply to controls. */
+@layer base {
+	button,
+	input,
+	select,
+	textarea {
+		font: inherit;
+	}
+	button {
+		cursor: pointer;
+	}
+	button:focus-visible,
+	input:focus-visible,
+	select:focus-visible,
+	textarea:focus-visible {
+		outline: 3px solid rgb(16 113 70 / 25%);
+		outline-offset: 2px;
+	}
 }
 
 @media (max-width: 850px) {
@@ -43,12 +48,12 @@ textarea:focus-visible {
 		display: block;
 	}
 	.planner-nav {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	.week-columns {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
-	.team-columns {
+	.page-columns {
 		grid-template-columns: 1fr;
 	}
 }
@@ -61,20 +66,14 @@ textarea:focus-visible {
 	.week-columns {
 		grid-template-columns: minmax(0, 1fr);
 	}
-	.week-toolbar {
+	.toolbar {
 		align-items: flex-start;
 		flex-direction: column;
 	}
-	.member-row {
-		grid-template-columns: minmax(0, 1fr) auto;
-	}
-	.member-row input[name="name"] {
-		grid-column: 1 / -1;
-	}
-	.absence-form {
+	.form-grid {
 		grid-template-columns: 1fr;
 	}
-	.absence-form .full-on-mobile {
+	.form-grid > * {
 		grid-column: auto;
 	}
 }

@@ -80,6 +80,9 @@ describe("diffStates", () => {
 			startTime: null,
 			endTime: null,
 			note: "Skiing",
+			status: "approved",
+			reviewedBy: null,
+			reviewedAt: null,
 		});
 		const events = diffStates(makeState(), next);
 		expect(events.map((event) => [event.action, event.summary])).toEqual([
