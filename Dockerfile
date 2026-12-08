@@ -15,8 +15,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOST=0.0.0.0
-# Keep server/ next to dist/client and drizzle/: the bundles resolve
-# ../dist/client and ../../drizzle relative to their own location.
+# The bundles live in server/, one folder less deep than their sources in
+# src/server/, so the paths to the SPA and the migrations are set explicitly.
+ENV CLIENT_DIR=/app/dist/client
+ENV MIGRATIONS_FOLDER=/app/drizzle
 COPY --from=build /app/dist/server ./server
 COPY --from=build /app/dist/client ./dist/client
 COPY --from=build /app/drizzle ./drizzle
