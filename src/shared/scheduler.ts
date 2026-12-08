@@ -8,7 +8,6 @@ import {
 } from "./dates";
 import type {
   AbsenceType,
-  AssignmentPolicy,
   MaintenanceState,
   PlannedOccurrence,
   Weekday,
@@ -95,17 +94,6 @@ function computeUnavailability(
   return null;
 }
 
-function getPolicy(
-  state: MaintenanceState,
-  taskId: string,
-  groupId: string | null,
-): AssignmentPolicy | null {
-  if (groupId) {
-    return state.groups.find((group) => group.id === groupId)?.policy ?? null;
-  }
-  return state.tasks.find((task) => task.id === taskId)?.policy ?? null;
-}
-
 function occurrenceOrdinal(
   taskWeekIndex: number,
   intervalWeeks: number,
@@ -165,13 +153,20 @@ export function buildPlan(
     addDaysISO(startMonday, dayCount - 1),
   );
   const occurrences: PlannedOccurrence[] = [];
+  const groups = new Map(state.groups.map((group) => [group.id, group]));
+  const days = Array.from({ length: dayCount }, (_, offset) => {
+    const date = addDaysISO(startMonday, offset);
+    return {
+      date,
+      weekday: getWeekdayIndex(date),
+      week: Math.floor(offset / 7),
+    };
+  });
 
   for (const task of state.tasks) {
     if (task.weekdays.length === 0 || task.intervalWeeks < 1) continue;
-    const group = task.groupId
-      ? state.groups.find((candidate) => candidate.id === task.groupId)
-      : null;
-    const policy = getPolicy(state, task.id, task.groupId);
+    const group = task.groupId ? groups.get(task.groupId) : null;
+    const policy = task.groupId ? group?.policy : task.policy;
     if (!policy) continue;
 
     const roster = [...new Set(policy.memberIds)].filter(
@@ -181,18 +176,18 @@ export function buildPlan(
 
     const selectedWeekdays = new Set<number>(task.weekdays);
 
-    for (let offset = 0; offset < dayCount; offset += 1) {
-      const date = addDaysISO(startMonday, offset);
+    const taskStartWeek = weeksBetween(task.startDate, startMonday);
+    const policyStartWeek = weeksBetween(policy.anchorDate, startMonday);
+    for (const { date, weekday, week } of days) {
       if (date < task.startDate || date < policy.anchorDate) continue;
 
-      const weekday = getWeekdayIndex(date);
       if (!selectedWeekdays.has(weekday)) continue;
 
-      const taskWeekIndex = weeksBetween(task.startDate, date);
+      const taskWeekIndex = taskStartWeek + week;
       if (taskWeekIndex < 0 || taskWeekIndex % task.intervalWeeks !== 0)
         continue;
 
-      const policyWeekIndex = weeksBetween(policy.anchorDate, date);
+      const policyWeekIndex = policyStartWeek + week;
       if (policyWeekIndex < 0) continue;
 
       const rotationIndex =
