@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
 	Badge,
 	Button,
@@ -31,8 +31,6 @@ export function SettingsView() {
 		useOrg();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	if (!viewer.isAdmin)
-		return <Navigate to="/o/$slug" params={{ slug: org }} replace />;
 
 	async function changeSlug(slug: string) {
 		const saved = await run(async () => {

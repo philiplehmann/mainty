@@ -90,7 +90,7 @@ async function openWeek(page: Page, offset: number) {
 	await page.getByRole("link", { name: "Plan ahead" }).click();
 	await page
 		.getByRole("combobox", { name: "Show plan for" })
-		.selectOption("__all");
+		.selectOption("all");
 	await page
 		.getByRole("combobox", { name: "Choose a week" })
 		.selectOption(weekStart(offset));

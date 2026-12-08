@@ -318,6 +318,16 @@ test("absence requests filter by status, person and date", async ({ page }) => {
 	await expect(pastCard).toHaveCount(0);
 	await page.getByLabel("Include past").check();
 	await expect(pastCard).toBeVisible();
+	// Filters live in the URL, so a reload or a shared link keeps them.
+	await expect(page).toHaveURL(/[?&]status=approved\b/);
+	await expect(page).toHaveURL(/[?&]past=true\b/);
+	await page.reload();
+	await expect(tabs.getByRole("tab", { name: /^Approved/ })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await expect(page.getByLabel("Include past")).toBeChecked();
+	await expect(pastCard).toBeVisible();
 	await expect(
 		page.getByRole("region", { name: "Past" }).getByRole("article", {
 			name: name(past),
@@ -326,7 +336,7 @@ test("absence requests filter by status, person and date", async ({ page }) => {
 
 	await page.getByLabel("Filter by person").selectOption("playwright-member");
 	await expect(futureCard).toHaveCount(0);
-	await page.getByLabel("Filter by person").selectOption("__all");
+	await page.getByLabel("Filter by person").selectOption("all");
 	await tabs.getByRole("tab", { name: "All" }).click();
 	await expect(futureCard).toBeVisible();
 
@@ -343,6 +353,26 @@ test("absence requests filter by status, person and date", async ({ page }) => {
 				fetch(`/api/orgs/playwright-org/absences/${id}`, { method: "DELETE" }),
 			id,
 		);
+});
+
+test("the plan keeps the chosen week and person in the URL", async ({
+	page,
+}) => {
+	await signIn(page, "admin@example.com", "admin123");
+	await page.getByRole("button", { name: "Next week" }).click();
+	await expect(page).toHaveURL(/[?&]week=\d{4}-\d{2}-\d{2}/);
+	const week = new URL(page.url()).searchParams.get("week");
+	await page.getByLabel("Show plan for").selectOption("all");
+	await expect(page).toHaveURL(/[?&]member=all\b/);
+
+	await page.reload();
+	await expect(page.getByLabel("Choose a week")).toHaveValue(week ?? "");
+	await expect(page.getByLabel("Show plan for")).toHaveValue("all");
+
+	// "Today" returns to this week and drops the week from the URL.
+	await page.getByRole("button", { name: "Today" }).click();
+	await expect(page).not.toHaveURL(/[?&]week=/);
+	await expect(page.getByRole("button", { name: "Today" })).toHaveCount(0);
 });
 
 test("the layout works on a phone", async ({ page }) => {

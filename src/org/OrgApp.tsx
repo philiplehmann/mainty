@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Toast } from "../components/ui";
 import { fetchMaintenanceState, putMaintenanceState } from "../lib/api";
@@ -24,6 +25,7 @@ export function OrgApp({
 	organizations: OrganizationSummary[];
 }) {
 	const queryClient = useQueryClient();
+	const router = useRouter();
 	/** API calls and cache keys address the organization by its URL slug. */
 	const org = viewer.organizationSlug;
 	const stateKey = ["maintenance-state", org];
@@ -115,6 +117,8 @@ export function OrgApp({
 					queryKey: ["organization", org],
 				});
 				await queryClient.invalidateQueries({ queryKey: ["session"] });
+				// Re-run the route guards, which depend on the viewer's role.
+				await router.invalidate();
 			}
 			return saved;
 		},

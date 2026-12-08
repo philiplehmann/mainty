@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import {
 	Badge,
@@ -332,9 +333,18 @@ function ExpenseCard({
 	);
 }
 
+const route = getRouteApi("/o/$slug/expenses");
+
 export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
 	const queryClient = useQueryClient();
-	const [filter, setFilter] = useState<ExpenseStatus | "all">("all");
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
+	const filter = search.status ?? "all";
+	const setFilter = (value: ExpenseStatus | "all") =>
+		void navigate({
+			search: { status: value === "all" ? undefined : value },
+			replace: true,
+		});
 	const [editing, setEditing] = useState<Expense | null>(null);
 	const [rejecting, setRejecting] = useState<Expense | null>(null);
 	const [busy, setBusy] = useState(false);

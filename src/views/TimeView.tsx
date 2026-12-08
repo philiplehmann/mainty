@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
 import {
 	Badge,
@@ -215,12 +216,25 @@ function EntryEditor({
 	);
 }
 
+const route = getRouteApi("/o/$slug/time");
+
 export function TimeView({ org, viewer, state, notify }: ViewProps) {
 	// The timer records the browser's local date, so "today" must match it.
 	const today = localNow().date;
 	const queryClient = useQueryClient();
-	const [month, setMonth] = useState(today.slice(0, 7));
-	const [memberId, setMemberId] = useState(viewer.teamMemberId);
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
+	const month = search.month ?? today.slice(0, 7);
+	// Only administrators can look at someone else's time.
+	const memberId = viewer.isAdmin
+		? (search.member ?? viewer.teamMemberId)
+		: viewer.teamMemberId;
+	const setSearch = (patch: Partial<typeof search>) =>
+		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+	const setMonth = (value: string) =>
+		setSearch({ month: value === today.slice(0, 7) ? undefined : value });
+	const setMemberId = (value: string) =>
+		setSearch({ member: value === viewer.teamMemberId ? undefined : value });
 	const [editing, setEditing] = useState<TimeEntry | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [comment, setComment] = useState("");
