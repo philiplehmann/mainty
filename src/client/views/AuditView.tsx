@@ -7,6 +7,7 @@ import {
 	CardHeader,
 	Cell,
 	EmptyState,
+	Input,
 	PageHeader,
 	Panel,
 	Row,
@@ -49,13 +50,27 @@ function formatValue(value: unknown): string {
 	return JSON.stringify(value, null, 2);
 }
 
+function fieldLabel(field: string): string {
+	return field
+		.replace(/([a-z])([A-Z])/g, "$1 $2")
+		.replaceAll("_", " ")
+		.replace(/^./, (letter) => letter.toUpperCase());
+}
+
 function ChangeDetails({ changes }: { changes: AuditChanges }) {
 	if ("before" in changes || "after" in changes) {
 		const record = (changes.after ?? changes.before) as unknown;
 		return (
-			<pre className="max-h-64 overflow-auto rounded-md bg-stone-50 p-2 text-[10px] leading-4 text-stone-600">
-				{formatValue(record)}
-			</pre>
+			<Table headers={["Field", "Value"]}>
+				{Object.entries(
+					record && typeof record === "object" ? record : { value: record },
+				).map(([field, value]) => (
+					<Row key={field}>
+						<Cell strong>{fieldLabel(field)}</Cell>
+						<Cell>{formatValue(value)}</Cell>
+					</Row>
+				))}
+			</Table>
 		);
 	}
 	return (
@@ -64,7 +79,7 @@ function ChangeDetails({ changes }: { changes: AuditChanges }) {
 				changes as Record<string, { from: unknown; to: unknown }>,
 			).map(([field, change]) => (
 				<Row key={field}>
-					<Cell strong>{field}</Cell>
+					<Cell strong>{fieldLabel(field)}</Cell>
 					<Cell tone="negative">
 						<pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap">
 							{formatValue(change.from)}
@@ -118,11 +133,15 @@ export function AuditView({ org }: ViewProps) {
 	const navigate = route.useNavigate();
 	const entityType = search.entity ?? "";
 	const setEntityType = (value: string) =>
-		void navigate({ search: { entity: value || undefined }, replace: true });
+		void navigate({
+			search: { ...search, entity: value || undefined },
+			replace: true,
+		});
 	const query = useInfiniteQuery({
-		queryKey: ["audit", org, entityType],
+		queryKey: ["audit", org, search],
 		queryFn: ({ pageParam }) =>
 			fetchAudit(org, {
+				...search,
 				before: pageParam,
 				entityType: entityType || undefined,
 			}),
@@ -157,6 +176,33 @@ export function AuditView({ org }: ViewProps) {
 						))}
 					</Select>
 				</ToolbarField>
+				{(
+					[
+						["from", "From (UTC)"],
+						["to", "Through (UTC)"],
+						["actor", "Actor name (at time of change)"],
+						["entityId", "Record ID"],
+					] as const
+				).map(([key, label]) => (
+					<ToolbarField key={key} label={label}>
+						<Input
+							type={key === "from" || key === "to" ? "date" : "text"}
+							value={search[key] ?? ""}
+							onChange={(event) =>
+								void navigate({
+									search: {
+										...search,
+										[key]: event.currentTarget.value || undefined,
+									},
+									replace: true,
+								})
+							}
+						/>
+					</ToolbarField>
+				))}
+				<Button onClick={() => void navigate({ search: {}, replace: true })}>
+					Clear filters
+				</Button>
 			</Toolbar>
 			<Panel title="Changes" subtitle="Newest first.">
 				{query.isLoading ? (

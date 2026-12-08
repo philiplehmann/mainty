@@ -269,11 +269,21 @@ export function receiptUrl(org: string, id: string): string {
 
 export function fetchAudit(
 	org: string,
-	query: { before?: number; entityType?: string },
+	query: {
+		before?: number;
+		entityType?: string;
+		from?: string;
+		to?: string;
+		actor?: string;
+		entityId?: string;
+	},
 ): Promise<{ events: AuditEvent[]; hasMore: boolean }> {
 	const params = new URLSearchParams();
 	if (query.before) params.set("before", String(query.before));
 	if (query.entityType) params.set("entityType", query.entityType);
+	for (const key of ["from", "to", "actor", "entityId"] as const) {
+		if (query[key]) params.set(key, query[key]);
+	}
 	return request(orgPath(org, `/audit?${params}`));
 }
 

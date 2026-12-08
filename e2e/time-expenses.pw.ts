@@ -204,6 +204,18 @@ test("administrators read the audit log; team members cannot", async ({
 	await approval.getByText("Details").click();
 	await expect(approval.getByRole("table")).toContainText("pending");
 	await expect(approval.getByRole("table")).toContainText("approved");
+	await admin
+		.getByLabel("Record ID", { exact: true })
+		.fill("nonexistent-record");
+	await expect(admin.getByText("No changes recorded yet.")).toBeVisible();
+	await admin.reload();
+	await expect(admin.getByLabel("Record ID", { exact: true })).toHaveValue(
+		"nonexistent-record",
+	);
+	await admin.getByRole("button", { name: "Clear filters" }).click();
+	await expect(log).toContainText("Started the timer");
+	await admin.getByLabel("Through (UTC)").fill("2000-01-01");
+	await expect(admin.getByText("No changes recorded yet.")).toBeVisible();
 	await admin.close();
 
 	const member = await browser.newPage();
