@@ -7,8 +7,16 @@ import type {
 	OrganizationSummary,
 	Viewer,
 } from "../../shared/types";
-import { Toast } from "../components/ui";
+import {
+	Button,
+	FormActions,
+	Modal,
+	Notice,
+	Textarea,
+	Toast,
+} from "../components/ui";
 import { fetchMaintenanceState, putMaintenanceState } from "../lib/api";
+import { mergePlan } from "../lib/merge-plan";
 import {
 	type ChangeRequest,
 	OrgContext,
@@ -40,6 +48,13 @@ export function OrgApp({
 		refetchInterval: 30_000,
 	});
 	const state = stateQuery.data;
+	const [draftConflict, setDraftConflict] = useState<{
+		base: MaintenanceState;
+		draft: MaintenanceState;
+		latest: MaintenanceState;
+		message: string;
+	} | null>(null);
+	const [showConflict, setShowConflict] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [toast, setToast] = useState<{
 		message: string;
@@ -90,6 +105,27 @@ export function OrgApp({
 		}
 	}
 
+	async function saveDraft(
+		base: MaintenanceState,
+		draft: MaintenanceState,
+		message: string,
+	) {
+		return run(async () => {
+			const result = await saveMutation.mutateAsync({
+				...draft,
+				revision: base.revision,
+			});
+			if (result.conflict) {
+				setDraftConflict({ base, draft, latest: result.state, message });
+				setShowConflict(true);
+			} else setDraftConflict(null);
+			return result;
+		}, message);
+	}
+	const rebased = draftConflict
+		? mergePlan(draftConflict.base, draftConflict.draft, draftConflict.latest)
+		: null;
+
 	const notify = (message: string, error?: boolean) =>
 		setToast({ message, error });
 
@@ -107,10 +143,7 @@ export function OrgApp({
 		},
 		notify,
 		run,
-		save: (next, message) => {
-			next.revision = state.revision;
-			return run(() => saveMutation.mutateAsync(next), message);
-		},
+		save: (next, message) => saveDraft(state, next, message),
 		runMembershipChange: async (request, message) => {
 			const saved = await run(
 				async () => ({ conflict: false, state: (await request()).state }),
@@ -132,6 +165,60 @@ export function OrgApp({
 	return (
 		<OrgContext.Provider value={value}>
 			<Shell />
+			{draftConflict && !showConflict && (
+				<Notice>
+					Your unsaved draft is preserved for this session.{" "}
+					<Button onClick={() => setShowConflict(true)}>Review draft</Button>
+				</Notice>
+			)}
+			{draftConflict && rebased && showConflict && (
+				<Modal
+					title="Review concurrent changes"
+					eyebrow="Draft preserved"
+					description="Your draft is kept here. Independent edits can be retried against the refreshed plan. Overlapping edits need to be reapplied in the editor."
+					onClose={() => setShowConflict(false)}
+					wide
+				>
+					<Notice>
+						{rebased.conflicts.length
+							? `Overlapping fields: ${rebased.conflicts.join(", ")}`
+							: "Your edits do not overlap the other planner’s changes."}
+					</Notice>
+					<Textarea
+						aria-label="Your draft"
+						readOnly
+						rows={8}
+						value={JSON.stringify(draftConflict.draft, null, 2)}
+					/>
+					<Textarea
+						aria-label="Latest saved plan"
+						readOnly
+						rows={8}
+						value={JSON.stringify(draftConflict.latest, null, 2)}
+					/>
+					<FormActions>
+						<Button onClick={() => setDraftConflict(null)}>
+							Discard saved draft
+						</Button>
+						<Button onClick={() => setShowConflict(false)}>
+							Return to editor
+						</Button>
+						<Button
+							variant="primary"
+							disabled={saving || rebased.conflicts.length > 0}
+							onClick={() =>
+								void saveDraft(
+									draftConflict.latest,
+									rebased.state,
+									draftConflict.message,
+								)
+							}
+						>
+							Retry independent edits
+						</Button>
+					</FormActions>
+				</Modal>
+			)}
 			{toast && <Toast message={toast.message} error={toast.error} />}
 		</OrgContext.Provider>
 	);

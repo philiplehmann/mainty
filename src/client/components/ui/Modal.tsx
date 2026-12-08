@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useId } from "react";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 
@@ -18,6 +18,7 @@ export function Modal({
 	onClose: () => void;
 	wide?: boolean;
 }) {
+	const titleId = useId();
 	useEffect(() => {
 		const listener = (event: KeyboardEvent) => {
 			if (event.key === "Escape") onClose();
@@ -37,7 +38,7 @@ export function Modal({
 			<section
 				role="dialog"
 				aria-modal="true"
-				aria-labelledby="dialog-title"
+				aria-labelledby={titleId}
 				className={cx(
 					"max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl",
 					wide ? "max-w-3xl" : "max-w-xl",
@@ -49,7 +50,7 @@ export function Modal({
 							{eyebrow}
 						</div>
 						<h2
-							id="dialog-title"
+							id={titleId}
 							className="mt-1 text-lg font-bold tracking-tight text-slate-800"
 						>
 							{title}
