@@ -42,6 +42,7 @@ import {
 	startTimer,
 	stopTimer,
 } from "../lib/api";
+import { downloadCsv } from "../lib/csv";
 import { errorMessage, localNow, nameOf, type ViewProps } from "./shared";
 
 type Member = MaintenanceState["team"][number];
@@ -314,6 +315,34 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
 			<PageHeader
 				eyebrow="Records · Time"
 				title="Time tracking"
+				actions={
+					<Button
+						disabled={!query.isSuccess || shown.length === 0}
+						onClick={() =>
+							downloadCsv(`time-${month}-${memberId}.csv`, [
+								["Member", "Date", "Start", "End", "Minutes", "Comment"],
+								...shown.map((entry) => [
+									member?.name ?? memberId,
+									entry.date,
+									entry.startTime,
+									entry.endTime ?? "Running",
+									entryMinutes(entry),
+									entry.comment,
+								]),
+								[
+									member?.name ?? memberId,
+									"Total completed minutes",
+									"",
+									"",
+									shown.reduce((sum, entry) => sum + entryMinutes(entry), 0),
+									"Running entries excluded from totals",
+								],
+							])
+						}
+					>
+						Export CSV
+					</Button>
+				}
 				subtitle="Start and stop the timer as you work, or add and correct time by hand. Overtime is measured against the weekly hours in each person's contract."
 			/>
 			<Stack>
