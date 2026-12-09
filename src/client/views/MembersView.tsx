@@ -1,9 +1,5 @@
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import {
-  describeSchedule,
-  vacationDaysUsed,
-  weeklySchedule,
-} from "../../shared/availability";
+import { describeSchedule, weeklySchedule } from "../../shared/availability";
 import {
   Avatar,
   Badge,
@@ -17,6 +13,7 @@ import {
   Panel,
   Stack,
 } from "../components/ui";
+import { useMemberSummary } from "../lib/use-member-summary";
 import { useOrg } from "../org/context";
 import { formatAmount, idFor, roleLabels } from "../org/format";
 
@@ -135,7 +132,6 @@ export function MembersView() {
                 absence.startDate <= today &&
                 absence.endDate >= today,
             );
-            const used = vacationDaysUsed(state, person.id, year);
             return (
               <li key={person.id}>
                 <CardLink
@@ -176,7 +172,7 @@ export function MembersView() {
                       </span>
                     </span>
                     <span className="mt-1 block text-[11px] text-stone-500">
-                      Holiday {year}: {formatAmount(used)}
+                      Holiday {year}: <HolidayUsed memberId={person.id} />
                       {person.vacationDays !== null
                         ? ` of ${formatAmount(person.vacationDays)} days`
                         : " days"}
@@ -190,4 +186,13 @@ export function MembersView() {
       </Stack>
     </>
   );
+}
+
+function HolidayUsed({ memberId }: { memberId: string }) {
+  const query = useMemberSummary(memberId);
+  return query.isError
+    ? "Unavailable"
+    : query.data
+      ? formatAmount(query.data.usedVacationDays)
+      : "…";
 }

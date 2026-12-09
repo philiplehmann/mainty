@@ -3,12 +3,10 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { AbsenceInput } from "../../shared/absence-review";
 import {
-  absenceDaysOn,
   absenceTypeLabel,
   absenceTypes,
   vacationDaysUsed,
 } from "../../shared/availability";
-import { addDaysISO } from "../../shared/dates";
 import {
   type Absence,
   type AbsenceMessage,
@@ -25,6 +23,7 @@ import {
   reviewAbsence,
   sendChange,
 } from "../lib/api";
+import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
 import { canManageMember, useOrg } from "../org/context";
 import {
@@ -90,20 +89,6 @@ function sortAbsences(absences: Absence[]): Absence[] {
       left.startDate.localeCompare(right.startDate) ||
       left.endDate.localeCompare(right.endDate),
   );
-}
-
-/** Working days an absence takes, per its member's schedule. */
-function workingDays(state: MaintenanceState, absence: Absence): number | null {
-  const member = state.team.find((person) => person.id === absence.memberId);
-  if (!member) return null;
-  let total = 0;
-  for (
-    let date = absence.startDate;
-    date <= absence.endDate;
-    date = addDaysISO(date, 1)
-  )
-    total += absenceDaysOn(absence, member, date);
-  return Math.round(total * 100) / 100;
 }
 
 /** Messages on the absences the viewer may discuss, by absence. */
@@ -442,7 +427,8 @@ function AbsenceCard({
             item.date <= absence.endDate,
         ).length;
   const past = absence.endDate < today;
-  const days = workingDays(state, absence);
+  const summary = useMemberSummary(absence.memberId);
+  const days = summary.data?.absenceDays[absence.id] ?? null;
   const name = memberName(state, absence.memberId);
   const hours = absenceHours(absence);
   const remove = () => {

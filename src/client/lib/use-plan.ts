@@ -9,7 +9,7 @@ export function usePlan(start: string, weeks: number, enabled = true) {
     queryKey: ["plan", org, state.revision, start, weeks],
     queryFn: () => fetchPlan(org, start, weeks),
     enabled,
-    staleTime: 0,
+    staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
 }

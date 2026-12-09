@@ -1,3 +1,5 @@
+import type { MemberSummary } from "../../shared/member-summary";
+import type { TimeReport } from "../../shared/timesheet";
 import type {
   AbsenceMessage,
   AbsenceStatus,
@@ -190,10 +192,18 @@ export function rotateCalendarLink(org: string): Promise<{ url: string }> {
 
 export function fetchTime(
   org: string,
-  query: { from: string; to: string; memberId?: string },
-): Promise<{ entries: TimeEntry[]; running: TimeEntry | null }> {
+  query: {
+    from: string;
+    to: string;
+    memberId?: string;
+    month?: string;
+    today?: string;
+  },
+): Promise<TimeReport> {
   const params = new URLSearchParams({ from: query.from, to: query.to });
   if (query.memberId) params.set("memberId", query.memberId);
+  if (query.month) params.set("month", query.month);
+  if (query.today) params.set("today", query.today);
   return request(orgPath(org, `/time?${params}`));
 }
 
@@ -330,5 +340,18 @@ export function fetchPlan(
 ): Promise<{ plan: PlannedOccurrence[] }> {
   return request(
     orgPath(org, `/plan?start=${encodeURIComponent(start)}&weeks=${weeks}`),
+  );
+}
+
+export function fetchMemberSummary(
+  org: string,
+  memberId: string,
+  today: string,
+): Promise<MemberSummary> {
+  return request(
+    orgPath(
+      org,
+      `/members/${encodeURIComponent(memberId)}/summary?today=${encodeURIComponent(today)}`,
+    ),
   );
 }

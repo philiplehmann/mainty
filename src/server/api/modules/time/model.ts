@@ -5,6 +5,8 @@ const comment = t.String({ maxLength: 500 });
 
 export const TimeModel = {
   query: t.Object({
+    month: t.Optional(t.String({ pattern: "^\\d{4}-(0[1-9]|1[0-2])$" })),
+    today: t.Optional(isoDate),
     from: isoDate,
     to: isoDate,
     memberId: t.Optional(id),

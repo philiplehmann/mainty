@@ -2,6 +2,7 @@ import { Elysia, t } from "elysia";
 import { isValidISODate } from "../../../../shared/dates";
 import type { MaintenanceState } from "../../../../shared/types";
 import { loadState } from "../../../db/repository";
+import { memberSummary } from "../../../member-summary";
 import { buildPlan } from "../../../scheduler";
 import { access } from "../../plugins/access";
 import { StateModel } from "./model";
@@ -16,6 +17,26 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
       viewer,
     }),
     { org: true },
+  )
+  .get(
+    "/members/:memberId/summary",
+    async ({ params, query, viewer, set }) => {
+      if (!isValidISODate(query.today)) {
+        set.status = 422;
+        return { error: "Invalid date." };
+      }
+      const summary = memberSummary(
+        await loadState(viewer.organizationId),
+        params.memberId,
+        query.today,
+      );
+      if (!summary) {
+        set.status = 404;
+        return { error: "Member not found." };
+      }
+      return summary;
+    },
+    { org: true, query: t.Object({ today: t.String() }) },
   )
   .get(
     "/plan",

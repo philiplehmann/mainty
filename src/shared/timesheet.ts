@@ -108,3 +108,18 @@ export function overlappingEntry(
       start < toMinutes(entry.endTime ?? "24:00"),
   );
 }
+
+export interface TimeBalances {
+  monthWorked: number;
+  monthTarget: number | null;
+  monthBalance: number | null;
+  yearBalance: number | null;
+  trackingSince: string | null;
+}
+export interface TimeReport {
+  entries: TimeEntry[];
+  running: TimeEntry | null;
+  todayWorked?: number;
+  balances?: Record<string, TimeBalances>;
+  targets?: Record<string, Record<string, number | null>>;
+}
