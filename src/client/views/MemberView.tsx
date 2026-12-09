@@ -1,11 +1,6 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import {
-  describeRule,
-  describeSchedule,
-  scheduledWeeklyHours,
-  vacationDaysUsed,
-} from "../../shared/availability";
+import { describeRule, describeSchedule } from "../../shared/availability";
 import type { MaintenanceState } from "../../shared/types";
 import { AbsenceEditor, AbsenceList } from "../components/absences";
 import { CalendarLinkPanel } from "../components/CalendarLinkPanel";
@@ -40,6 +35,7 @@ import {
   TextLink,
 } from "../components/ui";
 import { orgPath, sendChange, setMemberRole } from "../lib/api";
+import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
 import { canManageMember, useOrg } from "../org/context";
 import { dateRange, formatAmount, readAmount, roleLabels } from "../org/format";
@@ -132,7 +128,8 @@ export function MemberLayout() {
 function HolidaySummary({ person }: { person: Member }) {
   const { org, state, today } = useOrg();
   const year = Number(today.slice(0, 4));
-  const used = vacationDaysUsed(state, person.id, year);
+  const summary = useMemberSummary(person.id);
+  const used = summary.data?.usedVacationDays ?? 0;
   const limit = person.vacationDays;
   const over = limit !== null && used > limit;
   const pending = state.absences.filter(
@@ -147,7 +144,11 @@ function HolidaySummary({ person }: { person: Member }) {
         <span
           className={`font-mono text-3xl font-bold ${over ? "text-red-700" : "text-slate-800"}`}
         >
-          {formatAmount(used)}
+          {summary.isError
+            ? "Unavailable"
+            : summary.isPending
+              ? "…"
+              : formatAmount(used)}
         </span>
         <span className="text-sm text-stone-500">
           {limit !== null
@@ -298,7 +299,8 @@ function DetailsPanel({ person }: { person: Member }) {
 function SchedulePanel({ person }: { person: Member }) {
   const { org, state, viewer, today, saving, run } = useOrg();
   const [editing, setEditing] = useState(false);
-  const scheduled = scheduledWeeklyHours(person.schedule, today);
+  const summary = useMemberSummary(person.id);
+  const scheduled = summary.data?.scheduledWeeklyHours ?? null;
   const hoursDiffer =
     person.weeklyHours !== null &&
     scheduled !== null &&

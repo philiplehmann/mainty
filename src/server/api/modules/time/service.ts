@@ -1,11 +1,18 @@
 import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
 import { isValidTime } from "../../../../shared/availability";
 import { addDaysISO, isValidISODate } from "../../../../shared/dates";
-import { overlappingEntry } from "../../../../shared/timesheet";
+import {
+  entryMinutes,
+  overlappingEntry,
+  type TimeReport,
+  targetMinutes,
+} from "../../../../shared/timesheet";
 import type { Actor, TimeEntry, Viewer } from "../../../../shared/types";
 import { recordAudit } from "../../../db/audit";
 import { db, type Executor } from "../../../db/connection";
+import { loadState } from "../../../db/repository";
 import { teamMembers, timeEntries } from "../../../db/schema";
+import { balancesFor } from "../../../time-summary";
 import { RequestError } from "../../utils/errors";
 import { actorOf } from "../state/service";
 
@@ -117,8 +124,14 @@ async function runningEntry(
 export async function listTime(
   orgId: string,
   viewer: Viewer,
-  query: { from: string; to: string; memberId?: string },
-): Promise<{ entries: TimeEntry[]; running: TimeEntry | null }> {
+  query: {
+    from: string;
+    to: string;
+    memberId?: string;
+    month?: string;
+    today?: string;
+  },
+): Promise<TimeReport> {
   if (!isValidISODate(query.from) || !isValidISODate(query.to))
     throw new RequestError(400, "Choose valid dates.");
   const memberId = viewer.isAdmin ? query.memberId : viewer.teamMemberId;
@@ -130,8 +143,14 @@ export async function listTime(
     .where(
       and(
         eq(timeEntries.organizationId, orgId),
-        gte(timeEntries.date, query.from),
-        lte(timeEntries.date, query.to),
+        gte(
+          timeEntries.date,
+          query.month ? `${query.month.slice(0, 4)}-01-01` : query.from,
+        ),
+        lte(
+          timeEntries.date,
+          query.month ? `${query.month.slice(0, 4)}-12-31` : query.to,
+        ),
         memberId ? eq(timeEntries.memberId, memberId) : undefined,
       ),
     )
@@ -140,10 +159,45 @@ export async function listTime(
       asc(timeEntries.startTime),
       asc(timeEntries.id),
     );
-  return {
-    entries: rows.map(toEntry),
+  const entries = rows.map(toEntry);
+  const report: TimeReport = {
+    entries,
     running: await runningEntry(db, viewer.teamMemberId),
   };
+  if (query.month && query.today) {
+    if (!isValidISODate(query.today) || !isValidISODate(`${query.month}-01`))
+      throw new RequestError(400, "Choose valid dates.");
+    report.todayWorked = (
+      await entriesOn(db, viewer.teamMemberId, query.today)
+    ).reduce((total, entry) => total + entryMinutes(entry), 0);
+    const state = await loadState(orgId);
+    report.balances = {};
+    report.targets = {};
+    for (const member of state.team) {
+      if (memberId && member.id !== memberId) continue;
+      report.balances[member.id] = balancesFor(
+        member,
+        state,
+        entries,
+        query.month,
+        query.today,
+      );
+      const targets: Record<string, number | null> = {};
+      for (
+        let date: string = `${query.month}-01`;
+        date.startsWith(query.month);
+        date = addDaysISO(date, 1)
+      )
+        targets[date] = targetMinutes(member, state.absences, date);
+      targets[query.today] = targetMinutes(member, state.absences, query.today);
+      report.targets[member.id] = targets;
+    }
+  }
+  if (query.month)
+    report.entries = entries.filter((entry) =>
+      entry.date.startsWith(query.month ?? ""),
+    );
+  return report;
 }
 
 export async function createEntry(

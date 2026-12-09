@@ -2,12 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
 import { addDaysISO } from "../../shared/dates";
-import {
-  entryMinutes,
-  formatMinutes,
-  summarizeTime,
-  targetMinutes,
-} from "../../shared/timesheet";
+import { entryMinutes, formatMinutes } from "../../shared/timesheet";
 import type { MaintenanceState, TimeEntry } from "../../shared/types";
 import {
   Badge,
@@ -56,60 +51,6 @@ function lastDayOfMonth(month: string): string {
 function runningMinutes(entry: TimeEntry, now: Date): number {
   const started = new Date(`${entry.date}T${entry.startTime}:00`);
   return Math.max(0, Math.floor((now.getTime() - started.getTime()) / 60_000));
-}
-
-interface Balances {
-  monthWorked: number;
-  monthTarget: number | null;
-  monthBalance: number | null;
-  yearBalance: number | null;
-  trackingSince: string | null;
-}
-
-/**
- * Balances count from the first tracked day of the year through yesterday, so
- * days before someone started tracking and today's unfinished work don't count.
- */
-function balancesFor(
-  member: Member,
-  state: MaintenanceState,
-  entries: TimeEntry[],
-  month: string,
-  today: string,
-): Balances {
-  const own = entries.filter((entry) => entry.memberId === member.id);
-  const year = month.slice(0, 4);
-  const monthStart = `${month}-01`;
-  const monthEnd = lastDayOfMonth(month);
-  const monthWorked = own
-    .filter((entry) => entry.date >= monthStart && entry.date <= monthEnd)
-    .reduce((total, entry) => total + entryMinutes(entry), 0);
-  const trackingSince = own.length
-    ? own.map((entry) => entry.date).sort()[0]
-    : null;
-  const yesterday = addDaysISO(today, -1);
-  if (!trackingSince)
-    return {
-      monthWorked,
-      monthTarget: null,
-      monthBalance: null,
-      yearBalance: null,
-      trackingSince,
-    };
-  const clip = (from: string, to: string) => {
-    const start = from > trackingSince ? from : trackingSince;
-    const end = to < yesterday ? to : yesterday;
-    return summarizeTime(member, state.absences, entries, start, end);
-  };
-  const monthSummary = clip(monthStart, monthEnd);
-  const yearSummary = clip(`${year}-01-01`, `${year}-12-31`);
-  return {
-    monthWorked,
-    monthTarget: monthSummary.targetMinutes,
-    monthBalance: monthSummary.balanceMinutes,
-    yearBalance: yearSummary.balanceMinutes,
-    trackingSince,
-  };
 }
 
 function signed(minutes: number | null): string {
@@ -245,10 +186,15 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   const [now, setNow] = useState(() => new Date());
   const year = month.slice(0, 4);
   const query = useQuery({
-    queryKey: ["time", org, year],
+    queryKey: ["time", org, month, today, state.revision],
     queryFn: () =>
-      fetchTime(org, { from: `${year}-01-01`, to: `${year}-12-31` }),
-    refetchInterval: 60_000,
+      fetchTime(org, {
+        from: `${month}-01`,
+        to: lastDayOfMonth(month),
+        month,
+        today,
+      }),
+    staleTime: 30_000,
   });
 
   useEffect(() => {
@@ -263,9 +209,6 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
       member.active || entries.some((entry) => entry.memberId === member.id),
   );
   const member = state.team.find((candidate) => candidate.id === memberId);
-  const self = state.team.find(
-    (candidate) => candidate.id === viewer.teamMemberId,
-  );
 
   async function act(action: () => Promise<unknown>, message: string | null) {
     setBusy(true);
@@ -286,13 +229,11 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
     }
   }
 
-  const todayEntries = entries.filter(
-    (entry) => entry.memberId === viewer.teamMemberId && entry.date === today,
-  );
   const todayWorked =
-    todayEntries.reduce((total, entry) => total + entryMinutes(entry), 0) +
+    (query.data?.todayWorked ?? 0) +
     (running ? runningMinutes(running, now) : 0);
-  const todayTarget = self ? targetMinutes(self, state.absences, today) : null;
+  const todayTarget =
+    query.data?.targets?.[viewer.teamMemberId]?.[today] ?? null;
 
   const monthStart = `${month}-01`;
   const monthEnd = lastDayOfMonth(month);
@@ -309,9 +250,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
         left.startTime.localeCompare(right.startTime),
     );
   const days = [...new Set(shown.map((entry) => entry.date))];
-  const balances = member
-    ? balancesFor(member, state, entries, month, today)
-    : null;
+  const balances = member ? query.data?.balances?.[member.id] : null;
 
   return (
     <>
@@ -585,13 +524,8 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                 ]}
               >
                 {members.map((candidate) => {
-                  const row = balancesFor(
-                    candidate,
-                    state,
-                    entries,
-                    month,
-                    today,
-                  );
+                  const row = query.data?.balances?.[candidate.id];
+                  if (!row) return null;
                   return (
                     <Row key={candidate.id}>
                       <Cell strong>{candidate.name}</Cell>
@@ -653,7 +587,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                   0,
                 );
                 const target = member
-                  ? targetMinutes(member, state.absences, date)
+                  ? (query.data?.targets?.[member.id]?.[date] ?? null)
                   : null;
                 return (
                   <ListSection
