@@ -51,7 +51,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
     "drizzle-kit": "^0.31.11",
-    "knip": "6.54.0",
+    "knip": "6.55.0",
     "postgres": "^4.2.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
