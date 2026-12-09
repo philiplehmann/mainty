@@ -198,3 +198,9 @@ Locally, Vite and Elysia run as separate processes for HMR and API service. In t
 ## Operational checks
 
 `GET /health` checks process liveness. `GET /ready` checks PostgreSQL and returns 503 when unavailable; use it for deployment readiness. Receipt storage is optional and does not gate readiness. API responses include `x-request-id`; request logs include that identifier, method, path, status and duration without query strings or bodies.
+
+## Kubernetes
+
+Use the [Helm chart](charts/mainty/README.md) to deploy Mainty with a migration
+init container. GitHub Pages publishes the chart repository at
+https://philiplehmann.github.io/mainty/charts.

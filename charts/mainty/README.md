@@ -1,0 +1,42 @@
+# Mainty Helm chart
+
+The existing GitHub Pages workflow publishes this chart at
+https://philiplehmann.github.io/mainty/charts on pushes to main.
+The website remains at the Pages root. The repository contains the current
+chart version; bump Chart.yaml's version when changing the chart.
+
+Provide an external PostgreSQL database, an OIDC provider, and an S3 bucket.
+Create a Kubernetes Secret in the release namespace with DATABASE_URL,
+BETTER_AUTH_SECRET (at least 32 random characters), OIDC_CLIENT_SECRET,
+S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY.
+
+Example values (replace the endpoints for your installation):
+
+```yaml
+existingSecret: mainty
+env:
+  BETTER_AUTH_URL: https://mainty.example.com
+  OIDC_PROVIDER_ID: maintenance-oidc
+  OIDC_ISSUER: https://auth.example.com/realms/maintenance
+  OIDC_DOMAIN: example.com
+  OIDC_CLIENT_ID: maintenance-planner
+  S3_ENDPOINT: https://s3.example.com
+  S3_REGION: us-east-1
+  S3_BUCKET: receipts
+```
+
+```sh
+helm repo add mainty https://philiplehmann.github.io/mainty/charts
+helm repo update
+helm upgrade --install mainty mainty/mainty -f values.yaml
+```
+
+Route your ingress or gateway to the release's ClusterIP Service on port 80.
+Set image.tag to select a published application image; the default is appVersion.
+
+Each Pod runs the bundled migration command in an init container using the
+same image as the server. Failed migrations prevent the server from starting;
+Kubernetes retries the init container. The migration runner serializes concurrent
+replicas using a PostgreSQL advisory lock. Schema changes must remain compatible
+with old replicas during rolling upgrades. Database and object storage lifecycle
+are managed outside this chart.
