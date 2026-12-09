@@ -1,7 +1,6 @@
 import { getRouteApi } from "@tanstack/react-router";
-import { useMemo } from "react";
 import { absenceTypeLabel } from "../../shared/availability";
-import { addDaysISO, buildPlan, getMondayISO } from "../../shared/scheduler";
+import { addDaysISO, getMondayISO } from "../../shared/dates";
 import type { MaintenanceState, PlannedOccurrence } from "../../shared/types";
 import {
   Badge,
@@ -9,6 +8,7 @@ import {
   formatDate,
   Icon,
   Legend,
+  Notice,
   PageHeader,
   PeriodSwitcher,
   SectionHeading,
@@ -19,6 +19,7 @@ import {
   ToolbarField,
 } from "../components/ui";
 import { EVERYONE } from "../lib/search";
+import { usePlan } from "../lib/use-plan";
 import { useOrg } from "../org/context";
 import {
   activeMembers,
@@ -54,10 +55,16 @@ export function PlanView() {
       replace: true,
     });
   const members = activeMembers(state);
-  const currentPlan = useMemo(
-    () => buildPlan(state, selectedWeek, 1),
-    [state, selectedWeek],
-  );
+  const planQuery = usePlan(selectedWeek, 1);
+  const currentPlan = planQuery.data?.plan ?? [];
+  if (planQuery.isPending) return <Notice>Loading schedule…</Notice>;
+  if (planQuery.isError)
+    return (
+      <Notice>
+        Could not load the schedule.{" "}
+        <Button onClick={() => void planQuery.refetch()}>Retry</Button>
+      </Notice>
+    );
   const visiblePlan =
     planMemberFilter === EVERYONE
       ? currentPlan

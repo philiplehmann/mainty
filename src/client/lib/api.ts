@@ -7,6 +7,7 @@ import type {
   MaintenanceState,
   OrganizationSummary,
   OrgRole,
+  PlannedOccurrence,
   TimeEntry,
   Viewer,
 } from "../../shared/types";
@@ -319,5 +320,15 @@ export function reviewAbsence(
     orgPath(org, `/absences/${encodeURIComponent(absenceId)}/review`),
     "POST",
     review,
+  );
+}
+
+export function fetchPlan(
+  org: string,
+  start: string,
+  weeks: number,
+): Promise<{ plan: PlannedOccurrence[] }> {
+  return request(
+    orgPath(org, `/plan?start=${encodeURIComponent(start)}&weeks=${weeks}`),
   );
 }

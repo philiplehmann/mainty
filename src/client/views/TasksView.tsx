@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { getMondayISO } from "../../shared/scheduler";
+import { getMondayISO } from "../../shared/dates";
 import type {
   AssignmentPolicy,
   MaintenanceState,

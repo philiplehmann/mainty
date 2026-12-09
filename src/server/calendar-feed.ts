@@ -1,9 +1,9 @@
 import { isEffective } from "../shared/absence-review";
 import { absenceTypeLabel } from "../shared/availability";
 import { addDaysISO, daysBetweenISO } from "../shared/dates";
-import { buildPlan } from "../shared/scheduler";
 import type { MaintenanceState } from "../shared/types";
 import type { CalendarEvent } from "./ical";
+import { buildPlan } from "./scheduler";
 
 const PAST_DAYS = 28;
 const FUTURE_WEEKS = 26;

@@ -8,7 +8,7 @@ import {
   absenceTypes,
   vacationDaysUsed,
 } from "../../shared/availability";
-import { addDaysISO } from "../../shared/scheduler";
+import { addDaysISO } from "../../shared/dates";
 import {
   type Absence,
   type AbsenceMessage,
@@ -25,6 +25,7 @@ import {
   reviewAbsence,
   sendChange,
 } from "../lib/api";
+import { usePlan } from "../lib/use-plan";
 import { canManageMember, useOrg } from "../org/context";
 import {
   absenceHours,
@@ -423,10 +424,17 @@ function AbsenceCard({
   const canManage = canManageMember(viewer, absence.memberId);
   const canDiscuss = canManage && messages !== undefined;
   const [open, setOpen] = useState(false);
+  const planQuery = usePlan(
+    horizon.start,
+    12,
+    absence.status !== "rejected" &&
+      absence.endDate >= horizon.start &&
+      absence.startDate <= horizon.end,
+  );
   const impacts =
     absence.status === "rejected"
       ? 0
-      : horizon.plan.filter(
+      : (planQuery.data?.plan ?? []).filter(
           (item) =>
             item.unavailableMemberId === absence.memberId &&
             item.absenceType !== null &&

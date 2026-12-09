@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { addDaysISO, buildPlan, getMondayISO } from "../../shared/scheduler";
+import { useEffect, useState } from "react";
+import { addDaysISO, getMondayISO } from "../../shared/dates";
 import type {
   MaintenanceState,
   OrganizationSummary,
@@ -71,10 +71,6 @@ export function OrgApp({
   }, [toast]);
 
   const horizonStart = getMondayISO(today);
-  const horizonPlan = useMemo(
-    () => buildPlan(state, horizonStart, 12),
-    [state, horizonStart],
-  );
 
   async function run(request: ChangeRequest, message: string) {
     setSaving(true);
@@ -139,7 +135,6 @@ export function OrgApp({
     horizon: {
       start: horizonStart,
       end: addDaysISO(horizonStart, 12 * 7 - 1),
-      plan: horizonPlan,
     },
     notify,
     run,
