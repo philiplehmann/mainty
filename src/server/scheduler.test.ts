@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { weeklySchedule } from "./availability";
-import { buildPlan, taskOccursOn } from "./scheduler";
+import { weeklySchedule } from "../shared/availability";
 import type {
   AbsenceType,
   MaintenanceState,
   Weekday,
   WorkSchedule,
-} from "./types";
+} from "../shared/types";
+import { buildPlan, taskOccursOn } from "./scheduler";
 
 const everyDay: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
 

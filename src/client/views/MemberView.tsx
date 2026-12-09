@@ -40,6 +40,7 @@ import {
   TextLink,
 } from "../components/ui";
 import { orgPath, sendChange, setMemberRole } from "../lib/api";
+import { usePlan } from "../lib/use-plan";
 import { canManageMember, useOrg } from "../org/context";
 import { dateRange, formatAmount, readAmount, roleLabels } from "../org/format";
 
@@ -488,7 +489,8 @@ function TeamsPanel({ person }: { person: Member }) {
 
 function UpcomingTasksPanel({ person }: { person: Member }) {
   const { org, today, horizon } = useOrg();
-  const upcoming = horizon.plan
+  const planQuery = usePlan(horizon.start, 12);
+  const upcoming = (planQuery.data?.plan ?? [])
     .filter((item) => item.assignedMemberId === person.id && item.date >= today)
     .slice(0, 8);
   return (
@@ -496,7 +498,14 @@ function UpcomingTasksPanel({ person }: { person: Member }) {
       title="Upcoming tasks"
       subtitle="The next assignments in the 12-week plan, including absence cover."
     >
-      {upcoming.length ? (
+      {planQuery.isPending ? (
+        <Hint>Loading upcoming tasks…</Hint>
+      ) : planQuery.isError ? (
+        <Notice>
+          Could not load upcoming tasks.{" "}
+          <Button onClick={() => void planQuery.refetch()}>Retry</Button>
+        </Notice>
+      ) : upcoming.length ? (
         <ItemList label="Upcoming tasks">
           {upcoming.map((item) => (
             <Item

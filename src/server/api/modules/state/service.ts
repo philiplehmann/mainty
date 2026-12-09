@@ -1,7 +1,7 @@
 import { withReview } from "../../../../shared/absence-review";
-import { taskOccursOn } from "../../../../shared/scheduler";
 import type { Actor, MaintenanceState, Viewer } from "../../../../shared/types";
 import { loadState, saveState } from "../../../db/repository";
+import { taskOccursOn } from "../../../scheduler";
 
 export type Rejection = { status: 400 | 403 | 404; body: { error: string } };
 

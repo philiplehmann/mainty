@@ -2,7 +2,6 @@ import { createContext, useContext } from "react";
 import type {
   MaintenanceState,
   OrganizationSummary,
-  PlannedOccurrence,
   Viewer,
 } from "../../shared/types";
 import type { ViewProps } from "../views/shared";
@@ -24,7 +23,7 @@ export interface OrgContextValue {
   /** True while a change is being saved. */
   saving: boolean;
   /** The 12 weeks from this week's Monday, for impact previews. */
-  horizon: { start: string; end: string; plan: PlannedOccurrence[] };
+  horizon: { start: string; end: string };
   notify: (message: string, error?: boolean) => void;
   /** Runs a state-changing request; resolves true when the change was saved. */
   run: (request: ChangeRequest, message: string) => Promise<boolean>;

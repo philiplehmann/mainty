@@ -7,11 +7,7 @@ import {
   validateWorkSchedule,
   workingWindowsOn,
 } from "../../shared/availability";
-import {
-  addDaysISO,
-  getMondayISO,
-  getWeekdayIndex,
-} from "../../shared/scheduler";
+import { addDaysISO, getMondayISO, getWeekdayIndex } from "../../shared/dates";
 import type {
   Absence,
   MaintenanceState,
