@@ -1,0 +1,18 @@
+replicaCount: 1
+image:
+  repository: philiplehmann/mainty
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+# Required: existing Secret containing DATABASE_URL, BETTER_AUTH_SECRET,
+# OIDC_CLIENT_SECRET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY.
+existingSecret: ""
+# Non-secret application environment variables. See README.md.
+env: {}
+service:
+  port: 80
+resources: {}
+migrationResources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
