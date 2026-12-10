@@ -23,10 +23,10 @@ function entry(page: Page, range: string) {
   return page.getByRole("article", { name: `${today} ${range}` });
 }
 
-test("a team member starts and stops the timer and corrects time by hand", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("a team member starts and stops the timer and corrects time by hand", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await page.clock.install({ time: new Date(`${today}T08:00:00`) });
   await page.reload();
   await openPage(page, "Time tracking");
@@ -98,11 +98,11 @@ test("a team member starts and stops the timer and corrects time by hand", async
   expect(status).toBe(403);
 });
 
-test("a team member submits an expense with a receipt and an administrator reimburses it", async ({
-  browser,
-}) => {
+test("a team member submits an expense with a receipt and an administrator reimburses it", {
+  tag: "@admin",
+}, async ({ browser }) => {
   const member = await browser.newPage();
-  await signIn(member, "member@example.com", "member123");
+  await signIn(member, "member");
   await openPage(member, "Expenses");
   const form = member.getByRole("form", { name: "Submit an expense" });
   await form.getByLabel("Amount").fill("12.50");
@@ -141,7 +141,7 @@ test("a team member submits an expense with a receipt and an administrator reimb
   expect(Buffer.from(await download.body())).toEqual(png);
 
   const admin = await browser.newPage();
-  await signIn(admin, "admin@example.com", "admin123");
+  await signIn(admin, "admin");
   await openPage(admin, "Expenses");
   const adminRow = admin.getByRole("article", {
     name: /Playwright Member · CHF\s12\.50/,
@@ -205,21 +205,37 @@ test("a team member submits an expense with a receipt and an administrator reimb
   await admin.close();
 });
 
-test("administrators read the audit log; team members cannot", async ({
-  browser,
-}) => {
+test("administrators read the audit log; team members cannot", {
+  tag: "@admin",
+}, async ({ browser }) => {
   const admin = await browser.newPage();
-  await signIn(admin, "admin@example.com", "admin123");
+  await signIn(admin, "admin");
+  // Administrators track their own time too; it shows up in the log.
+  for (const [action, time] of [
+    ["start", "06:00"],
+    ["stop", "06:30"],
+  ])
+    expect(
+      await admin.evaluate(
+        ({ action, body }) =>
+          fetch(`/api/orgs/playwright-org/time/${action}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }).then((response) => response.status),
+        { action, body: { date: today, time } },
+      ),
+    ).toBe(200);
   await openPage(admin, "Audit log");
   const log = admin.getByRole("list", { name: "Audit log" });
   await expect(log).toContainText(
     "Marked as reimbursed the expense of CHF 12.50 for Playwright Member",
   );
-  await expect(log).toContainText("Started the timer for Playwright Member");
+  await expect(log).toContainText("Started the timer for Playwright Manager");
 
   await admin.getByLabel("Show").selectOption("expense");
   await expect(log.getByRole("listitem").first()).toContainText(
-    "by Playwright Admin",
+    "by Playwright Manager",
   );
   await expect(log).not.toContainText("Started the timer");
   const approval = log
@@ -243,7 +259,7 @@ test("administrators read the audit log; team members cannot", async ({
   await admin.close();
 
   const member = await browser.newPage();
-  await signIn(member, "member@example.com", "member123");
+  await signIn(member, "member");
   await expect(member.getByRole("link", { name: "Audit log" })).toHaveCount(0);
   const status = await member.evaluate(() =>
     fetch("/api/orgs/playwright-org/audit").then((response) => response.status),
@@ -252,12 +268,12 @@ test("administrators read the audit log; team members cannot", async ({
   await member.close();
 });
 
-test("bank details and finance settings feed payment and accounting files", async ({
-  browser,
-}) => {
+test("bank details and finance settings feed payment and accounting files", {
+  tag: "@admin",
+}, async ({ browser }) => {
   const memberIban = "CH56 0483 5012 3456 7800 9";
   const member = await browser.newPage();
-  await signIn(member, "member@example.com", "member123");
+  await signIn(member, "member");
   await member.goto("/o/playwright-org/members/playwright-member");
   const bank = member.getByRole("form", { name: "Bank details" });
   await bank.getByLabel("IBAN").fill("CH56 0483 5012 3456 7800 8");
@@ -290,7 +306,7 @@ test("bank details and finance settings feed payment and accounting files", asyn
   expect((await member.request.get(`${api}/finance`)).status()).toBe(403);
 
   const admin = await browser.newPage();
-  await signIn(admin, "admin@example.com", "admin123");
+  await signIn(admin, "admin");
   await admin.goto("/o/playwright-org/settings");
   const finance = admin.getByRole("form", { name: "Finance settings" });
   await finance
@@ -364,4 +380,78 @@ test("bank details and finance settings feed payment and accounting files", asyn
   expect(audit).not.toContain("CH5604835012345678009");
   await member.close();
   await admin.close();
+});
+
+test("a team member edits and removes a pending expense", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
+  await openPage(page, "Expenses");
+  const form = page.getByRole("form", { name: "Submit an expense" });
+  await form.getByLabel("Amount").fill("7.20");
+  await form.getByLabel("Comment").fill("Cable ties");
+  await form.getByLabel("Receipt").setInputFiles({
+    name: "ties.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await form.getByRole("button", { name: "Submit expense" }).click();
+  await expect(page.getByRole("status").last()).toHaveText(
+    "Expense submitted.",
+  );
+
+  await page
+    .getByRole("article", { name: /Playwright Member · CHF\s7\.20/ })
+    .getByRole("button", { name: "Edit expense" })
+    .click();
+  const edit = page.getByRole("form", { name: "Edit expense" });
+  await edit.getByLabel("Amount").fill("8.40");
+  await edit.getByRole("button", { name: "Save expense" }).click();
+  await expect(page.getByRole("status").last()).toHaveText("Expense updated.");
+  const edited = page.getByRole("article", {
+    name: /Playwright Member · CHF\s8\.40/,
+  });
+  await expect(edited).toContainText("Pending");
+
+  page.once("dialog", (confirm) => void confirm.accept());
+  await edited.getByRole("button", { name: "Remove expense" }).click();
+  await expect(page.getByRole("status").last()).toHaveText("Expense removed.");
+  await expect(edited).toHaveCount(0);
+});
+
+test("an administrator records and reviews a colleague's time", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
+  await openPage(page, "Time tracking");
+  await expect(
+    page.getByRole("table", { name: /^Team · / }).getByRole("row", {
+      name: /Playwright Member/,
+    }),
+  ).toBeVisible();
+
+  await page.getByLabel("Person").selectOption("playwright-member");
+  await expect(page).toHaveURL(/[?&]member=playwright-member\b/);
+  await expect(
+    page.getByText("Playwright Member has no weekly hours yet."),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Add time" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add time" });
+  await dialog.getByLabel("Person").selectOption("playwright-member");
+  await dialog.getByLabel("Date").fill(today);
+  await dialog.getByLabel("Start").fill("05:00");
+  await dialog.getByLabel("End").fill("05:45");
+  await dialog.getByLabel("What was done (optional)").fill("Night call-out");
+  await dialog.getByRole("button", { name: "Save time" }).click();
+  await expect(page.getByRole("status").last()).toHaveText("Time added.");
+  const added = entry(page, "05:00–05:45");
+  await expect(added).toContainText("Night call-out");
+
+  page.once("dialog", (confirm) => void confirm.accept());
+  await added.getByRole("button", { name: "Remove time" }).click();
+  await expect(page.getByRole("status").last()).toHaveText(
+    "Time entry removed.",
+  );
+  await expect(added).toHaveCount(0);
 });

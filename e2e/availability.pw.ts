@@ -126,10 +126,10 @@ async function openOwnSchedule(page: Page) {
   });
 }
 
-test("an administrator records military service and the plan shows typed cover", async ({
-  page,
-}) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("an administrator records military service and the plan shows typed cover", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
   await resetSchedule(page);
   const wednesday = addDays(weekStart(2), 2);
 
@@ -146,7 +146,7 @@ test("an administrator records military service and the plan shows typed cover",
   });
   await expect(row).toContainText("Refresher course");
   // Absences recorded by an administrator need no approval.
-  await expect(row).toContainText("Approved by Playwright Admin");
+  await expect(row).toContainText("Approved by Playwright Manager");
 
   await openWeek(page, 2);
   await expect(occurrence(page, wednesday, dailyTask)).toContainText(
@@ -161,10 +161,10 @@ test("an administrator records military service and the plan shows typed cover",
   );
 });
 
-test("a team member records a sick day, changes it to a holiday and removes it", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("a team member records a sick day, changes it to a holiday and removes it", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await resetSchedule(page);
   const tuesday = addDays(weekStart(3), 1);
   const wednesday = addDays(tuesday, 1);
@@ -210,10 +210,10 @@ test("a team member records a sick day, changes it to a holiday and removes it",
   await expectAssignee(page, tuesday, dailyTask, "Playwright Member");
 });
 
-test("working hours hand a timed task outside them to cover", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("working hours hand a timed task outside them to cover", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await resetSchedule(page);
   const monday = weekStart(4);
 
@@ -244,10 +244,10 @@ test("working hours hand a timed task outside them to cover", async ({
   await expectAssignee(page, monday, dailyTask, "Playwright Member");
 });
 
-test("a partial-day holiday covers only its hours and counts toward the yearly limit", async ({
-  page,
-}) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("a partial-day holiday covers only its hours and counts toward the yearly limit", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
   await resetSchedule(page);
   const monday = weekStart(8);
   const sameYear = monday.slice(0, 4) === today.slice(0, 4);
@@ -306,10 +306,10 @@ test("a partial-day holiday covers only its hours and counts toward the yearly l
   await expect(page.getByRole("status")).toHaveText("Team member updated.");
 });
 
-test("hours over a date range apply on every day, picked in the calendar", async ({
-  page,
-}) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("hours over a date range apply on every day, picked in the calendar", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
   await resetSchedule(page);
   const firstMonday = weekStart(9);
   const secondMonday = weekStart(10);
@@ -365,10 +365,10 @@ test("hours over a date range apply on every day, picked in the calendar", async
   await expect(row).toHaveCount(0);
 });
 
-test("alternating-week patterns decide which weeks someone works", async ({
-  page,
-}) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("alternating-week patterns decide which weeks someone works", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
   await resetSchedule(page);
   const weekA = weekStart(5);
   const weekB = weekStart(6);
@@ -404,10 +404,10 @@ test("alternating-week patterns decide which weeks someone works", async ({
   await expectAssignee(page, addDays(weekB, 4), dailyTask, "Playwright Member");
 });
 
-test("calendar changes add a day off and an extra working day", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("calendar changes add a day off and an extra working day", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await resetSchedule(page);
   const thursday = addDays(weekStart(7), 3);
   const saturday = addDays(weekStart(7), 5);
@@ -456,10 +456,10 @@ test("calendar changes add a day off and an extra working day", async ({
   );
 });
 
-test("team members cannot change a colleague's schedule or absences", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("team members cannot change a colleague's schedule or absences", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await openMember(page, "cover-member");
   await expect(
     page.getByRole("button", { name: "Edit working schedule" }),
@@ -527,10 +527,10 @@ test("team members cannot change a colleague's schedule or absences", async ({
   });
 });
 
-test("the API rejects malformed schedules, absences and plan data", async ({
-  page,
-}) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("the API rejects malformed schedules, absences and plan data", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
   const statuses = await page.evaluate(async (id) => {
     const send = (path: string, method: string, body: unknown) =>
       fetch(path, {

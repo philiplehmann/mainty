@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./auth";
 
-test("a forgotten timer keeps running until its end time is reviewed", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("a forgotten timer keeps running until its end time is reviewed", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await page.clock.install({ time: new Date("2026-04-10T08:00:00") });
   await page.getByRole("link", { name: "Time tracking", exact: true }).click();
   await page.getByRole("button", { name: "Start timer" }).click();

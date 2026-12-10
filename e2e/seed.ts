@@ -17,9 +17,10 @@ await sql`
 	VALUES ('playwright-member', 'playwright-org', 'Playwright Member', 'member@example.com', 'member', true, 0, NULL),
 		('cover-member', 'playwright-org', 'Cover Colleague', NULL, 'member', true, 1, NULL),
 		('playwright-admin', 'playwright-org', 'Playwright Admin', 'admin@example.com', 'owner', true, 2, 'seed-admin-user'),
+		('playwright-manager', 'playwright-org', 'Playwright Manager', 'manager@example.com', 'admin', true, 3, NULL),
 		('other-colleague', 'other-org', 'Other Colleague', NULL, 'member', true, 0, NULL)
 	ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email,
-	active = true, sort_order = EXCLUDED.sort_order
+	role = EXCLUDED.role, active = true, sort_order = EXCLUDED.sort_order
 `;
 // Playwright Member works Mon–Fri; the colleague works every day so they can always cover.
 await sql`

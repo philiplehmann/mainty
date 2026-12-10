@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { signIn } from "./auth";
+import { accounts, signIn } from "./auth";
 
 const org = "/o/playwright-org";
 
@@ -19,43 +19,46 @@ async function navigate(page: Page, link: string, heading = link) {
   ).toHaveAttribute("aria-current", "page");
 }
 
-test("administrators reach every page from the sidebar", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await signIn(page, "admin@example.com", "admin123");
-  for (const [link, heading] of [
-    ["Tasks & groups"],
-    ["Members"],
-    ["Teams"],
-    ["Absence requests"],
-    ["Time tracking"],
-    ["Expenses"],
-    ["Audit log"],
-    ["Organization"],
-    ["Plan ahead", "Maintenance plan"],
-  ] as const)
-    await navigate(page, link, heading);
+for (const role of ["owner", "admin"] as const)
+  test(`the ${role} reaches every page from the sidebar`, {
+    tag: `@${role}`,
+  }, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await signIn(page, role);
+    for (const [link, heading] of [
+      ["Tasks & groups"],
+      ["Members"],
+      ["Teams"],
+      ["Absence requests"],
+      ["Time tracking"],
+      ["Expenses"],
+      ["Audit log"],
+      ["Organization"],
+      ["Plan ahead", "Maintenance plan"],
+    ] as const)
+      await navigate(page, link, heading);
 
-  // "My profile" opens the viewer's own member page on its first tab.
-  await page.getByRole("link", { name: /My profile/ }).click();
-  await page.waitForURL(`**${org}/members/playwright-admin`);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Playwright Admin" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Profile & settings" }),
-  ).toHaveAttribute("aria-current", "page");
-  // The calendar subscription is only offered on your own page.
-  await expect(
-    page.getByRole("textbox", { name: "Calendar subscription URL" }),
-  ).toBeVisible();
-  expect(errors).toEqual([]);
-});
+    // "My profile" opens the viewer's own member page on its first tab.
+    await page.getByRole("link", { name: /My profile/ }).click();
+    await page.waitForURL(`**${org}/members/${accounts[role].memberId}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: accounts[role].name }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Profile & settings" }),
+    ).toHaveAttribute("aria-current", "page");
+    // The calendar subscription is only offered on your own page.
+    await expect(
+      page.getByRole("textbox", { name: "Calendar subscription URL" }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 
-test("team members don't see or reach administration pages", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("team members don't see or reach administration pages", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav.getByRole("link", { name: "Audit log" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Organization" })).toHaveCount(0);
@@ -101,11 +104,11 @@ test("team members don't see or reach administration pages", async ({
   ).toBeVisible();
 });
 
-test("an administrator adds a member and manages them on their page", async ({
-  page,
-}) => {
+test("an administrator adds a member and manages them on their page", {
+  tag: "@admin",
+}, async ({ page }) => {
   const name = `New Hire ${Date.now()}`;
-  await signIn(page, "admin@example.com", "admin123");
+  await signIn(page, "admin");
   await navigate(page, "Members");
   await page.getByLabel("New member name").fill(name);
   await page
@@ -172,11 +175,11 @@ test("an administrator adds a member and manages them on their page", async ({
   await expect(card).toBeVisible();
 });
 
-test("teams are created, linked to members, edited and deleted", async ({
-  page,
-}) => {
+test("teams are created, linked to members, edited and deleted", {
+  tag: "@admin",
+}, async ({ page }) => {
   const name = `Night shift ${Date.now()}`;
-  await signIn(page, "admin@example.com", "admin123");
+  await signIn(page, "admin");
   await navigate(page, "Teams");
   await page.getByRole("button", { name: "New team" }).click();
   const dialog = page.getByRole("dialog", { name: "Create a team" });
@@ -213,13 +216,13 @@ test("teams are created, linked to members, edited and deleted", async ({
   await expect(page.getByRole("article", { name })).toHaveCount(0);
 });
 
-test("groups and tasks are created and removed on the tasks page", async ({
-  page,
-}) => {
+test("groups and tasks are created and removed on the tasks page", {
+  tag: "@admin",
+}, async ({ page }) => {
   const stamp = Date.now();
   const group = `Weekly rounds ${stamp}`;
   const task = `Check the boiler ${stamp}`;
-  await signIn(page, "admin@example.com", "admin123");
+  await signIn(page, "admin");
   await navigate(page, "Tasks & groups");
 
   await page.getByRole("button", { name: "New group" }).click();
@@ -262,8 +265,10 @@ test("groups and tasks are created and removed on the tasks page", async ({
   await expect(standalone).toHaveCount(0);
 });
 
-test("absence requests filter by status, person and date", async ({ page }) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("absence requests filter by status, person and date", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
   const today = new Date().toISOString().slice(0, 10);
   const year = Number(today.slice(0, 4));
   const past = `${year - 1}-03-02`;
@@ -355,10 +360,10 @@ test("absence requests filter by status, person and date", async ({ page }) => {
     );
 });
 
-test("the plan keeps the chosen week and person in the URL", async ({
-  page,
-}) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("the plan keeps the chosen week and person in the URL", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
   await page.getByRole("button", { name: "Next week" }).click();
   await expect(page).toHaveURL(/[?&]week=\d{4}-\d{2}-\d{2}/);
   const week = new URL(page.url()).searchParams.get("week");
@@ -375,9 +380,9 @@ test("the plan keeps the chosen week and person in the URL", async ({
   await expect(page.getByRole("button", { name: "Today" })).toHaveCount(0);
 });
 
-test("the layout works on a phone", async ({ page }) => {
+test("the layout works on a phone", { tag: "@member" }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(page, "member@example.com", "member123");
+  await signIn(page, "member");
   for (const path of [
     "",
     "/tasks",
