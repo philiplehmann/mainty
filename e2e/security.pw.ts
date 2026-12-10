@@ -3,10 +3,10 @@ import { signIn } from "./auth";
 
 // Regression tests for the findings of the 2026-11-30 security audit.
 
-test("signed-in users can neither rename themselves nor register SSO providers", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("signed-in users can neither rename themselves nor register SSO providers", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   const statuses = await page.evaluate(async () => {
     const post = (path: string, body: unknown) =>
       fetch(path, {
@@ -34,11 +34,11 @@ test("signed-in users can neither rename themselves nor register SSO providers",
   expect(statuses).toEqual({ rename: 404, registerProvider: 403 });
 });
 
-test("unlinking an account revokes the calendar feed URL it was given", async ({
-  browser,
-}) => {
+test("unlinking an account revokes the calendar feed URL it was given", {
+  tag: "@admin",
+}, async ({ browser }) => {
   const member = await browser.newPage();
-  await signIn(member, "member@example.com", "member123");
+  await signIn(member, "member");
   const feedPath = () =>
     member.evaluate(async () => {
       const response = await fetch("/api/orgs/playwright-org/calendar-link");
@@ -54,7 +54,7 @@ test("unlinking an account revokes the calendar feed URL it was given", async ({
   expect(await feedStatus(issued)).toBe(200);
 
   const admin = await browser.newPage();
-  await signIn(admin, "admin@example.com", "admin123");
+  await signIn(admin, "admin");
   const unlinked = await admin.evaluate(() =>
     fetch("/api/orgs/playwright-org/team/playwright-member/unlink", {
       method: "POST",
@@ -73,9 +73,9 @@ test("unlinking an account revokes the calendar feed URL it was given", async ({
   await member.close();
 });
 
-test("plan saves cannot invent occurrence records or grow without bound", async ({
-  browser,
-}) => {
+test("plan saves cannot invent occurrence records or grow without bound", {
+  tag: "@admin",
+}, async ({ browser }) => {
   const savePlan = (page: import("@playwright/test").Page, patch: string) =>
     page.evaluate(async (code) => {
       const { state } = await fetch("/api/orgs/playwright-org/state").then(
@@ -93,7 +93,7 @@ test("plan saves cannot invent occurrence records or grow without bound", async 
     }, patch);
 
   const member = await browser.newPage();
-  await signIn(member, "member@example.com", "member123");
+  await signIn(member, "member");
   expect({
     // A record with nothing in it is not a completed occurrence.
     emptyRecord: await savePlan(
@@ -109,7 +109,7 @@ test("plan saves cannot invent occurrence records or grow without bound", async 
   await member.close();
 
   const admin = await browser.newPage();
-  await signIn(admin, "admin@example.com", "admin123");
+  await signIn(admin, "admin");
   expect({
     farPast: await savePlan(
       admin,
@@ -124,8 +124,10 @@ test("plan saves cannot invent occurrence records or grow without bound", async 
   await admin.close();
 });
 
-test("a plan save must be based on the latest revision", async ({ page }) => {
-  await signIn(page, "member@example.com", "member123");
+test("a plan save must be based on the latest revision", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   const statuses = await page.evaluate(async () => {
     const { state } = await fetch("/api/orgs/playwright-org/state").then(
       (response) => response.json(),
@@ -142,4 +144,30 @@ test("a plan save must be based on the latest revision", async ({ page }) => {
     };
   });
   expect(statuses).toEqual({ ahead: 409, behind: 409 });
+});
+
+test("resetting the calendar link retires the old one", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
+  await page.getByRole("link", { name: /My profile/ }).click();
+  const field = page.getByRole("textbox", {
+    name: "Calendar subscription URL",
+  });
+  await expect(field).toHaveValue(/^http/);
+  const before = await field.inputValue();
+  const feedStatus = (url: string) =>
+    page.evaluate(
+      (path) => fetch(path).then((response) => response.status),
+      new URL(url).pathname,
+    );
+
+  page.once("dialog", (confirm) => void confirm.accept());
+  await page.getByRole("button", { name: "Reset link" }).click();
+  await expect(
+    page.getByText("New calendar link created. The old link no longer works."),
+  ).toBeVisible();
+  await expect(field).not.toHaveValue(before);
+  expect(await feedStatus(before)).toBe(404);
+  expect(await feedStatus(await field.inputValue())).toBe(200);
 });

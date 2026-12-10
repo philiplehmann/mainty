@@ -44,15 +44,15 @@ function call(
   );
 }
 
-test("a requested absence is rejected with a message and then approved", async ({
-  page,
-}) => {
+test("a requested absence is rejected with a message and then approved", {
+  tag: "@admin",
+}, async ({ page }) => {
   const monday = addDays(thisMonday, 11 * 7);
   const tuesday = addDays(monday, 1);
   const name = `Playwright Member · Holiday · ${format(monday, { month: "short", day: "numeric" })} – ${format(tuesday, { month: "short", day: "numeric", year: "numeric" })}`;
 
   // The team member asks for two days off and writes to the administrators.
-  await signIn(page, "member@example.com", "member123");
+  await signIn(page, "member");
   await page.getByRole("link", { name: "My absences" }).click();
   await page.getByRole("button", { name: "Request time off" }).click();
   const form = page.getByRole("dialog").locator("form.absence-form");
@@ -98,7 +98,7 @@ test("a requested absence is rejected with a message and then approved", async (
 
   // The administrator sees the open request and rejects it with a reason.
   await page.context().clearCookies();
-  await signIn(page, "admin@example.com", "admin123");
+  await signIn(page, "admin");
   const nav = page.getByRole("link", { name: /^Absence requests/ });
   await expect(nav).toContainText(/\d/);
   await nav.click();
@@ -119,7 +119,7 @@ test("a requested absence is rejected with a message and then approved", async (
   // Rejected requests leave the pending list.
   await expect(card).toHaveCount(0);
   await page.getByRole("tab", { name: /^Rejected/ }).click();
-  await expect(card).toContainText("Rejected by Playwright Admin");
+  await expect(card).toContainText("Rejected by Playwright Manager");
 
   // A rejected absence doesn't hand the member's tasks to cover.
   await page.getByRole("link", { name: "Plan ahead" }).click();
@@ -146,16 +146,16 @@ test("a requested absence is rejected with a message and then approved", async (
 
   // The member sees the decision and the reason.
   await page.context().clearCookies();
-  await signIn(page, "member@example.com", "member123");
+  await signIn(page, "member");
   await page.getByRole("link", { name: "My absences" }).click();
   const own = page.getByRole("article", { name });
-  await expect(own).toContainText("Rejected by Playwright Admin");
+  await expect(own).toContainText("Rejected by Playwright Manager");
   await own.getByRole("button", { name: "Messages (2)" }).click();
   await expect(own).toContainText("Sorry, we're short-staffed that week.");
 
   // The administrator changes their mind and approves it from the member's page.
   await page.context().clearCookies();
-  await signIn(page, "admin@example.com", "admin123");
+  await signIn(page, "admin");
   await page.goto("/o/playwright-org/members/playwright-member/absences");
   const again = page.getByRole("article", { name });
   await again.getByRole("button", { name: "Messages (2)" }).click();
@@ -163,7 +163,7 @@ test("a requested absence is rejected with a message and then approved", async (
   await expect(page.getByRole("status")).toHaveText(
     "Absence approved for Playwright Member.",
   );
-  await expect(again).toContainText("Approved by Playwright Admin");
+  await expect(again).toContainText("Approved by Playwright Manager");
 
   page.once("dialog", (dialog) => void dialog.accept());
   await again.getByRole("button", { name: "Remove absence" }).click();

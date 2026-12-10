@@ -27,9 +27,9 @@ function call(
   );
 }
 
-test("loads the planner shell and renders sign-in when unauthenticated", async ({
-  page,
-}) => {
+test("loads the planner shell and renders sign-in when unauthenticated", {
+  tag: "@member",
+}, async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("pageerror", (error) => consoleErrors.push(error.message));
 
@@ -43,9 +43,9 @@ test("loads the planner shell and renders sign-in when unauthenticated", async (
   await expect.poll(() => consoleErrors).toEqual([]);
 });
 
-test("REST endpoints return JSON through the Vite dev origin", async ({
-  request,
-}) => {
+test("REST endpoints return JSON through the Vite dev origin", {
+  tag: "@member",
+}, async ({ request }) => {
   for (const path of ["/api/session", `${orgApi}/state`, "/api/config"]) {
     const response = await request.get(path);
     expect(response.headers()["content-type"]).toContain("application/json");
@@ -60,15 +60,19 @@ test("REST endpoints return JSON through the Vite dev origin", async ({
   expect(orgsResponse.status()).toBe(401);
 });
 
-test("unknown routes show the app not-found page", async ({ page }) => {
+test("unknown routes show the app not-found page", { tag: "@member" }, async ({
+  page,
+}) => {
   await page.goto("/route-that-does-not-exist");
   await expect(
     page.getByRole("heading", { name: "Page not found" }),
   ).toBeVisible();
 });
 
-test("the seeded owner signs in and reaches the planner", async ({ page }) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("the seeded owner signs in and reaches the planner", {
+  tag: "@owner",
+}, async ({ page }) => {
+  await signIn(page, "owner");
   await page.waitForURL("**/o/playwright-org");
   await expect(page.getByText("Owner", { exact: false }).first()).toBeVisible();
   await expect(
@@ -92,10 +96,10 @@ test("the seeded owner signs in and reaches the planner", async ({ page }) => {
   expect((org.body.viewer as { isAdmin: boolean }).isAdmin).toBe(true);
 });
 
-test("verified roster email links the member to their organization only", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("verified roster email links the member to their organization only", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await page.waitForURL("**/o/playwright-org");
   await expect(
     page.getByText("Team member", { exact: false }).first(),
@@ -165,10 +169,10 @@ test("verified roster email links the member to their organization only", async 
   ).toBeVisible();
 });
 
-test("team members can record their own absence but cannot manage the roster", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("team members can record their own absence but cannot manage the roster", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await page.getByRole("link", { name: "Members" }).click();
   await expect(page.getByRole("heading", { name: "Members" })).toBeVisible();
   await expect(page.getByLabel("New member name")).toHaveCount(0);
@@ -211,10 +215,10 @@ test("team members can record their own absence but cannot manage the roster", a
   expect((await call(page, `${orgApi}/state`, "PUT", state)).status).toBe(403);
 });
 
-test("any user can create an organization and becomes its owner", async ({
-  page,
-}) => {
-  await signIn(page, "member@example.com", "member123");
+test("any user can create an organization and becomes its owner", {
+  tag: "@owner",
+}, async ({ page }) => {
+  await signIn(page, "member");
   await page
     .getByRole("combobox", { name: "Switch organization" })
     .selectOption("__choose");
@@ -279,8 +283,10 @@ test("any user can create an organization and becomes its owner", async ({
   expect((await call(page, `/api/orgs/${moved}/state`)).status).toBe(404);
 });
 
-test("the owner changes roles and transfers ownership", async ({ page }) => {
-  await signIn(page, "admin@example.com", "admin123");
+test("the owner changes roles and transfers ownership", {
+  tag: "@owner",
+}, async ({ page }) => {
+  await signIn(page, "owner");
   await page.waitForURL("**/o/playwright-org");
 
   // The owner's email can change (they stay linked); other linked emails stay locked.
@@ -332,7 +338,7 @@ test("the owner changes roles and transfers ownership", async ({ page }) => {
 
   // Hand ownership back so the other tests keep their seeded roles.
   await page.context().clearCookies();
-  await signIn(page, "member@example.com", "member123");
+  await signIn(page, "member");
   expect(
     (
       await call(page, `${orgApi}/transfer-ownership`, "POST", {
@@ -347,4 +353,26 @@ test("the owner changes roles and transfers ownership", async ({ page }) => {
       })
     ).status,
   ).toBe(200);
+});
+
+test("an administrator renames the organization", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
+  await page.getByRole("link", { name: "Organization" }).click();
+  const organizationName = async () =>
+    (
+      (await call(page, "/api/session")).body.organizations as {
+        name: string;
+      }[]
+    )[0]?.name;
+  const rename = async (name: string) => {
+    await page.getByLabel("Organization name").fill(name);
+    await page.getByRole("button", { name: "Rename" }).click();
+    await expect(page.getByText("Organization renamed.")).toBeVisible();
+    await expect.poll(organizationName).toBe(name);
+  };
+  await rename("Playwright Org Renamed");
+  // Restore the seeded name for the other tests.
+  await rename("Playwright Org");
 });

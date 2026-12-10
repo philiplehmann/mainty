@@ -36,10 +36,11 @@ The Compose stack imports a test realm at <http://localhost:8080>. Sign into the
 - Client secret: `maintenance-local-client-secret`
 - Test administrator: `admin@example.com` / `admin123`
 - Test team member: `member@example.com` / `member123`
+- Test organization administrator: `manager@example.com` / `manager123`
 - OIDC discovery: <http://localhost:8080/realms/maintenance/.well-known/openid-configuration>
 - App callback: `http://localhost:3000/api/auth/sso/callback/maintenance-oidc`
 
-These credentials are for local development only. Change the Better Auth secret in `.env`. Sign in as `admin@example.com` and create an organization. To test a team-member login, add a member with `member@example.com` to that organization; the member then sees it after signing in.
+These credentials are for local development only. Change the Better Auth secret in `.env`. Sign in as `admin@example.com` and create an organization. To test a team-member login, add a member with `member@example.com` to that organization; the member then sees it after signing in. Add `manager@example.com` and make them an administrator to test that role.
 
 ## OIDC configuration
 
