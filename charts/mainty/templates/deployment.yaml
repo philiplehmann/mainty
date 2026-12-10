@@ -55,10 +55,14 @@ spec:
               port: http
             periodSeconds: 5
             failureThreshold: 30
+          # /ready also checks PostgreSQL (2s statement timeout), so a pod stops
+          # taking traffic while the database is unreachable without being
+          # restarted; liveness and startup only check the process.
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: http
+            timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /health

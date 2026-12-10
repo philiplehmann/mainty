@@ -32,6 +32,10 @@ helm upgrade --install mainty mainty/mainty -f values.yaml
 ```
 
 Route your ingress or gateway to the release's ClusterIP Service on port 80.
+The startup and liveness probes call `/health`, which only checks that the
+process is up. The readiness probe calls `/ready`, which also checks PostgreSQL:
+while the database is unreachable the Pod leaves the Service without being
+restarted.
 Set image.tag to select a published application image; the default is appVersion.
 
 Each Pod runs the bundled migration command in an init container using the

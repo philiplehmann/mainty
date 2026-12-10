@@ -124,12 +124,12 @@ ol.steps > li::before {
 ol.steps > li:not(:last-child)::after {
 	content: ""; position: absolute; left: 15px; top: 36px; bottom: 4px; width: 2px; background: var(--border);
 }
-ol.steps h3 { margin: 3px 0 .3em; }
+ol.steps h3, ol.steps h4 { font-size: 1.05rem; margin: 3px 0 .3em; }
 
 .code { position: relative; margin: 10px 0; }
 .code pre {
 	margin: 0; padding: 14px 16px; padding-right: 76px;
-	white-space: pre-wrap; overflow-wrap: anywhere;
+	white-space: pre; overflow-x: auto; -webkit-overflow-scrolling: touch;
 	background: var(--code-bg); color: var(--code-text);
 	border-radius: 10px; font-size: .88rem; line-height: 1.55;
 }
@@ -152,6 +152,33 @@ table.kv th { color: var(--muted); font-weight: 600; font-size: .8rem; text-tran
 .stack { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .stack span { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: .88rem; }
 
+/* tables become stacked rows on narrow screens */
+@media (max-width: 640px) {
+	table.roles, table.kv { font-size: .92rem; }
+	table.roles thead, table.kv thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+	table.roles, table.kv, table.roles tbody, table.kv tbody, table.roles tr, table.kv tr, table.roles td, table.kv td { display: block; width: 100%; }
+	table.roles tr, table.kv tr { padding: 10px 0; border-bottom: 1px solid var(--border); }
+	table.roles td, table.kv td { padding: 2px 0; border: 0; }
+	table.roles td:first-child, table.kv td:first-child { white-space: normal; font-weight: 600; }
+	table.roles td:not(:first-child), table.kv td:not(:first-child) { color: var(--muted); }
+	table.labelled td[data-label]:not(:first-child)::before {
+		content: attr(data-label) ": "; color: var(--muted); font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+	}
+	.wrap { padding: 0 16px; }
+	.hero { padding: 44px 0 32px; }
+	.lead { font-size: 1.08rem; }
+	section { padding: 32px 0; }
+	ol.steps > li { padding-left: 42px; }
+	.code pre { font-size: .8rem; padding-right: 16px; padding-top: 40px; }
+	.actions .btn { flex: 1 1 auto; text-align: center; }
+}
+
+/* heading anchors */
+.anchor { margin-left: .3em; color: var(--muted); text-decoration: none; font-weight: 400; opacity: 0; transition: opacity .15s; }
+h2:hover .anchor, h3:hover .anchor, h4:hover .anchor, .anchor:focus-visible { opacity: 1; }
+.anchor:hover { color: var(--accent); }
+@media (hover: none) { .anchor { opacity: .45; } }
+
 footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(--muted); font-size: .9rem; }
 </style>
 </head>
@@ -163,6 +190,7 @@ footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(-
 		<a class="link hide-sm" href="#features">Features</a>
 		<a class="link hide-sm" href="#quick-start">Quick start</a>
 		<a class="link hide-sm" href="#deploy">Deploy</a>
+		<a class="link hide-sm" href="#kubernetes-with-helm">Helm</a>
 		<a class="link" href="https://github.com/philiplehmann/mainty">GitHub</a>
 	</div>
 </nav>
@@ -185,7 +213,7 @@ footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(-
 <main>
 <section id="about">
 	<div class="wrap">
-		<h2>About the project</h2>
+		<h2>About the project <a class="anchor" href="#about" aria-label="Link to this section">#</a></h2>
 		<p>Mainty is an open-source maintenance planner for teams that share recurring responsibilities. It brings task rotations, working hours and absences into one weekly plan, so everyone can see what needs doing, who owns it and where cover is needed.</p>
 		<p>Run it on your own infrastructure and connect your existing sign-in provider. Time tracking, expense receipts and an audit trail keep the work and its history alongside the plan.</p>
 		<div class="actions">
@@ -197,48 +225,48 @@ footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(-
 </section>
 <section id="features">
 	<div class="wrap">
-		<h2>What it does</h2>
+		<h2>What it does <a class="anchor" href="#features" aria-label="Link to this section">#</a></h2>
 		<p class="muted">Plans live in <strong>organizations</strong>. One login can belong to several of them, with a different role in each. Anyone who signs in can create an organization and becomes its owner.</p>
 		<div class="grid">
 			<div class="card">
-				<h3>Rotations &amp; coverage</h3>
+				<h3 id="rotations-coverage">Rotations &amp; coverage <a class="anchor" href="#rotations-coverage" aria-label="Link to this section">#</a></h3>
 				<p>Group tasks, set rotation cycles and optional due times. If the planned person is away, the next available member covers that occurrence and the plan shows why. Uncovered slots are flagged.</p>
 			</div>
 			<div class="card">
-				<h3>Availability</h3>
+				<h3 id="availability">Availability <a class="anchor" href="#availability" aria-label="Link to this section">#</a></h3>
 				<p>Repeating working-hour patterns (every 1–52 weeks), one-off calendar changes, and absences such as holiday, sick or training. Absences that aren't rejected win over schedules and manual assignments.</p>
 			</div>
 			<div class="card">
-				<h3>Absence requests</h3>
+				<h3 id="absence-requests">Absence requests <a class="anchor" href="#absence-requests" aria-label="Link to this section">#</a></h3>
 				<p>Members request time off; administrators approve or reject it from one list that shows how many requests are waiting. Each request has its own message thread, and changing its dates sends it back for review.</p>
 			</div>
 			<div class="card">
-				<h3>Time tracking</h3>
+				<h3 id="time-tracking">Time tracking <a class="anchor" href="#time-tracking" aria-label="Link to this section">#</a></h3>
 				<p>Start a timer or add blocks by hand. Overtime is measured against each member's contracted weekly hours and schedule, with monthly and yearly balances.</p>
 			</div>
 			<div class="card">
-				<h3>Expenses</h3>
+				<h3 id="expenses">Expenses <a class="anchor" href="#expenses" aria-label="Link to this section">#</a></h3>
 				<p>Submit expenses with receipts (PDF or image, up to 10 MB). Administrators approve, reject with a reason, and mark as reimbursed. Receipts live in S3-compatible storage.</p>
 			</div>
 			<div class="card">
-				<h3>Audit log</h3>
+				<h3 id="audit-log">Audit log <a class="anchor" href="#audit-log" aria-label="Link to this section">#</a></h3>
 				<p>Every change is recorded in the same transaction as the change itself, with field-level before and after values. Entries are never edited or deleted.</p>
 			</div>
 			<div class="card">
-				<h3>Calendar feed</h3>
+				<h3 id="calendar-feed">Calendar feed <a class="anchor" href="#calendar-feed" aria-label="Link to this section">#</a></h3>
 				<p>Each member gets a personal iCal link to subscribe to their assignments from any calendar app.</p>
 			</div>
 		</div>
 
-		<h3 style="margin-top:2.2em">Roles</h3>
+		<h3 id="roles" style="margin-top:2.2em">Roles <a class="anchor" href="#roles" aria-label="Link to this section">#</a></h3>
 		<p class="muted">Roles are per organization and stored on the person's roster entry.</p>
 		<div class="table-scroll">
 		<table class="roles">
 			<thead><tr><th>Role</th><th>Can do</th></tr></thead>
 			<tbody>
-				<tr><td>Owner</td><td>Everything an administrator can, plus transfer ownership and delete the organization. Exactly one per organization.</td></tr>
-				<tr><td>Administrator</td><td>Configure the plan and roster, correct anyone's time, approve absences and expenses, read the audit log, rename the organization.</td></tr>
-				<tr><td>Team member</td><td>Read the plan, complete occurrences, manage their own schedule, request absences, track their own time, submit their own expenses.</td></tr>
+				<tr><td data-label="Role">Owner</td><td data-label="Can do">Everything an administrator can, plus transfer ownership and delete the organization. Exactly one per organization.</td></tr>
+				<tr><td data-label="Role">Administrator</td><td data-label="Can do">Configure the plan and roster, correct anyone's time, approve absences and expenses, read the audit log, rename the organization.</td></tr>
+				<tr><td data-label="Role">Team member</td><td data-label="Can do">Read the plan, complete occurrences, manage their own schedule, request absences, track their own time, submit their own expenses.</td></tr>
 			</tbody>
 		</table>
 		</div>
@@ -247,7 +275,7 @@ footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(-
 
 <section id="architecture">
 	<div class="wrap">
-		<h2>How it's built</h2>
+		<h2>How it's built <a class="anchor" href="#architecture" aria-label="Link to this section">#</a></h2>
 		<p>
 			A Vite-built React single-page app talks to a Bun/Elysia REST API backed by PostgreSQL through Drizzle.
 			Sign-in goes through your own OIDC identity provider using Better Auth. In production a single Elysia process serves
@@ -263,10 +291,10 @@ footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(-
 
 <section id="quick-start">
 	<div class="wrap">
-		<h2>Quick start</h2>
+		<h2>Quick start <a class="anchor" href="#quick-start" aria-label="Link to this section">#</a></h2>
 		<p class="muted">Runs the whole stack on your machine: PostgreSQL, a pre-configured Keycloak for sign-in, and Garage for receipt storage.</p>
 
-		<h3>You need</h3>
+		<h3 id="you-need">You need <a class="anchor" href="#you-need" aria-label="Link to this section">#</a></h3>
 		<ul>
 			<li><a href="https://bun.sh">Bun</a> 1.4.5</li>
 			<li>Docker with Compose</li>
@@ -275,39 +303,39 @@ footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(-
 
 		<ol class="steps">
 			<li>
-				<h3>Get the code</h3>
+				<h3 id="get-the-code">Get the code <a class="anchor" href="#get-the-code" aria-label="Link to this section">#</a></h3>
 				<div class="code"><pre>git clone https://github.com/philiplehmann/mainty.git
 cd mainty</pre><button class="copy" type="button">Copy</button></div>
 			</li>
 			<li>
-				<h3>Create your <code>.env</code></h3>
+				<h3 id="create-your-env">Create your <code>.env</code> <a class="anchor" href="#create-your-env" aria-label="Link to this section">#</a></h3>
 				<div class="code"><pre>cp .env.example .env</pre><button class="copy" type="button">Copy</button></div>
 				<p>The example already contains working local values for Keycloak, PostgreSQL and Garage.</p>
 				<div class="note"><p><strong>Set a real secret.</strong> Replace <code>BETTER_AUTH_SECRET</code> in <code>.env</code> with a random string of at least 32 characters, for example the output of <code>openssl rand -base64 32</code>.</p></div>
 			</li>
 			<li>
-				<h3>Start the backing services</h3>
+				<h3 id="start-the-backing-services">Start the backing services <a class="anchor" href="#start-the-backing-services" aria-label="Link to this section">#</a></h3>
 				<div class="code"><pre>docker compose up -d postgres keycloak garage</pre><button class="copy" type="button">Copy</button></div>
 				<p><code>.env.example</code> sets <code>COMPOSE_FILE=compose.yaml:compose.local.yaml</code>, which publishes the ports on <code>127.0.0.1</code>. PostgreSQL listens on host port <code>15432</code> so it doesn't clash with another local database.</p>
 			</li>
 			<li>
-				<h3>Install dependencies and create the schema</h3>
+				<h3 id="install-dependencies-and-create-the-schema">Install dependencies and create the schema <a class="anchor" href="#install-dependencies-and-create-the-schema" aria-label="Link to this section">#</a></h3>
 				<div class="code"><pre>bun install
 bun run db:push</pre><button class="copy" type="button">Copy</button></div>
 			</li>
 			<li>
-				<h3>Run the app</h3>
+				<h3 id="run-the-app">Run the app <a class="anchor" href="#run-the-app" aria-label="Link to this section">#</a></h3>
 				<div class="code"><pre>bun run dev</pre><button class="copy" type="button">Copy</button></div>
 				<p>Open <a href="http://localhost:3000">http://localhost:3000</a>. Vite serves the app with hot reload and proxies <code>/api</code> to the API on port 3001.</p>
 			</li>
 			<li>
-				<h3>Sign in and create an organization</h3>
+				<h3 id="sign-in-and-create-an-organization">Sign in and create an organization <a class="anchor" href="#sign-in-and-create-an-organization" aria-label="Link to this section">#</a></h3>
 				<p>A fresh database has no organizations. Sign in with the local Keycloak test account below, create an organization, and you become its owner. Then add people by email.</p>
-				<table class="kv">
+				<table class="kv labelled">
 					<thead><tr><th>Account</th><th>Email</th><th>Password</th></tr></thead>
 					<tbody>
-						<tr><td>Administrator</td><td><code>admin@example.com</code></td><td><code>admin123</code></td></tr>
-						<tr><td>Team member</td><td><code>member@example.com</code></td><td><code>member123</code></td></tr>
+						<tr><td data-label="Account">Administrator</td><td data-label="Email"><code>admin@example.com</code></td><td data-label="Password"><code>admin123</code></td></tr>
+						<tr><td data-label="Account">Team member</td><td data-label="Email"><code>member@example.com</code></td><td data-label="Password"><code>member123</code></td></tr>
 					</tbody>
 				</table>
 				<p class="muted">To try the member view, add <code>member@example.com</code> to your organization and sign in as that user. The Keycloak admin console at <a href="http://localhost:8080">localhost:8080</a> uses <code>admin</code> / <code>admin</code>. These credentials are for local development only.</p>
@@ -318,7 +346,7 @@ bun run db:push</pre><button class="copy" type="button">Copy</button></div>
 
 <section id="deploy">
 	<div class="wrap">
-		<h2>Deploying for real</h2>
+		<h2>Deploying for real <a class="anchor" href="#deploy" aria-label="Link to this section">#</a></h2>
 		<p>
 			The production image bundles the SPA and the API in one container on port 3000.
 			CI publishes it to Docker Hub as <code>philiplehmann/mainty</code>, or you can build it yourself:
@@ -332,48 +360,45 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 			<li><strong>S3-compatible storage</strong> for receipts (optional; without it everything works except receipt upload, which answers 503).</li>
 		</ul>
 
-		<h3>Required environment variables</h3>
+		<h3 id="required-environment-variables">Required environment variables <a class="anchor" href="#required-environment-variables" aria-label="Link to this section">#</a></h3>
 		<div class="table-scroll">
 		<table class="kv">
 			<thead><tr><th>Variable</th><th>Purpose</th></tr></thead>
 			<tbody>
-				<tr><td><code>DATABASE_URL</code></td><td>PostgreSQL connection URL</td></tr>
-				<tr><td><code>BETTER_AUTH_URL</code></td><td>Public origin of the app; base for auth callbacks</td></tr>
-				<tr><td><code>BETTER_AUTH_SECRET</code></td><td>Random secret, at least 32 characters</td></tr>
-				<tr><td><code>OIDC_PROVIDER_ID</code></td><td>Stable provider ID used in the callback URL</td></tr>
-				<tr><td><code>OIDC_ISSUER</code></td><td>Issuer URL; discovery at <code>/.well-known/openid-configuration</code></td></tr>
-				<tr><td><code>OIDC_DISCOVERY_URL</code></td><td>Optional override when the issuer isn't reachable from the app</td></tr>
-				<tr><td><code>OIDC_DOMAIN</code></td><td>Email domain accepted for sign-in</td></tr>
-				<tr><td><code>OIDC_CLIENT_ID</code> / <code>OIDC_CLIENT_SECRET</code></td><td>OIDC client credentials</td></tr>
-				<tr><td><code>S3_ENDPOINT</code>, <code>S3_REGION</code>, <code>S3_BUCKET</code>, <code>S3_ACCESS_KEY_ID</code>, <code>S3_SECRET_ACCESS_KEY</code></td><td>Receipt storage (optional)</td></tr>
+				<tr><td data-label="Variable"><code>DATABASE_URL</code></td><td data-label="Purpose">PostgreSQL connection URL</td></tr>
+				<tr><td data-label="Variable"><code>BETTER_AUTH_URL</code></td><td data-label="Purpose">Public origin of the app; base for auth callbacks</td></tr>
+				<tr><td data-label="Variable"><code>BETTER_AUTH_SECRET</code></td><td data-label="Purpose">Random secret, at least 32 characters</td></tr>
+				<tr><td data-label="Variable"><code>OIDC_PROVIDER_ID</code></td><td data-label="Purpose">Stable provider ID used in the callback URL</td></tr>
+				<tr><td data-label="Variable"><code>OIDC_ISSUER</code></td><td data-label="Purpose">Issuer URL; discovery at <code>/.well-known/openid-configuration</code></td></tr>
+				<tr><td data-label="Variable"><code>OIDC_DISCOVERY_URL</code></td><td data-label="Purpose">Optional override when the issuer isn't reachable from the app</td></tr>
+				<tr><td data-label="Variable"><code>OIDC_DOMAIN</code></td><td data-label="Purpose">Email domain accepted for sign-in</td></tr>
+				<tr><td data-label="Variable"><code>OIDC_CLIENT_ID</code> / <code>OIDC_CLIENT_SECRET</code></td><td data-label="Purpose">OIDC client credentials</td></tr>
+				<tr><td data-label="Variable"><code>S3_ENDPOINT</code>, <code>S3_REGION</code>, <code>S3_BUCKET</code>, <code>S3_ACCESS_KEY_ID</code>, <code>S3_SECRET_ACCESS_KEY</code></td><td data-label="Purpose">Receipt storage (optional)</td></tr>
 			</tbody>
 		</table>
 		</div>
 
 		<div class="note"><p>Replace every example secret from <code>.env.example</code> and the Compose files before going live: the Better Auth secret, the OIDC client secret, the Garage key and <code>GARAGE_RPC_SECRET</code>.</p></div>
 
-		<h3>Database migrations</h3>
-		<p><code>db:push</code> is for development databases. Deployed databases apply the migrations in <code>drizzle/</code>, which ship in the Docker image: run <code>bun server/db/migrate.js</code> from the image before the app starts, for example as a Kubernetes initContainer or a pre-deploy Job. Concurrent runs are serialized, so one initContainer per replica is safe. After a schema change, add a migration with <code>bun run db:generate</code>.</p>
+		<h3 id="database-migrations">Database migrations <a class="anchor" href="#database-migrations" aria-label="Link to this section">#</a></h3>
+		<p><code>db:push</code> is for development databases. Deployed databases apply the migrations in <code>drizzle/</code>, which ship in the Docker image: run <code>bun server/db/migrate.js</code> from the image before the app starts, for example as a Kubernetes initContainer or a pre-deploy Job (the <a href="#kubernetes-with-helm">Helm chart</a> does this for you). Concurrent runs are serialized, so one initContainer per replica is safe. After a schema change, add a migration with <code>bun run db:generate</code>.</p>
 
-		<h3>Kubernetes with Helm</h3>
-		<p>
-			The Helm chart runs the image as a Deployment with a ClusterIP Service and applies the migrations in an init container before the server starts.
-			It doesn't create PostgreSQL, S3 storage or an ingress; bring your own.
-		</p>
+		<h3 id="kubernetes-with-helm">Kubernetes with Helm <a class="anchor" href="#kubernetes-with-helm" aria-label="Link to this section">#</a></h3>
+		<p>The <a href="https://github.com/philiplehmann/mainty/tree/main/charts/mainty">Helm chart</a> deploys the app as a Deployment and a ClusterIP Service. Each pod runs the migrations in an init container before the server starts. PostgreSQL, the OIDC provider, S3 storage and the ingress are not part of the chart, so set them up separately.</p>
 		<ol class="steps">
 			<li>
-				<h3>Create the Secret</h3>
-				<p>Put the secrets in a Kubernetes Secret in the release namespace. Leave out the <code>S3_*</code> keys if you don't use receipt storage.</p>
+				<h4 id="helm-create-the-secret">Create the secret <a class="anchor" href="#helm-create-the-secret" aria-label="Link to this section">#</a></h4>
+				<p>Put the secret values in a Kubernetes Secret in the release namespace. The S3 keys are only needed for receipt upload.</p>
 				<div class="code"><pre>kubectl create secret generic mainty \
-  --from-literal=DATABASE_URL='postgres://user:password@host:5432/mainty' \
+  --from-literal=DATABASE_URL='postgres://user:password@db.example.com:5432/mainty' \
   --from-literal=BETTER_AUTH_SECRET="$(openssl rand -base64 32)" \
   --from-literal=OIDC_CLIENT_SECRET='…' \
   --from-literal=S3_ACCESS_KEY_ID='…' \
   --from-literal=S3_SECRET_ACCESS_KEY='…'</pre><button class="copy" type="button">Copy</button></div>
 			</li>
 			<li>
-				<h3>Write <code>values.yaml</code></h3>
-				<p><code>existingSecret</code> names the Secret; <code>env</code> holds the non-secret variables from the table above.</p>
+				<h4 id="helm-write-values">Write a <code>values.yaml</code> <a class="anchor" href="#helm-write-values" aria-label="Link to this section">#</a></h4>
+				<p>Name the secret in <code>existingSecret</code> and pass the remaining (non-secret) <a href="#required-environment-variables">environment variables</a> under <code>env</code>.</p>
 				<div class="code"><pre>existingSecret: mainty
 env:
   BETTER_AUTH_URL: https://mainty.example.com
@@ -384,27 +409,24 @@ env:
   S3_ENDPOINT: https://s3.example.com
   S3_REGION: us-east-1
   S3_BUCKET: receipts</pre><button class="copy" type="button">Copy</button></div>
-				<p class="muted">Other values: <code>replicaCount</code>, <code>image.tag</code> (defaults to the chart's app version), <code>imagePullSecrets</code>, <code>service.port</code> (80), <code>resources</code>, <code>migrationResources</code>, <code>nodeSelector</code>, <code>tolerations</code> and <code>affinity</code>.</p>
+				<p class="muted">The chart also accepts <code>replicaCount</code>, <code>image.tag</code> (defaults to the chart's app version), <code>imagePullSecrets</code>, <code>service.port</code> (80), <code>resources</code>, <code>migrationResources</code>, <code>nodeSelector</code>, <code>tolerations</code> and <code>affinity</code>.</p>
 			</li>
 			<li>
-				<h3>Install the chart</h3>
+				<h4 id="helm-install">Install the chart <a class="anchor" href="#helm-install" aria-label="Link to this section">#</a></h4>
 				<div class="code"><pre>helm repo add mainty https://philiplehmann.github.io/mainty/charts
 helm repo update
 helm upgrade --install mainty mainty/mainty -f values.yaml</pre><button class="copy" type="button">Copy</button></div>
-				<p>Point your ingress or gateway at the <code>&lt;release&gt;-mainty</code> Service on port 80, and serve it on the origin you set in <code>BETTER_AUTH_URL</code>.</p>
+				<p>Point your ingress or gateway at the <code>&lt;release&gt;-mainty</code> Service (<code>mainty-mainty</code> with the command above) on port 80, with TLS, and serve it on the origin you set in <code>BETTER_AUTH_URL</code>. Run the same <code>helm upgrade --install</code> command to upgrade.</p>
+				<p>The startup and liveness probes call <code>/health</code>, which only checks that the process is up. The readiness probe calls <code>/ready</code>, which also checks PostgreSQL: while the database is unreachable, the pod stops getting traffic but isn't restarted.</p>
 			</li>
 		</ol>
-		<p>
-			Each pod runs <code>bun server/db/migrate.js</code> in its <code>migrate</code> init container with the same image. If a migration fails the server doesn't start and Kubernetes retries.
-			Replicas take turns through an advisory lock. During a rolling upgrade old pods keep running against the new schema, so keep migrations backwards compatible.
-			The chart source lives in <a href="https://github.com/philiplehmann/mainty/tree/main/charts/mainty"><code>charts/mainty</code></a>.
-		</p>
+		<div class="note"><p>If a migration fails, the server doesn't start and Kubernetes retries the init container. Replicas take turns through a PostgreSQL advisory lock, but during a rolling upgrade the old pods keep running against the new schema, so schema changes have to stay compatible with the previous release.</p></div>
 	</div>
 </section>
 
 <section id="commands">
 	<div class="wrap">
-		<h2>Everyday commands</h2>
+		<h2>Everyday commands <a class="anchor" href="#commands" aria-label="Link to this section">#</a></h2>
 		<div class="table-scroll">
 		<table class="kv">
 			<tbody>
