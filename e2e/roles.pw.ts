@@ -67,9 +67,48 @@ const checks: {
     expected: { owner: 200, admin: 200, member: 403 },
   },
   {
+    // Administrators get past the permission check; the seeded data has no
+    // finance settings, so the file can't be built.
     name: "download a payment file",
     path: `${orgApi}/expenses/report?format=pain001`,
-    expected: { owner: 200, admin: 200, member: 403 },
+    expected: { owner: 400, admin: 400, member: 403 },
+  },
+  {
+    name: "export accounting files",
+    path: `${orgApi}/expenses/report?format=journal`,
+    expected: { owner: null, admin: null, member: 403 },
+  },
+  {
+    // Not sent as an administrator: it would change the settings.
+    name: "change the finance settings",
+    path: `${orgApi}/finance`,
+    method: "PUT",
+    body: {
+      iban: null,
+      bic: null,
+      expenseAccount: null,
+      payableAccount: null,
+      datevConsultant: null,
+      datevClient: null,
+      fiscalYearStartMonth: 1,
+      accountLength: 4,
+    },
+    expected: { owner: null, admin: null, member: 403 },
+  },
+  {
+    // Not sent as an administrator: it would change the details.
+    name: "change a colleague's bank details",
+    path: `${orgApi}/members/cover-member/payment-details`,
+    method: "PUT",
+    body: {
+      iban: "CH9300762011623852957",
+      bic: null,
+      street: null,
+      postalCode: null,
+      town: "Bern",
+      country: "CH",
+    },
+    expected: { owner: null, admin: null, member: 403 },
   },
   {
     name: "read the audit log",

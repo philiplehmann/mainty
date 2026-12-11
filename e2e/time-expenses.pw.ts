@@ -455,3 +455,214 @@ test("an administrator records and reviews a colleague's time", {
   );
   await expect(added).toHaveCount(0);
 });
+
+/** Downloads a report through the API and returns its type, name and body. */
+async function report(page: Page, query: string) {
+  const response = await page.request.get(
+    `/api/orgs/playwright-org/expenses/report?${query}`,
+  );
+  return {
+    status: response.status(),
+    type: response.headers()["content-type"] ?? "",
+    name: response.headers()["content-disposition"] ?? "",
+    body: await response.body(),
+  };
+}
+
+test("a team member exports their own expenses but no accounting files", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
+  await openPage(page, "Expenses");
+  const form = page.getByRole("form", { name: "Submit an expense" });
+  await form.getByLabel("Amount").fill("19.90");
+  await form.getByLabel("Comment").fill("Work gloves");
+  await form.getByLabel("Receipt").setInputFiles({
+    name: "gloves.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await form.getByRole("button", { name: "Submit expense" }).click();
+  await expect(page.getByRole("status").last()).toHaveText(
+    "Expense submitted.",
+  );
+
+  // The report dialog offers only the plain reports, for the member alone.
+  await page.getByRole("button", { name: "Create report" }).click();
+  const dialog = page.getByRole("form", { name: "Create expense report" });
+  await expect(dialog.getByRole("combobox", { name: /^Person/ })).toHaveCount(
+    0,
+  );
+  const formatSelect = dialog.getByRole("combobox", { name: /^Format/ });
+  await expect(
+    formatSelect.locator('optgroup[label="Payment and accounting"]'),
+  ).toHaveCount(0);
+  await dialog.getByRole("combobox", { name: /^Status/ }).selectOption("");
+  await formatSelect.selectOption("csv");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    dialog.getByRole("button", { name: "Download report" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  const csv = (await readFile(await download.path())).toString("utf8");
+  expect(csv).toContain("Work gloves");
+  expect(csv).toContain("Playwright Member");
+  expect(csv).not.toContain("Cover Colleague");
+
+  const xlsx = await report(page, "format=xlsx");
+  expect(xlsx.status).toBe(200);
+  expect(xlsx.type).toContain("spreadsheetml");
+  expect(xlsx.body.subarray(0, 2).toString()).toBe("PK");
+  const pdf = await report(page, "format=pdf");
+  expect(pdf.status).toBe(200);
+  expect(pdf.type).toBe("application/pdf");
+  expect(pdf.body.subarray(0, 5).toString()).toBe("%PDF-");
+
+  const refused: Record<string, number> = {};
+  for (const query of [
+    "format=csv&memberId=cover-member",
+    "format=pain001",
+    "format=datev",
+    "format=xbrl-gl",
+    "format=journal",
+  ])
+    refused[query] = (await report(page, query)).status;
+  expect(refused).toEqual({
+    "format=csv&memberId=cover-member": 403,
+    "format=pain001": 403,
+    "format=datev": 403,
+    "format=xbrl-gl": 403,
+    "format=journal": 403,
+  });
+});
+
+test("a team member saves and removes their own bank details", {
+  tag: "@member",
+}, async ({ page }) => {
+  await signIn(page, "member");
+  await page.getByRole("link", { name: /My profile/ }).click();
+  const bank = page.getByRole("form", { name: "Bank details" });
+  await bank.getByLabel("IBAN").fill("CH93 0076 2011 6238 5295 7");
+  await bank.getByLabel("Town").fill("Bern");
+  await bank.getByRole("button", { name: "Save bank details" }).click();
+  await expect(page.getByRole("status").last()).toHaveText(
+    "Bank details saved.",
+  );
+  const details = async () =>
+    (
+      await (
+        await page.request.get(
+          "/api/orgs/playwright-org/members/playwright-member/payment-details",
+        )
+      ).json()
+    ).details;
+  expect(await details()).toMatchObject({ town: "Bern" });
+
+  await bank.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("status").last()).toHaveText(
+    "Bank details removed.",
+  );
+  await expect(bank.getByLabel("IBAN")).toHaveValue("");
+  expect(await details()).toBeNull();
+
+  // A colleague's page has no bank details for team members.
+  await page.goto("/o/playwright-org/members/cover-member");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Cover Colleague" }),
+  ).toBeVisible();
+  await expect(page.getByRole("form", { name: "Bank details" })).toHaveCount(0);
+});
+
+test("an administrator keeps a colleague's bank details and exports every format", {
+  tag: "@admin",
+}, async ({ page }) => {
+  await signIn(page, "admin");
+  const api = "/api/orgs/playwright-org";
+  // Bookkeeping exports need the organization's finance settings.
+  expect(
+    (
+      await page.request.put(`${api}/finance`, {
+        data: {
+          iban: "CH93 0076 2011 6238 5295 7",
+          bic: null,
+          expenseAccount: "6500",
+          payableAccount: "2030",
+          datevConsultant: 1001,
+          datevClient: 456,
+          fiscalYearStartMonth: 1,
+          accountLength: 4,
+        },
+      })
+    ).status(),
+  ).toBe(200);
+
+  // Administrators fill in bank details on a colleague's page.
+  await page.goto("/o/playwright-org/members/cover-member");
+  const bank = page.getByRole("form", { name: "Bank details" });
+  await bank.getByLabel("IBAN").fill("CH56 0483 5012 3456 7800 9");
+  await bank.getByLabel("Town").fill("Basel");
+  await bank.getByRole("button", { name: "Save bank details" }).click();
+  await expect(page.getByRole("status").last()).toHaveText(
+    "Bank details saved.",
+  );
+
+  // An approved expense for the colleague appears in every format.
+  const comment = `Cleaning supplies ${Date.now()}`;
+  const created = await page.evaluate(
+    async ({ date, comment }) => {
+      const form = new FormData();
+      form.set("memberId", "cover-member");
+      form.set("date", date);
+      form.set("amount", "31.15");
+      form.set("currency", "CHF");
+      form.set("comment", comment);
+      const response = await fetch("/api/orgs/playwright-org/expenses", {
+        method: "POST",
+        body: form,
+      });
+      const { expense } = await response.json();
+      const review = await fetch(
+        `/api/orgs/playwright-org/expenses/${expense.id}/review`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "approved", note: "" }),
+        },
+      );
+      return review.status;
+    },
+    { date: today, comment },
+  );
+  expect(created).toBe(200);
+
+  const range = `from=${today}&to=${today}&memberId=cover-member`;
+  const csv = await report(page, `format=csv&${range}`);
+  expect(csv.status).toBe(200);
+  expect(csv.body.toString("utf8")).toContain(comment);
+  const xlsx = await report(page, `format=xlsx&${range}`);
+  expect(xlsx.body.subarray(0, 2).toString()).toBe("PK");
+  const pdf = await report(page, `format=pdf&${range}`);
+  expect(pdf.body.subarray(0, 5).toString()).toBe("%PDF-");
+  const xbrl = await report(page, `format=xbrl-gl&${range}`);
+  expect(xbrl.status).toBe(200);
+  expect(xbrl.type).toContain("xml");
+  expect(xbrl.name).toMatch(/\.xbrl"$/);
+  expect(xbrl.body.toString("utf8")).toContain("31.15");
+  const journal = await report(page, `format=journal&${range}`);
+  expect(journal.status).toBe(200);
+  expect(journal.name).toMatch(/\.journal\.csv"$/);
+  expect(journal.body.toString("utf8")).toContain("6500");
+  const payment = await report(
+    page,
+    `format=pain001&status=approved&${range}&executionDate=${today}`,
+  );
+  expect(payment.status).toBe(200);
+  expect(payment.body.toString("utf8")).toContain(
+    "<IBAN>CH5604835012345678009</IBAN>",
+  );
+
+  await bank.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("status").last()).toHaveText(
+    "Bank details removed.",
+  );
+});
