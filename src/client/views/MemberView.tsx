@@ -4,6 +4,7 @@ import { describeRule, describeSchedule } from "../../shared/availability";
 import type { MaintenanceState } from "../../shared/types";
 import { AbsenceEditor, AbsenceList } from "../components/absences";
 import { CalendarLinkPanel } from "../components/CalendarLinkPanel";
+import { PaymentDetailsPanel } from "../components/finance";
 import { ScheduleEditor } from "../components/schedule";
 import {
   Avatar,
@@ -559,6 +560,9 @@ export function MemberProfileView() {
           <HolidaySummary person={person} />
           <AccessPanel person={person} />
           <TeamsPanel person={person} />
+          {canManageMember(viewer, person.id) && (
+            <PaymentDetailsPanel memberId={person.id} name={person.name} />
+          )}
           {person.id === viewer.teamMemberId && <CalendarLinkPanel />}
         </>
       }

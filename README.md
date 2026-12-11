@@ -104,9 +104,41 @@ Overtime is measured against the contract: the member's weekly hours are spread 
 
 Members submit an expense with date, amount, currency, a comment and an optional receipt (PDF, JPEG, PNG, WebP or HEIC, up to 10 MB; the type is checked from the file's content). Expenses go from *pending* to *approved* or *rejected* (with a reason) and then *reimbursed*. Editing a rejected expense sends it back for review.
 
+### Reports and integrations
+
+*Create report* on the Expenses page downloads a file for a date range, optionally limited to one status and (for administrators) one person. Team members only get reports of their own expenses; the payment and accounting formats are for administrators. Other tools can request the same files:
+
+```
+GET /api/orgs/:org/expenses/report?format=…[&from=YYYY-MM-DD][&to=YYYY-MM-DD][&status=pending|approved|rejected|reimbursed][&memberId=…][&executionDate=YYYY-MM-DD]
+```
+
+Reports:
+
+- **Excel (`xlsx`)**: an *Expenses* sheet with real dates and numbers, a frozen, filterable header, and a *Summary* sheet with totals per currency and status as `SUMIFS` formulas, so they follow edits.
+- **PDF (`pdf`)**: an A4 landscape list with review notes and the same totals, for approval or filing. It uses the PDF standard fonts, so characters outside Western European scripts print as `?`.
+- **CSV (`csv`)**: RFC 4180, UTF-8 with BOM, one row per expense and no total rows, so it imports cleanly. Dates are ISO 8601, amounts use a `.` decimal separator with ISO 4217 currency codes, and each row carries the expense and member IDs as stable keys. Text a spreadsheet would read as a formula is prefixed with `'`.
+
+Payment and accounting files. There is no common open standard for expense claims, so these target the standards of the systems that receive them:
+
+| Format | Standard | Contents |
+| --- | --- | --- |
+| `pain001` | ISO 20022 `pain.001.001.09` per the [Swiss Payment Standards](https://six-group.com/standards-download-center) SPS 2026 (valid from 14 Nov 2026) | Approved expenses, one transfer per person and currency, for upload to e-banking. CHF to Swiss or Liechtenstein accounts goes as a domestic payment, EUR as SEPA, anything else as a cross-border payment, which needs the payee's BIC. `executionDate` defaults to today. |
+| `datev` | [DATEV format](https://developer.datev.de/datev/platform/en/dtvf) posting batch (`EXTF`, version 700, category 21, format version 13) | Approved and reimbursed expenses debiting the expense account against the payable account. Windows-1252, one fiscal year and one currency per file. |
+| `xbrl-gl` | [XBRL Global Ledger](https://www.xbrl.org/taxonomy/int/gl/2016-12-01/) 2016-12-01 (core, business and multicurrency modules) | The same postings as a journal: one entry per expense with a debit and a credit line, the member as an employee identifier. |
+| `journal` | CSV like the reports | The same postings with debit and credit account, for the import mapping of bexio, Abacus or Banana, which share no import format. |
+
+These files use data that only administrators and the person concerned can see, kept out of the shared plan:
+
+- **Bank details** on each member page (`GET`/`PUT`/`DELETE /api/orgs/:org/members/:memberId/payment-details`): IBAN, optional BIC and postal address. From 14 November 2026 Swiss payment files must give at least the town and country of every payee. Members edit their own, administrators anyone's.
+- **Finance settings** under *Settings* (`GET`/`PUT /api/orgs/:org/finance`, administrators): the IBAN reimbursements are paid from and its bank's BIC (without one, the Swiss clearing number inside a CH/LI IBAN is used), the expense and payable ledger accounts, the fiscal year's first month and the DATEV consultant and client numbers and account length.
+
+IBANs are checked (format, length per country and checksum) and QR-IBANs refused. The audit log records changes to both with the IBAN masked (`CH93 …2957`). A file that can't be produced, for example because someone's bank details are missing, is refused with a message saying what to add. The payment file doesn't change any expense: mark them reimbursed once the bank has paid. Expenses in different currencies are booked in their own currency; no exchange rates are applied.
+
+All formats are written without third-party libraries (`src/server/reports/`). Tests check them against the reference layouts. `pain.001` and XBRL GL samples were also validated against the official ISO 20022 and XBRL GL schemas during development.
+
 ## Audit log
 
-Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, time entries and expenses. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
+Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, time entries, expenses, bank details and finance settings. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
 
 ### Data integrity
 

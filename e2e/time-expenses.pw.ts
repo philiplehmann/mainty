@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./auth";
 
@@ -177,6 +178,29 @@ test("a team member submits an expense with a receipt and an administrator reimb
     expenseId,
   );
   expect(removal).toBe(403);
+
+  // Reports: administrators download them from the dialog.
+  await admin.getByRole("button", { name: "Create report" }).click();
+  const reportForm = admin.getByRole("form", { name: "Create expense report" });
+  await reportForm.getByLabel("Format").selectOption("xlsx");
+  const [excel] = await Promise.all([
+    admin.waitForEvent("download"),
+    reportForm.getByRole("button", { name: "Download report" }).click(),
+  ]);
+  expect(excel.suggestedFilename()).toMatch(
+    /^expenses-\d{4}-\d{2}-01-to-\d{4}-\d{2}-\d{2}-reimbursed\.xlsx$/,
+  );
+  const reports = "/api/orgs/playwright-org/expenses/report";
+  const pdf = await admin.request.get(`${reports}?format=pdf`);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  const csv = await member.request.get(`${reports}?format=csv`);
+  expect(await csv.text()).toContain('"Replacement fuse","12.50","CHF"');
+  // Team members only ever get their own expenses.
+  const others = await member.request.get(
+    `${reports}?format=csv&memberId=someone-else`,
+  );
+  expect(others.status()).toBe(403);
   await member.close();
   await admin.close();
 });
@@ -226,4 +250,118 @@ test("administrators read the audit log; team members cannot", async ({
   );
   expect(status).toBe(403);
   await member.close();
+});
+
+test("bank details and finance settings feed payment and accounting files", async ({
+  browser,
+}) => {
+  const memberIban = "CH56 0483 5012 3456 7800 9";
+  const member = await browser.newPage();
+  await signIn(member, "member@example.com", "member123");
+  await member.goto("/o/playwright-org/members/playwright-member");
+  const bank = member.getByRole("form", { name: "Bank details" });
+  await bank.getByLabel("IBAN").fill("CH56 0483 5012 3456 7800 8");
+  await bank.getByLabel("Town").fill("Zürich");
+  await bank.getByRole("button", { name: "Save bank details" }).click();
+  await expect(member.getByRole("status").last()).toHaveText(
+    "Enter a valid IBAN for Playwright Member.",
+  );
+  await bank.getByLabel("IBAN").fill(memberIban);
+  await bank.getByLabel("Street and number").fill("Bahnhofstrasse 1");
+  await bank.getByLabel("Postal code").fill("8001");
+  await bank.getByRole("button", { name: "Save bank details" }).click();
+  await expect(member.getByRole("status").last()).toHaveText(
+    "Bank details saved.",
+  );
+  // Bank details are private, and payment files are for administrators.
+  const api = "/api/orgs/playwright-org";
+  expect(
+    (
+      await member.request.get(
+        `${api}/members/playwright-admin/payment-details`,
+      )
+    ).status(),
+  ).toBe(403);
+  expect(
+    (
+      await member.request.get(`${api}/expenses/report?format=pain001`)
+    ).status(),
+  ).toBe(403);
+  expect((await member.request.get(`${api}/finance`)).status()).toBe(403);
+
+  const admin = await browser.newPage();
+  await signIn(admin, "admin@example.com", "admin123");
+  await admin.goto("/o/playwright-org/settings");
+  const finance = admin.getByRole("form", { name: "Finance settings" });
+  await finance
+    .getByLabel("Organization IBAN")
+    .fill("CH93 0076 2011 6238 5295 7");
+  await finance.getByLabel("Expense account").fill("6500");
+  await finance.getByLabel("Payable account").fill("2030");
+  await finance.getByLabel("DATEV consultant number").fill("1001");
+  await finance.getByLabel("DATEV client number").fill("456");
+  await finance.getByRole("button", { name: "Save finance settings" }).click();
+  await expect(admin.getByRole("status").last()).toHaveText(
+    "Finance settings saved.",
+  );
+
+  // An approved expense for the member is paid through the payment file.
+  const created = await admin.evaluate(async (date) => {
+    const form = new FormData();
+    form.set("memberId", "playwright-member");
+    form.set("date", date);
+    form.set("amount", "42.40");
+    form.set("currency", "CHF");
+    form.set("comment", "Ladder rental");
+    const response = await fetch("/api/orgs/playwright-org/expenses", {
+      method: "POST",
+      body: form,
+    });
+    const { expense } = await response.json();
+    await fetch(`/api/orgs/playwright-org/expenses/${expense.id}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "approved", note: "" }),
+    });
+    return expense.id as string;
+  }, today);
+  expect(created).toMatch(/^expense-/);
+
+  await admin.goto("/o/playwright-org/expenses");
+  await admin.getByRole("button", { name: "Create report" }).click();
+  const dialog = admin.getByRole("form", { name: "Create expense report" });
+  await dialog.getByRole("combobox", { name: /^Status/ }).selectOption("");
+  await dialog
+    .getByRole("combobox", { name: /^Format/ })
+    .selectOption("pain001");
+  await expect(dialog.getByLabel("Pay on")).toHaveValue(today);
+  const [payment] = await Promise.all([
+    admin.waitForEvent("download"),
+    dialog.getByRole("button", { name: "Download report" }).click(),
+  ]);
+  expect(payment.suggestedFilename()).toMatch(
+    /^pain001-EXP-\d{14}-[0-9A-F]{4}\.xml$/,
+  );
+  const xml = (await readFile(await payment.path())).toString("utf8");
+  expect(xml).toContain("<IBAN>CH5604835012345678009</IBAN>");
+  expect(xml).toContain('<InstdAmt Ccy="CHF">42.40</InstdAmt>');
+  expect(xml).toContain("<TwnNm>Zürich</TwnNm>");
+
+  const datev = await admin.request.get(
+    `${api}/expenses/report?format=datev&from=${today}&to=${today}`,
+  );
+  expect(datev.headers()["content-disposition"]).toContain(
+    "EXTF_Buchungsstapel_",
+  );
+  const batch = (await datev.body()).toString("latin1");
+  expect(batch).toMatch(/^"EXTF";700;21;"Buchungsstapel";13;/);
+  expect(batch).toContain('42,40;"S";"CHF";;;;6500;2030;');
+
+  // The audit log never shows a full IBAN.
+  const audit = await (await admin.request.get(`${api}/audit`)).text();
+  expect(audit).toContain("Changed the bank details of Playwright Member");
+  expect(audit).toContain("CH56 …8009");
+  expect(audit).not.toContain("CH5604835012345678009");
+  await member.close();
+  await admin.close();
 });

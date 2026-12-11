@@ -1,0 +1,213 @@
+/**
+ * DATEV format (EXTF, version 700) posting batch ("Buchungsstapel", format
+ * category 21, format version 13): one posting per approved expense, debiting
+ * the expense account against the payable account.
+ */
+
+import {
+  bookable,
+  dateRange,
+  documentNumber,
+  type ExpenseReport,
+  type FinanceContext,
+  ledgerAccounts,
+  ReportError,
+} from "./common";
+import { encodeCp1252 } from "./cp1252";
+
+const HEADER_FIELDS = 31;
+const BOOKING_COLUMNS = 125;
+
+/** The 125 posting batch column names, in order. */
+const columnNames = [
+  "Umsatz (ohne Soll/Haben-Kz)",
+  "Soll/Haben-Kennzeichen",
+  "WKZ Umsatz",
+  "Kurs",
+  "Basisumsatz",
+  "WKZ Basisumsatz",
+  "Konto",
+  "Gegenkonto (ohne BU-Schlüssel)",
+  "BU-Schlüssel",
+  "Belegdatum",
+  "Belegfeld 1",
+  "Belegfeld 2",
+  "Skonto",
+  "Buchungstext",
+  "Postensperre",
+  "Diverse Adressnummer",
+  "Geschäftspartnerbank",
+  "Sachverhalt",
+  "Zinssperre",
+  "Beleglink",
+  ...Array.from({ length: 8 }, (_, i) => [
+    `Beleginfo – Art ${i + 1}`,
+    `Beleginfo – Inhalt ${i + 1}`,
+  ]).flat(),
+  "KOST1 – Kostenstelle",
+  "KOST2 – Kostenstelle",
+  "Kost Menge",
+  "EU-Land u. USt-IdNr.",
+  "EU-Steuersatz",
+  "Abw. Versteuerungsart",
+  "Sachverhalt L+L",
+  "Funktionsergänzung L+L",
+  "BU 49 Hauptfunktionstyp",
+  "BU 49 Hauptfunktionsnummer",
+  "BU 49 Funktionsergänzung",
+  ...Array.from({ length: 20 }, (_, i) => [
+    `Zusatzinformation – Art ${i + 1}`,
+    `Zusatzinformation – Inhalt ${i + 1}`,
+  ]).flat(),
+  "Stück",
+  "Gewicht",
+  "Zahlweise",
+  "Forderungsart",
+  "Veranlagungsjahr",
+  "Zugeordnete Fälligkeit",
+  "Skontotyp",
+  "Auftragsnummer",
+  "Buchungstyp",
+  "USt-Schlüssel (Anzahlungen)",
+  "EU-Mitgliedstaat (Anzahlungen)",
+  "Sachverhalt L+L (Anzahlungen)",
+  "EU-Steuersatz (Anzahlungen)",
+  "Erlöskonto (Anzahlungen)",
+  "Herkunft-Kz",
+  "Leerfeld",
+  "KOST-Datum",
+  "SEPA-Mandatsreferenz",
+  "Skontosperre",
+  "Gesellschaftername",
+  "Beteiligtennummer",
+  "Identifikationsnummer",
+  "Zeichnernummer",
+  "Postensperre bis",
+  "Bezeichnung",
+  "Kennzeichen",
+  "Festschreibung",
+  "Leistungsdatum",
+  "Datum Zuord.",
+  "Fälligkeit",
+  "Generalumkehr",
+  "Steuersatz",
+  "Land",
+  "Abrechnungsreferent",
+  "BVV-Position",
+  "EU-Mitgliedstaat u. UStID (Ursprung)",
+  "EU-Steuersatz (Ursprung)",
+  "Abw. Skontokonto",
+];
+
+/** A quoted text field, shortened to `max`; empty text stays unquoted. */
+function text(value: string, max: number): string {
+  const clean = value.replace(/\s+/g, " ").trim().slice(0, max);
+  return clean ? `"${clean.replaceAll('"', '""')}"` : "";
+}
+
+const compact = (iso: string) => iso.replaceAll("-", "");
+
+/** The fiscal year containing `date`, as its first and last day. */
+export function fiscalYear(
+  date: string,
+  startMonth: number,
+): { start: string; end: string } {
+  const [year, month] = date.split("-").map(Number);
+  const startYear = month >= startMonth ? year : year - 1;
+  const start = `${startYear}-${String(startMonth).padStart(2, "0")}-01`;
+  const end = new Date(Date.UTC(startYear + 1, startMonth - 1, 0))
+    .toISOString()
+    .slice(0, 10);
+  return { start, end };
+}
+
+function accountNumber(account: string, label: string): string {
+  if (!/^\d{1,9}$/.test(account))
+    throw new ReportError(
+      `DATEV needs a numeric ${label} of up to 9 digits; change it under Settings → Finance.`,
+    );
+  return account;
+}
+
+export function datev(
+  report: ExpenseReport,
+  finance: FinanceContext,
+): { bytes: Uint8Array<ArrayBuffer>; from: string; to: string } {
+  const { settings } = finance;
+  if (!settings.datevConsultant || !settings.datevClient)
+    throw new ReportError(
+      "Enter the DATEV consultant and client numbers under Settings → Finance first.",
+    );
+  const accounts = ledgerAccounts(settings);
+  const expenseAccount = accountNumber(accounts.expense, "expense account");
+  const payableAccount = accountNumber(accounts.payable, "payable account");
+  const lines = bookable(report.lines);
+  if (!lines.length)
+    throw new ReportError("There are no approved expenses in this period.");
+  const currencies = [...new Set(lines.map((line) => line.currency))];
+  if (currencies.length > 1)
+    throw new ReportError(
+      `A DATEV batch holds one currency, but these expenses are in ${currencies.join(", ")}. Export each currency separately or convert them first.`,
+    );
+  const { from, to } = dateRange(report, lines);
+  const year = fiscalYear(from, settings.fiscalYearStartMonth);
+  if (to > year.end)
+    throw new ReportError(
+      `A DATEV batch covers one fiscal year (${year.start} to ${year.end}); shorten the period.`,
+    );
+
+  const created = report.generatedAt
+    .toISOString()
+    .replace(/[-:TZ.]/g, "")
+    .slice(0, 17);
+  const header = [
+    text("EXTF", 4),
+    "700",
+    "21",
+    text("Buchungsstapel", 14),
+    "13",
+    created,
+    "", // Importiert
+    "", // Herkunft
+    text("Maintenance planner", 25),
+    "", // Importiert von
+    String(settings.datevConsultant),
+    String(settings.datevClient),
+    compact(year.start),
+    String(settings.accountLength),
+    compact(from),
+    compact(to),
+    text(`Spesen ${compact(from)}-${compact(to)}`, 30),
+    "", // Diktatkürzel
+    "1", // Buchungstyp: Finanzbuchhaltung
+    "", // Rechnungslegungszweck
+    "0", // Festschreibung: no
+    text(currencies[0], 3),
+  ];
+  while (header.length < HEADER_FIELDS) header.push("");
+
+  const rows = lines.map((line) => {
+    const [, month, day] = line.date.split("-");
+    const row = [
+      (line.amountCents / 100).toFixed(2).replace(".", ","),
+      text("S", 1),
+      text(line.currency, 3),
+      "",
+      "",
+      "",
+      expenseAccount,
+      payableAccount,
+      "",
+      `${day}${month}`,
+      text(documentNumber(line.id), 36),
+      "",
+      "",
+      text(`${line.member}: ${line.comment}`, 60),
+    ];
+    while (row.length < BOOKING_COLUMNS) row.push("");
+    return row.join(";");
+  });
+
+  const content = `${[header.join(";"), columnNames.join(";"), ...rows].join("\r\n")}\r\n`;
+  return { bytes: encodeCp1252(content), from, to };
+}

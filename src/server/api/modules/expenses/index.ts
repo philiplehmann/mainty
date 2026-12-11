@@ -4,6 +4,7 @@ import { ExpenseModel } from "./model";
 import {
   createExpense,
   deleteExpense,
+  expenseReport,
   listExpenses,
   openReceipt,
   reviewExpense,
@@ -22,6 +23,11 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
       ),
     }),
     { org: true, query: ExpenseModel.query },
+  )
+  .get(
+    "/report",
+    ({ query, viewer }) => expenseReport(viewer.organizationId, viewer, query),
+    { org: true, query: ExpenseModel.report },
   )
   .post(
     "",

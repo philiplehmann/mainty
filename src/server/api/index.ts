@@ -7,6 +7,7 @@ import { absences } from "./modules/absences";
 import { audit } from "./modules/audit";
 import { calendar } from "./modules/calendar";
 import { expenses } from "./modules/expenses";
+import { finance } from "./modules/finance";
 import { organizations } from "./modules/organizations";
 import { session } from "./modules/session";
 import { state } from "./modules/state";
@@ -76,4 +77,5 @@ export const app = new Elysia()
   .use(calendar)
   .use(time)
   .use(expenses)
+  .use(finance)
   .use(audit);

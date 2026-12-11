@@ -6,9 +6,11 @@ import type {
   AuditEvent,
   Expense,
   ExpenseStatus,
+  FinanceSettings,
   MaintenanceState,
   OrganizationSummary,
   OrgRole,
+  PaymentDetails,
   PlannedOccurrence,
   TimeEntry,
   Viewer,
@@ -272,6 +274,97 @@ export function reviewExpense(
     "POST",
     review,
   );
+}
+
+export type ExpenseReportFormat =
+  | "xlsx"
+  | "pdf"
+  | "csv"
+  | "pain001"
+  | "datev"
+  | "xbrl-gl"
+  | "journal";
+
+export interface ExpenseReportQuery {
+  format: ExpenseReportFormat;
+  from?: string;
+  to?: string;
+  status?: ExpenseStatus;
+  memberId?: string;
+  /** Payment files only: when the bank should pay. */
+  executionDate?: string;
+}
+
+function expenseReportUrl(org: string, query: ExpenseReportQuery) {
+  const params = new URLSearchParams(
+    Object.entries(query).filter((entry): entry is [string, string] =>
+      Boolean(entry[1]),
+    ),
+  );
+  return orgPath(org, `/expenses/report?${params}`);
+}
+
+/** Downloads an expense report as a file and its suggested name. */
+export async function fetchExpenseReport(
+  org: string,
+  query: ExpenseReportQuery,
+): Promise<{ blob: Blob; name: string }> {
+  const response = await fetch(apiUrl(expenseReportUrl(org, query)), {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(body?.error ?? `Request failed (${response.status}).`);
+  }
+  const name =
+    /filename="([^"]+)"/.exec(
+      response.headers.get("Content-Disposition") ?? "",
+    )?.[1] ?? `expenses.${query.format}`;
+  return { blob: await response.blob(), name };
+}
+
+export function fetchFinanceSettings(
+  org: string,
+): Promise<{ settings: FinanceSettings }> {
+  return request(orgPath(org, "/finance"));
+}
+
+export function saveFinanceSettings(
+  org: string,
+  settings: FinanceSettings,
+): Promise<{ settings: FinanceSettings }> {
+  return jsonRequest(orgPath(org, "/finance"), "PUT", settings);
+}
+
+function paymentDetailsPath(org: string, memberId: string): string {
+  return orgPath(
+    org,
+    `/members/${encodeURIComponent(memberId)}/payment-details`,
+  );
+}
+
+export function fetchPaymentDetails(
+  org: string,
+  memberId: string,
+): Promise<{ details: PaymentDetails | null }> {
+  return request(paymentDetailsPath(org, memberId));
+}
+
+export function savePaymentDetails(
+  org: string,
+  memberId: string,
+  details: PaymentDetails,
+): Promise<{ details: PaymentDetails }> {
+  return jsonRequest(paymentDetailsPath(org, memberId), "PUT", details);
+}
+
+export function deletePaymentDetails(
+  org: string,
+  memberId: string,
+): Promise<unknown> {
+  return jsonRequest(paymentDetailsPath(org, memberId), "DELETE");
 }
 
 export function receiptUrl(org: string, id: string): string {

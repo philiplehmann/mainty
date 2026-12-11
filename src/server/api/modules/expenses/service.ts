@@ -1,9 +1,15 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { isValidISODate } from "../../../../shared/dates";
 import type { Expense, ExpenseStatus, Viewer } from "../../../../shared/types";
 import { recordAudit } from "../../../db/audit";
 import { db, type Executor } from "../../../db/connection";
-import { expenses, teamMembers } from "../../../db/schema";
+import { expenses, organizations, teamMembers } from "../../../db/schema";
+import { ReportError } from "../../../reports/common";
+import {
+  financeFormats,
+  type ReportFormat,
+  renderReport,
+} from "../../../reports/expense-report";
 import {
   cleanFileName,
   MAX_RECEIPT_BYTES,
@@ -11,6 +17,7 @@ import {
   sniffReceiptType,
 } from "../../../storage";
 import { RequestError } from "../../utils/errors";
+import { getFinanceSettings, paymentDetailsByMember } from "../finance/service";
 import { actorOf } from "../state/service";
 
 type Row = typeof expenses.$inferSelect;
@@ -437,6 +444,129 @@ export async function openReceipt(
     headers: {
       "Content-Type": row.receiptType,
       "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(row.receiptName)}`,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+export interface ReportQuery {
+  format: ReportFormat;
+  from?: string;
+  to?: string;
+  status?: ExpenseStatus;
+  memberId?: string;
+  /** Requested execution date for payment files; defaults to today. */
+  executionDate?: string;
+}
+
+/**
+ * A downloadable report of the expenses the viewer may see, oldest first.
+ * Team members always get only their own expenses.
+ */
+export async function expenseReport(
+  orgId: string,
+  viewer: Viewer,
+  query: ReportQuery,
+): Promise<Response> {
+  if (
+    !viewer.isAdmin &&
+    query.memberId &&
+    query.memberId !== viewer.teamMemberId
+  )
+    throw new RequestError(
+      403,
+      "Team members may only see their own expenses.",
+    );
+  const finance = financeFormats.has(query.format);
+  if (finance && !viewer.isAdmin)
+    throw new RequestError(
+      403,
+      "Only organization administrators may export payment and accounting files.",
+    );
+  for (const value of [query.from, query.to, query.executionDate])
+    if (value && !isValidISODate(value))
+      throw new RequestError(400, "Choose a valid date.");
+  if (query.from && query.to && query.from > query.to)
+    throw new RequestError(
+      400,
+      "The start date must not be after the end date.",
+    );
+  const memberId = viewer.isAdmin ? query.memberId : viewer.teamMemberId;
+  const [organization] = await db
+    .select({ name: organizations.name, slug: organizations.slug })
+    .from(organizations)
+    .where(eq(organizations.id, orgId));
+  const members = new Map(
+    (
+      await db
+        .select({ id: teamMembers.id, name: teamMembers.name })
+        .from(teamMembers)
+        .where(eq(teamMembers.organizationId, orgId))
+    ).map((member) => [member.id, member.name]),
+  );
+  if (memberId && !members.has(memberId))
+    throw new RequestError(404, "Team member not found.");
+  const rows = await db
+    .select()
+    .from(expenses)
+    .where(
+      and(
+        eq(expenses.organizationId, orgId),
+        memberId ? eq(expenses.memberId, memberId) : undefined,
+        query.status ? eq(expenses.status, query.status) : undefined,
+        query.from ? gte(expenses.date, query.from) : undefined,
+        query.to ? lte(expenses.date, query.to) : undefined,
+      ),
+    )
+    .orderBy(asc(expenses.date), asc(expenses.createdAt));
+  const generatedAt = new Date();
+  const report = {
+    organization: organization?.name ?? "",
+    organizationId: organization?.slug ?? orgId,
+    generatedAt,
+    from: query.from,
+    to: query.to,
+    status: query.status,
+    member: memberId ? members.get(memberId) : undefined,
+    lines: rows.map((row) => ({
+      id: row.id,
+      date: row.date,
+      memberId: row.memberId,
+      member: members.get(row.memberId) ?? "",
+      comment: row.comment,
+      amountCents: row.amountCents,
+      currency: row.currency,
+      status: row.status,
+      receipt: row.receiptName,
+      reviewer: row.reviewedBy ? (members.get(row.reviewedBy) ?? null) : null,
+      reviewedAt: row.reviewedAt?.toISOString() ?? null,
+      reviewNote: row.reviewNote,
+    })),
+  };
+  let rendered: ReturnType<typeof renderReport>;
+  try {
+    rendered = renderReport(
+      report,
+      query.format,
+      finance
+        ? {
+            settings: await getFinanceSettings(orgId),
+            payees: await paymentDetailsByMember(orgId),
+            executionDate:
+              query.executionDate ?? generatedAt.toISOString().slice(0, 10),
+          }
+        : undefined,
+    );
+  } catch (error) {
+    if (error instanceof ReportError)
+      throw new RequestError(400, error.message);
+    throw error;
+  }
+  return new Response(rendered.body, {
+    headers: {
+      "Content-Type": rendered.type,
+      "Content-Disposition": `attachment; filename="${rendered.fileName}"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
