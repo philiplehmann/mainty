@@ -517,6 +517,107 @@ export const expenses = pgTable(
   ],
 );
 
+/** Where a member's reimbursements are paid; one row per roster entry. */
+export const memberPaymentDetails = pgTable(
+  "member_payment_details",
+  {
+    memberId: text("member_id")
+      .primaryKey()
+      .references(() => teamMembers.id, { onDelete: "cascade" }),
+    organizationId: organizationId(),
+    iban: text("iban").notNull(),
+    bic: text("bic"),
+    street: text("street"),
+    postalCode: text("postal_code"),
+    town: text("town").notNull(),
+    country: text("country").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("member_payment_details_org_idx").on(table.organizationId),
+    check(
+      "member_payment_details_iban",
+      sql`${table.iban} ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'`,
+    ),
+    check(
+      "member_payment_details_bic",
+      sql`${table.bic} IS NULL OR ${table.bic} ~ '^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$'`,
+    ),
+    check(
+      "member_payment_details_street",
+      sql`${table.street} IS NULL OR (${trimmedText(table.street, 70)})`,
+    ),
+    check(
+      "member_payment_details_postal_code",
+      sql`${table.postalCode} IS NULL OR (${trimmedText(table.postalCode, 16)})`,
+    ),
+    check("member_payment_details_town", trimmedText(table.town, 35)),
+    check(
+      "member_payment_details_country",
+      sql`${table.country} ~ '^[A-Z]{2}$'`,
+    ),
+  ],
+);
+
+/** Bank account and bookkeeping settings; at most one row per organization. */
+export const organizationFinance = pgTable(
+  "organization_finance",
+  {
+    organizationId: text("organization_id")
+      .primaryKey()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    iban: text("iban"),
+    bic: text("bic"),
+    expenseAccount: text("expense_account"),
+    payableAccount: text("payable_account"),
+    datevConsultant: integer("datev_consultant"),
+    datevClient: integer("datev_client"),
+    fiscalYearStartMonth: smallint("fiscal_year_start_month")
+      .notNull()
+      .default(1),
+    accountLength: smallint("account_length").notNull().default(4),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "organization_finance_iban",
+      sql`${table.iban} IS NULL OR ${table.iban} ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'`,
+    ),
+    check(
+      "organization_finance_bic",
+      sql`${table.bic} IS NULL OR ${table.bic} ~ '^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$'`,
+    ),
+    check(
+      "organization_finance_expense_account",
+      sql`${table.expenseAccount} IS NULL OR ${table.expenseAccount} ~ '^[A-Za-z0-9.-]{1,20}$'`,
+    ),
+    check(
+      "organization_finance_payable_account",
+      sql`${table.payableAccount} IS NULL OR ${table.payableAccount} ~ '^[A-Za-z0-9.-]{1,20}$'`,
+    ),
+    check(
+      "organization_finance_datev_consultant",
+      sql`${table.datevConsultant} IS NULL OR ${table.datevConsultant} BETWEEN 1001 AND 9999999`,
+    ),
+    check(
+      "organization_finance_datev_client",
+      sql`${table.datevClient} IS NULL OR ${table.datevClient} BETWEEN 1 AND 99999`,
+    ),
+    check(
+      "organization_finance_fiscal_year_start_month",
+      sql`${table.fiscalYearStartMonth} BETWEEN 1 AND 12`,
+    ),
+    check(
+      "organization_finance_account_length",
+      sql`${table.accountLength} BETWEEN 4 AND 8`,
+    ),
+  ],
+);
+
 /** Who changed what and when. Rows are only ever inserted. */
 export const auditEvents = pgTable(
   "audit_events",

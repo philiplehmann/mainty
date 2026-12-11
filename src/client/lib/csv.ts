@@ -21,9 +21,12 @@ export function csv(rows: (string | number)[][]): string {
 }
 
 export function downloadCsv(name: string, rows: (string | number)[][]): void {
-  const url = URL.createObjectURL(
-    new Blob([csv(rows)], { type: "text/csv;charset=utf-8" }),
-  );
+  downloadBlob(name, new Blob([csv(rows)], { type: "text/csv;charset=utf-8" }));
+}
+
+/** Saves a file the browser already holds. */
+export function downloadBlob(name: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = name;

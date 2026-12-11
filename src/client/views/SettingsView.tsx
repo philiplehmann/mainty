@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { isValidSlug, SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../shared/slug";
 import type { MaintenanceState, Viewer } from "../../shared/types";
+import { FinanceSettingsPanel } from "../components/finance";
 import {
   Badge,
   Button,
@@ -81,35 +82,38 @@ export function SettingsView() {
       <PageHeader
         eyebrow="Administration"
         title="Organization"
-        subtitle="Name, web address and ownership of this organization. People and their roles are managed on the member pages."
+        subtitle="Name, web address, ownership and finance settings of this organization. People and their roles are managed on the member pages."
       />
       <Columns
         main={
-          <OrganizationPanels
-            state={state}
-            viewer={viewer}
-            saving={saving}
-            onRename={(name) =>
-              void runMembershipChange(async () => {
-                await updateOrganization(org, { name });
-                return { state };
-              }, "Organization renamed.")
-            }
-            onChangeSlug={(slug) => void changeSlug(slug)}
-            onTransfer={(member) => {
-              if (
-                !window.confirm(
-                  `Make ${member.name} the owner of ${viewer.organizationName}? You will stay on as an administrator.`,
+          <>
+            <OrganizationPanels
+              state={state}
+              viewer={viewer}
+              saving={saving}
+              onRename={(name) =>
+                void runMembershipChange(async () => {
+                  await updateOrganization(org, { name });
+                  return { state };
+                }, "Organization renamed.")
+              }
+              onChangeSlug={(slug) => void changeSlug(slug)}
+              onTransfer={(member) => {
+                if (
+                  !window.confirm(
+                    `Make ${member.name} the owner of ${viewer.organizationName}? You will stay on as an administrator.`,
+                  )
                 )
-              )
-                return;
-              void runMembershipChange(
-                () => transferOwnership(org, member.id),
-                `${member.name} now owns the organization.`,
-              );
-            }}
-            onDelete={() => void deleteCurrentOrganization()}
-          />
+                  return;
+                void runMembershipChange(
+                  () => transferOwnership(org, member.id),
+                  `${member.name} now owns the organization.`,
+                );
+              }}
+              onDelete={() => void deleteCurrentOrganization()}
+            />
+            <FinanceSettingsPanel />
+          </>
         }
         aside={
           <Panel

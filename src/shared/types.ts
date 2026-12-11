@@ -257,3 +257,34 @@ export interface Actor {
   userId: string | null;
   name: string;
 }
+
+/** Where a member's reimbursements are paid. Visible to the member and administrators. */
+export interface PaymentDetails {
+  /** Normalized: upper case, no spaces. */
+  iban: string;
+  bic: string | null;
+  /** Street and building number. */
+  street: string | null;
+  postalCode: string | null;
+  town: string;
+  /** ISO 3166-1 alpha-2. */
+  country: string;
+}
+
+/** The organization's paying bank account and how expenses are booked. */
+export interface FinanceSettings {
+  iban: string | null;
+  bic: string | null;
+  /** Ledger account expenses are debited to, e.g. "6500" or "4660". */
+  expenseAccount: string | null;
+  /** Ledger account for amounts owed to employees, e.g. "2030" or "1755". */
+  payableAccount: string | null;
+  /** DATEV Beraternummer (1001–9999999). */
+  datevConsultant: number | null;
+  /** DATEV Mandantennummer (1–99999). */
+  datevClient: number | null;
+  /** First month of the fiscal year, 1–12. */
+  fiscalYearStartMonth: number;
+  /** Digits in a ledger account number (DATEV Sachkontenlänge), 4–8. */
+  accountLength: number;
+}

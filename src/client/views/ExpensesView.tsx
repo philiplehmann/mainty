@@ -35,12 +35,14 @@ import {
 } from "../components/ui";
 import {
   deleteExpense,
+  type ExpenseReportFormat,
+  fetchExpenseReport,
   fetchExpenses,
   receiptUrl,
   reviewExpense,
   saveExpense,
 } from "../lib/api";
-import { downloadCsv } from "../lib/csv";
+import { downloadBlob } from "../lib/csv";
 import { errorMessage, nameOf, type ViewProps } from "./shared";
 
 const currencies = ["CHF", "EUR", "USD", "GBP"];
@@ -216,6 +218,210 @@ function ReviewDialog({
   );
 }
 
+const reportFormats: {
+  value: ExpenseReportFormat;
+  label: string;
+  hint: string;
+  finance?: boolean;
+}[] = [
+  {
+    value: "xlsx",
+    label: "Excel (.xlsx)",
+    hint: "One row per expense, plus totals per currency and status.",
+  },
+  {
+    value: "pdf",
+    label: "PDF",
+    hint: "A printable list with totals, for approval or filing.",
+  },
+  {
+    value: "csv",
+    label: "CSV",
+    hint: "One row per expense, for spreadsheets and other systems.",
+  },
+  {
+    value: "pain001",
+    label: "Bank payment file (ISO 20022 pain.001)",
+    hint: "Pays approved expenses: one transfer per person and currency, to the IBAN on their member page. Upload it to e-banking; then mark the expenses reimbursed.",
+    finance: true,
+  },
+  {
+    value: "datev",
+    label: "DATEV posting batch (EXTF)",
+    hint: "Approved and reimbursed expenses as DATEV postings, within one fiscal year and currency.",
+    finance: true,
+  },
+  {
+    value: "xbrl-gl",
+    label: "XBRL Global Ledger",
+    hint: "Approved and reimbursed expenses as journal entries in the XBRL GL 2016 standard.",
+    finance: true,
+  },
+  {
+    value: "journal",
+    label: "Accounting journal CSV (bexio, Abacus, Banana)",
+    hint: "Approved and reimbursed expenses with debit and credit account, for your accounting software's import.",
+    finance: true,
+  },
+];
+
+/** First and last day of the month that contains `date`. */
+function monthOf(date: string): { from: string; to: string } {
+  const [year, month] = date.split("-").map(Number);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const prefix = date.slice(0, 7);
+  return {
+    from: `${prefix}-01`,
+    to: `${prefix}-${String(last).padStart(2, "0")}`,
+  };
+}
+
+function ReportDialog({
+  org,
+  members,
+  viewerIsAdmin,
+  today,
+  status,
+  onClose,
+  notify,
+}: {
+  org: string;
+  members: MaintenanceState["team"];
+  viewerIsAdmin: boolean;
+  today: string;
+  status: ExpenseStatus | "all";
+  onClose: () => void;
+  notify: (message: string, error?: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [format, setFormat] = useState<ExpenseReportFormat>("xlsx");
+  const month = monthOf(today);
+  const chosen = reportFormats.find((option) => option.value === format);
+  return (
+    <Modal
+      title="Create expense report"
+      eyebrow="Expenses"
+      description={
+        viewerIsAdmin
+          ? "Reports for a period, or files for your bank and accounting. Bank and bookkeeping details are set under Settings and on each member page."
+          : "A report of your own expenses, with totals per currency and status."
+      }
+      onClose={onClose}
+    >
+      <form
+        aria-label="Create expense report"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const value = (key: string) =>
+            String(data.get(key) ?? "") || undefined;
+          const from = value("from");
+          const to = value("to");
+          if (from && to && from > to) {
+            notify("The start date must not be after the end date.", true);
+            return;
+          }
+          setBusy(true);
+          fetchExpenseReport(org, {
+            format,
+            executionDate:
+              format === "pain001" ? value("executionDate") : undefined,
+            from,
+            to,
+            status: value("status") as ExpenseStatus | undefined,
+            memberId: value("memberId"),
+          })
+            .then(({ blob, name }) => {
+              downloadBlob(name, blob);
+              onClose();
+            })
+            .catch((error: unknown) => notify(errorMessage(error), true))
+            .finally(() => setBusy(false));
+        }}
+      >
+        <FormGrid columns={2}>
+          <Field label="From">
+            <Input name="from" type="date" defaultValue={month.from} />
+          </Field>
+          <Field label="To">
+            <Input name="to" type="date" defaultValue={month.to} />
+          </Field>
+          <Field label="Status">
+            <Select name="status" defaultValue={status === "all" ? "" : status}>
+              <option value="">All statuses</option>
+              {(Object.keys(statusLabels) as ExpenseStatus[]).map((value) => (
+                <option key={value} value={value}>
+                  {statusLabels[value]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {viewerIsAdmin && (
+            <Field label="Person">
+              <Select name="memberId" defaultValue="">
+                <option value="">Everyone</option>
+                {members.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name}
+                    {member.active ? "" : " (inactive)"}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          <Field label="Format" wide hint={chosen?.hint}>
+            <Select
+              name="format"
+              value={format}
+              onChange={(event) =>
+                setFormat(event.currentTarget.value as ExpenseReportFormat)
+              }
+            >
+              <optgroup label="Reports">
+                {reportFormats
+                  .filter((option) => !option.finance)
+                  .map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+              </optgroup>
+              {viewerIsAdmin && (
+                <optgroup label="Payment and accounting">
+                  {reportFormats
+                    .filter((option) => option.finance)
+                    .map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+            </Select>
+          </Field>
+          {format === "pain001" && (
+            <Field label="Pay on" hint="The requested execution date.">
+              <Input
+                name="executionDate"
+                type="date"
+                required
+                min={today}
+                defaultValue={today}
+              />
+            </Field>
+          )}
+          <FormActions>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" type="submit" disabled={busy}>
+              {busy ? "Creating…" : "Download report"}
+            </Button>
+          </FormActions>
+        </FormGrid>
+      </form>
+    </Modal>
+  );
+}
+
 const reviewMessages: Record<ExpenseStatus, string> = {
   pending: "Expense set back to pending.",
   approved: "Expense approved.",
@@ -350,7 +556,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
       search: { status: value === "all" ? undefined : value },
       replace: true,
     });
-  const [exportMonth, setExportMonth] = useState(today.slice(0, 7));
+  const [reporting, setReporting] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [rejecting, setRejecting] = useState<Expense | null>(null);
   const [busy, setBusy] = useState(false);
@@ -411,51 +617,9 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
         eyebrow="Records · Expenses"
         title="Expenses"
         actions={
-          <>
-            <Field label="Export month">
-              <Input
-                type="month"
-                required
-                value={exportMonth}
-                onChange={(event) => setExportMonth(event.currentTarget.value)}
-              />
-            </Field>
-            <Button
-              disabled={!query.isSuccess || !exportMonth}
-              onClick={() => {
-                const records = shown.filter((expense) =>
-                  expense.date.startsWith(`${exportMonth}-`),
-                );
-                const totals = new Map<string, number>();
-                for (const expense of records)
-                  totals.set(
-                    expense.currency,
-                    (totals.get(expense.currency) ?? 0) + expense.amountCents,
-                  );
-                downloadCsv(`expenses-${exportMonth}-${filter}.csv`, [
-                  ["Member", "Date", "Amount", "Currency", "Status", "Comment"],
-                  ...records.map((expense) => [
-                    nameOf(state, expense.memberId),
-                    expense.date,
-                    (expense.amountCents / 100).toFixed(2),
-                    expense.currency,
-                    expense.status,
-                    expense.comment,
-                  ]),
-                  ...[...totals].map(([currency, cents]) => [
-                    "Total",
-                    "",
-                    (cents / 100).toFixed(2),
-                    currency,
-                    "",
-                    "",
-                  ]),
-                ]);
-              }}
-            >
-              Export CSV
-            </Button>
-          </>
+          <Button icon="receipt" onClick={() => setReporting(true)}>
+            Create report
+          </Button>
         }
         subtitle="Submit out-of-pocket costs with a receipt. Administrators approve or reject them and mark them reimbursed once paid."
       />
@@ -622,6 +786,17 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
             </FormGrid>
           </form>
         </Modal>
+      )}
+      {reporting && (
+        <ReportDialog
+          org={org}
+          members={state.team}
+          viewerIsAdmin={viewer.isAdmin}
+          today={today}
+          status={filter}
+          onClose={() => setReporting(false)}
+          notify={notify}
+        />
       )}
       {rejecting && (
         <ReviewDialog
