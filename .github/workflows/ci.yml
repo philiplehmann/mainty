@@ -52,6 +52,32 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: ${{ matrix.run }}
 
+  # The server's dependencies are bundled into one file in the image, so the
+  # image scan only sees Debian packages; this scans bun.lock instead. Report
+  # only, like the image scan (see .github/workflows/vulnerability-scan.yml).
+  dependency-scan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Scan bun.lock
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          path: .
+          fail-build: false
+          only-fixed: true
+          output-format: table
+          output-file: ${{ runner.temp }}/grype.txt
+      - name: Add scan results to the job summary
+        if: always()
+        run: |
+          {
+            echo "### Fixable vulnerabilities in dependencies"
+            echo '```'
+            cat "${{ runner.temp }}/grype.txt" 2>/dev/null || echo "No scan results."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # One job per organization role, so the roles' end-to-end tests run in
   # parallel. Every browser test is tagged @owner, @admin or @member (see
   # e2e/auth.ts); the API tests in e2e/api are tagged @api and get their own job.
@@ -144,15 +170,27 @@ jobs:
           sbom: ${{ github.event_name != 'pull_request' }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
-      # Fails on critical vulnerabilities that have a fix, so a fixable issue
-      # never reaches a published tag (docker-merge needs this job).
+      # Report only: most findings come from the base image or dependencies
+      # and are already in the published image, so failing here would block
+      # the release that fixes them. The weekly vulnerability-scan workflow alerts on
+      # fixable critical issues in the published image instead.
       - name: Scan image
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ github.event_name == 'pull_request' && 'mainty-scan:ci' || format('{0}@{1}', env.IMAGE, steps.build.outputs.digest) }}
-          severity-cutoff: critical
+          fail-build: false
           only-fixed: true
           output-format: table
+          output-file: ${{ runner.temp }}/grype.txt
+      - name: Add scan results to the job summary
+        if: always()
+        run: |
+          {
+            echo "### Fixable vulnerabilities (${{ matrix.arch }})"
+            echo '```'
+            cat "${{ runner.temp }}/grype.txt" 2>/dev/null || echo "No scan results."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Export digest
         if: github.event_name != 'pull_request'
         run: |

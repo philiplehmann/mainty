@@ -17,7 +17,10 @@ All notable changes to this project are listed here. The format follows
   `DATABASE_STATEMENT_TIMEOUT_MS` tune the database pool; statements now time
   out after 30 seconds by default.
 - Images are signed with cosign and published with SBOM and provenance
-  attestations, and CI scans them for vulnerabilities.
+  attestations. CI reports fixable vulnerabilities in each image and in
+  `bun.lock` (the image bundles the JavaScript dependencies, so its scan can't
+  see them) without blocking the release; a weekly scan of both fails on
+  fixable critical ones.
 - The Docker image has a `HEALTHCHECK`.
 - CI publishes the Helm chart to `oci://ghcr.io/philiplehmann/charts/mainty`
   after every image push.
