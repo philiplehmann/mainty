@@ -30,6 +30,18 @@ env:
   S3_BUCKET: receipts
 ```
 
+`values.schema.json` checks the values on every `helm install`, `upgrade`,
+`template` and `lint`, before anything is applied: `existingSecret` and
+`env.BETTER_AUTH_URL` (the app's origin, without a path) are required, unknown
+keys are refused, and secrets (DATABASE_URL, BETTER_AUTH_SECRET,
+INTEGRATION_SECRET, the client secrets, SMTP_URL, the S3 keys) can't be put in
+`env`; they belong in the Secret. Check a values file without touching the
+cluster:
+
+```sh
+helm template mainty mainty/mainty -f values.yaml > /dev/null
+```
+
 ```sh
 helm repo add mainty https://philiplehmann.github.io/mainty/charts
 helm repo update
