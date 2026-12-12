@@ -2,6 +2,24 @@ import { t } from "elysia";
 import { STATE_LIMITS } from "../../limits";
 
 // Request schemas mirror the database constraints so bad input fails fast.
+
+/**
+ * One of a fixed set of strings. Use this instead of `t.UnionEnum`: Elysia fills
+ * a missing `t.UnionEnum` field with its first value instead of rejecting the
+ * request, so a review without a status would silently reset it to the first.
+ */
+export function oneOf<const T extends readonly [string, ...string[]]>(
+  values: T,
+) {
+  return t.Union<Literals<T>>(
+    values.map((value) => t.Literal(value)) as unknown as [...Literals<T>],
+  );
+}
+
+type Literals<T extends readonly string[]> = {
+  -readonly [K in keyof T]: ReturnType<typeof t.Literal<T[K]>>;
+};
+
 export const id = t.String({ minLength: 1, maxLength: 120 });
 export const isoDate = t.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
 export const clock = t.String({ pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" });
@@ -19,13 +37,13 @@ export function amount(maximum: number) {
 export const intervalWeeks = t.Integer({ minimum: 1, maximum: 52 });
 
 export const policySchema = t.Object({
-  mode: t.UnionEnum(["fixed", "rotation"]),
+  mode: oneOf(["fixed", "rotation"]),
   memberIds: t.Array(id, {
     minItems: 1,
     maxItems: STATE_LIMITS.team,
     uniqueItems: true,
   }),
-  rotationCycle: t.UnionEnum(["week", "occurrence"]),
+  rotationCycle: oneOf(["week", "occurrence"]),
   anchorDate: isoDate,
 });
 

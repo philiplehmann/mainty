@@ -79,6 +79,7 @@ export async function githubOpenIssues(
 export function githubWebhookIssue(
   payload: unknown,
 ): { key: string; action: string; details: IssueDetails } | null {
+  if (!payload || typeof payload !== "object") return null;
   const body = payload as {
     action?: unknown;
     issue?: Partial<GithubIssue>;

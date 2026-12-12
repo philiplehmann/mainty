@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { isValidISODate } from "../../../../shared/dates";
 import { listAudit } from "../../../db/audit";
 import { access } from "../../plugins/access";
 import { isoDate } from "../../utils/schema";
@@ -7,7 +8,10 @@ export const audit = new Elysia({ prefix: "/api/orgs/:org/audit" })
   .use(access)
   .get(
     "",
-    async ({ query, viewer }) => {
+    async ({ query, viewer, status }) => {
+      for (const date of [query.from, query.to])
+        if (date !== undefined && !isValidISODate(date))
+          return status(422, { error: "Invalid date." });
       const limit = query.limit ?? 50;
       const events = await listAudit(viewer.organizationId, {
         before: query.before,
