@@ -170,8 +170,15 @@ export type SchemaPick = (models: Models) => TSchema;
  */
 async function assertInput(pick: SchemaPick | undefined, body: unknown) {
   if (!pick) return;
-  const { inputError, models } = await import("./validation");
-  const error = inputError(pick(models), body);
+  let validation: typeof import("./validation");
+  try {
+    validation = await import("./validation");
+  } catch {
+    // After a deploy, an open tab can't load the old chunk; the server
+    // still validates, so send the request unchecked.
+    return;
+  }
+  const error = validation.inputError(pick(validation.models), body);
   if (error) throw new Error(error);
 }
 

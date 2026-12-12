@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { AbsenceModel } from "../../shared/api/absences";
+import { FinanceModel } from "../../shared/api/finance";
+import { OrganizationModel } from "../../shared/api/organizations";
 import { TeamModel } from "../../shared/api/team";
-import { checkInput, inputError } from "./validation";
+import { inputError } from "./validation";
 
-const labels = { note: "The note", type: "The reason", id: "The ID" };
 const valid = {
   id: "absence-1",
   memberId: "member-1",
@@ -13,35 +14,26 @@ const valid = {
   startTime: null,
   endTime: null,
   note: "",
-} as const;
+};
 
-const check = (input: unknown) =>
-  checkInput(AbsenceModel.absence, input, labels);
+const absenceError = (input: unknown) =>
+  inputError(AbsenceModel.absence, input);
 
-describe("checkInput", () => {
-  test("returns valid input", () => {
-    expect(check(valid)).toEqual({ value: valid });
+describe("inputError", () => {
+  test("is null for valid input", () => {
+    expect(absenceError(valid)).toBeNull();
   });
 
-  test("names the field the form shows", () => {
-    expect(check({ ...valid, note: "n".repeat(181) })).toEqual({
-      error: "The note is too long.",
-    });
-    expect(check({ ...valid, type: "holiday" })).toEqual({
-      error: "The reason is invalid.",
-    });
-    expect(check({ ...valid, id: "" })).toEqual({
-      error: "The ID is required.",
-    });
-  });
-
-  test("names other fields after the property", () => {
-    expect(check({ ...valid, startDate: "3.3.2031" })).toEqual({
-      error: "The start date is invalid.",
-    });
-    expect(check({ ...valid, memberId: "" })).toEqual({
-      error: "The member is required.",
-    });
+  test("names the field after its property", () => {
+    expect(absenceError({ ...valid, note: "n".repeat(181) })).toBe(
+      "The note is too long.",
+    );
+    expect(absenceError({ ...valid, startDate: "3.3.2031" })).toBe(
+      "The start date is invalid.",
+    );
+    expect(absenceError({ ...valid, memberId: "" })).toBe(
+      "The member is required.",
+    );
   });
 
   test("names the innermost property of nested input", () => {
@@ -53,5 +45,27 @@ describe("checkInput", () => {
         ],
       }),
     ).toBe("The start time is invalid.");
+  });
+
+  test("explains rules about the whole object", () => {
+    expect(inputError(OrganizationModel.update, {})).toBe(
+      "There is nothing to save.",
+    );
+    expect(inputError(FinanceModel.currencies, {})).toBe(
+      "There is nothing to save.",
+    );
+  });
+
+  test("uses known labels for abbreviations", () => {
+    expect(
+      inputError(FinanceModel.paymentDetails, {
+        iban: "",
+        bic: null,
+        street: null,
+        postalCode: null,
+        town: "Zurich",
+        country: "CH",
+      }),
+    ).toBe("The IBAN is required.");
   });
 });
