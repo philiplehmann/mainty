@@ -15,6 +15,8 @@ import { Route as OSlugIndexRouteImport } from './routes/o.$slug.index'
 import { Route as OSlugAbsencesRouteImport } from './routes/o.$slug.absences'
 import { Route as OSlugAuditRouteImport } from './routes/o.$slug.audit'
 import { Route as OSlugExpensesRouteImport } from './routes/o.$slug.expenses'
+import { Route as OSlugIntegrationsRouteImport } from './routes/o.$slug.integrations'
+import { Route as OSlugProjectsRouteImport } from './routes/o.$slug.projects'
 import { Route as OSlugSettingsRouteImport } from './routes/o.$slug.settings'
 import { Route as OSlugTasksRouteImport } from './routes/o.$slug.tasks'
 import { Route as OSlugTeamsRouteImport } from './routes/o.$slug.teams'
@@ -52,6 +54,16 @@ const OSlugAuditRoute = OSlugAuditRouteImport.update({
 const OSlugExpensesRoute = OSlugExpensesRouteImport.update({
   id: '/expenses',
   path: '/expenses',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugIntegrationsRoute = OSlugIntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugProjectsRoute = OSlugProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
   getParentRoute: () => OSlugRoute,
 } as any)
 const OSlugSettingsRoute = OSlugSettingsRouteImport.update({
@@ -103,6 +115,8 @@ export interface FileRoutesByFullPath {
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
   '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/integrations': typeof OSlugIntegrationsRoute
+  '/o/$slug/projects': typeof OSlugProjectsRoute
   '/o/$slug/settings': typeof OSlugSettingsRoute
   '/o/$slug/tasks': typeof OSlugTasksRoute
   '/o/$slug/teams': typeof OSlugTeamsRoute
@@ -118,6 +132,8 @@ export interface FileRoutesByTo {
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
   '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/integrations': typeof OSlugIntegrationsRoute
+  '/o/$slug/projects': typeof OSlugProjectsRoute
   '/o/$slug/settings': typeof OSlugSettingsRoute
   '/o/$slug/tasks': typeof OSlugTasksRoute
   '/o/$slug/teams': typeof OSlugTeamsRoute
@@ -134,6 +150,8 @@ export interface FileRoutesById {
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
   '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/integrations': typeof OSlugIntegrationsRoute
+  '/o/$slug/projects': typeof OSlugProjectsRoute
   '/o/$slug/settings': typeof OSlugSettingsRoute
   '/o/$slug/tasks': typeof OSlugTasksRoute
   '/o/$slug/teams': typeof OSlugTeamsRoute
@@ -152,6 +170,8 @@ export interface FileRouteTypes {
     | '/o/$slug/absences'
     | '/o/$slug/audit'
     | '/o/$slug/expenses'
+    | '/o/$slug/integrations'
+    | '/o/$slug/projects'
     | '/o/$slug/settings'
     | '/o/$slug/tasks'
     | '/o/$slug/teams'
@@ -167,6 +187,8 @@ export interface FileRouteTypes {
     | '/o/$slug/absences'
     | '/o/$slug/audit'
     | '/o/$slug/expenses'
+    | '/o/$slug/integrations'
+    | '/o/$slug/projects'
     | '/o/$slug/settings'
     | '/o/$slug/tasks'
     | '/o/$slug/teams'
@@ -182,6 +204,8 @@ export interface FileRouteTypes {
     | '/o/$slug/absences'
     | '/o/$slug/audit'
     | '/o/$slug/expenses'
+    | '/o/$slug/integrations'
+    | '/o/$slug/projects'
     | '/o/$slug/settings'
     | '/o/$slug/tasks'
     | '/o/$slug/teams'
@@ -240,6 +264,20 @@ declare module '@tanstack/react-router' {
       path: '/expenses'
       fullPath: '/o/$slug/expenses'
       preLoaderRoute: typeof OSlugExpensesRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/integrations': {
+      id: '/o/$slug/integrations'
+      path: '/integrations'
+      fullPath: '/o/$slug/integrations'
+      preLoaderRoute: typeof OSlugIntegrationsRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/projects': {
+      id: '/o/$slug/projects'
+      path: '/projects'
+      fullPath: '/o/$slug/projects'
+      preLoaderRoute: typeof OSlugProjectsRouteImport
       parentRoute: typeof OSlugRoute
     }
     '/o/$slug/settings': {
@@ -318,6 +356,8 @@ interface OSlugRouteChildren {
   OSlugAbsencesRoute: typeof OSlugAbsencesRoute
   OSlugAuditRoute: typeof OSlugAuditRoute
   OSlugExpensesRoute: typeof OSlugExpensesRoute
+  OSlugIntegrationsRoute: typeof OSlugIntegrationsRoute
+  OSlugProjectsRoute: typeof OSlugProjectsRoute
   OSlugSettingsRoute: typeof OSlugSettingsRoute
   OSlugTasksRoute: typeof OSlugTasksRoute
   OSlugTeamsRoute: typeof OSlugTeamsRoute
@@ -331,6 +371,8 @@ const OSlugRouteChildren: OSlugRouteChildren = {
   OSlugAbsencesRoute: OSlugAbsencesRoute,
   OSlugAuditRoute: OSlugAuditRoute,
   OSlugExpensesRoute: OSlugExpensesRoute,
+  OSlugIntegrationsRoute: OSlugIntegrationsRoute,
+  OSlugProjectsRoute: OSlugProjectsRoute,
   OSlugSettingsRoute: OSlugSettingsRoute,
   OSlugTasksRoute: OSlugTasksRoute,
   OSlugTeamsRoute: OSlugTeamsRoute,

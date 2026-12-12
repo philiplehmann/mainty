@@ -209,6 +209,121 @@ export interface TimeEntry {
   /** "HH:MM", exclusive; "24:00" ends at midnight. Null while running. */
   endTime: string | null;
   comment: string;
+  /** The project the time was spent on, if any. */
+  projectId: string | null;
+  /** A task of that project; requires `projectId`. */
+  taskId: string | null;
+  /** Set by the server when the task's Jira issue gets this time as a worklog. */
+  worklog?: WorklogState | null;
+}
+
+/** Whether a time entry reached Jira as a worklog. */
+interface WorklogState {
+  issueKey: string;
+  logged: boolean;
+  error: string | null;
+}
+
+export const issueProviderValues = ["github", "jira"] as const;
+
+export type IssueProvider = (typeof issueProviderValues)[number];
+
+/** A link to an issue in an external tracker, e.g. `acme/app#12` or `OPS-7`. */
+export interface IssueLink {
+  provider: IssueProvider;
+  /** `owner/repo#number` for GitHub, `KEY-123` for Jira. */
+  key: string;
+  url: string;
+}
+
+/** What a tracker tells us about an issue. */
+export interface IssueDetails {
+  title: string;
+  /** The tracker's own status, e.g. "open", "closed" or "In Progress". */
+  status: string;
+  /** Closed in GitHub, or in Jira's "Done" status category. */
+  closed: boolean;
+}
+
+/** An issue as listed by its tracker, for importing it as a task. */
+export interface TrackerIssue extends IssueDetails {
+  issue: IssueLink;
+  /** The task already linked to it in the project, if any. */
+  taskId: string | null;
+}
+
+/**
+ * An organization's connection to GitHub or Jira. The token stays on the
+ * server; administrators see the account it belongs to.
+ */
+export interface Integration {
+  provider: IssueProvider;
+  /** Jira site origin; null for GitHub. */
+  baseUrl: string | null;
+  /** Jira account email; null for GitHub. */
+  email: string | null;
+  /** The account the token belongs to, as the tracker names it. */
+  account: string;
+  /** IANA time zone for Jira worklog start times. */
+  timeZone: string;
+  /** Path of the webhook endpoint to register in the tracker. */
+  webhookPath: string;
+  webhookSecret: string;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
+/** What a sync changed. */
+export interface SyncResult {
+  created: number;
+  updated: number;
+  worklogs: number;
+  failed: number;
+}
+
+/**
+ * Where a project's issues live: a GitHub repository (`owner/repo`) or a Jira
+ * project (`KEY` on `baseUrl`). Lets people link an issue by number or key alone.
+ */
+export interface IssueSource {
+  provider: IssueProvider;
+  project: string;
+  /** Jira site origin, e.g. `https://acme.atlassian.net`; null for GitHub. */
+  baseUrl: string | null;
+}
+
+/** Work that time can be booked to. Archived projects keep their time but can't take new entries. */
+export interface Project {
+  id: string;
+  name: string;
+  /** Who the work is for; empty for internal projects. */
+  client: string;
+  description: string;
+  archived: boolean;
+  issueSource: IssueSource | null;
+  /** Sync and webhooks add new open issues of the issue source as tasks. */
+  autoImport: boolean;
+  /** Time booked to Jira-linked tasks is logged on the issue as worklogs. */
+  logWork: boolean;
+}
+
+export interface ProjectTask {
+  id: string;
+  projectId: string;
+  name: string;
+  /** Done tasks stay on their time entries but can't take new ones. */
+  done: boolean;
+  issue: IssueLink | null;
+  /** The issue's status in its tracker at the last sync; empty if never synced. */
+  issueStatus: string;
+}
+
+/** Projects with their tasks and how much time was booked to each. */
+export interface ProjectCatalog {
+  projects: Project[];
+  tasks: ProjectTask[];
+  /** Tracked minutes by project and by task id: everyone's for administrators, otherwise the viewer's own. */
+  minutes: Record<string, number>;
 }
 
 export const expenseStatusValues = [

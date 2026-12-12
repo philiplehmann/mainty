@@ -7,12 +7,21 @@ import type {
   Expense,
   ExpenseStatus,
   FinanceSettings,
+  Integration,
+  IssueDetails,
+  IssueLink,
+  IssueProvider,
   MaintenanceState,
   OrganizationSummary,
   OrgRole,
   PaymentDetails,
   PlannedOccurrence,
+  Project,
+  ProjectCatalog,
+  ProjectTask,
+  SyncResult,
   TimeEntry,
+  TrackerIssue,
   Viewer,
 } from "../../shared/types";
 
@@ -229,9 +238,86 @@ export function deleteTimeEntry(org: string, id: string): Promise<unknown> {
 
 export function startTimer(
   org: string,
-  input: { date: string; time: string; comment?: string },
+  input: {
+    date: string;
+    time: string;
+    comment?: string;
+    projectId?: string | null;
+    taskId?: string | null;
+  },
 ): Promise<{ entry: TimeEntry }> {
   return jsonRequest(orgPath(org, "/time/start"), "POST", input);
+}
+
+export function fetchProjects(org: string): Promise<ProjectCatalog> {
+  return request(orgPath(org, "/projects"));
+}
+
+export function saveProject(
+  org: string,
+  project: Project,
+  isNew: boolean,
+): Promise<{ project: Project }> {
+  return isNew
+    ? jsonRequest(orgPath(org, "/projects"), "POST", project)
+    : jsonRequest(
+        orgPath(org, `/projects/${encodeURIComponent(project.id)}`),
+        "PUT",
+        project,
+      );
+}
+
+export function deleteProject(org: string, id: string): Promise<unknown> {
+  return jsonRequest(
+    orgPath(org, `/projects/${encodeURIComponent(id)}`),
+    "DELETE",
+  );
+}
+
+/** `issue` is the issue URL or reference as typed; empty for none. */
+export interface ProjectTaskForm {
+  id: string;
+  name: string;
+  done: boolean;
+  issue: string;
+}
+
+export function saveProjectTask(
+  org: string,
+  projectId: string,
+  task: ProjectTaskForm,
+  isNew: boolean,
+): Promise<{ task: ProjectTask }> {
+  const base = `/projects/${encodeURIComponent(projectId)}/tasks`;
+  return isNew
+    ? jsonRequest(orgPath(org, base), "POST", task)
+    : jsonRequest(
+        orgPath(org, `${base}/${encodeURIComponent(task.id)}`),
+        "PUT",
+        task,
+      );
+}
+
+export function deleteProjectTask(
+  org: string,
+  projectId: string,
+  id: string,
+): Promise<unknown> {
+  return jsonRequest(
+    orgPath(
+      org,
+      `/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(id)}`,
+    ),
+    "DELETE",
+  );
+}
+
+/** Reads an issue reference and, when the tracker answers, its title and status. */
+export function lookupIssue(
+  org: string,
+  input: { projectId?: string; issue: string },
+): Promise<{ issue: IssueLink; details: IssueDetails | null }> {
+  return jsonRequest(orgPath(org, "/projects/issue-lookup"), "POST", input);
 }
 
 export function stopTimer(
@@ -446,5 +532,63 @@ export function fetchMemberSummary(
       org,
       `/members/${encodeURIComponent(memberId)}/summary?today=${encodeURIComponent(today)}`,
     ),
+  );
+}
+
+export function fetchIntegrations(
+  org: string,
+): Promise<{ integrations: Integration[] }> {
+  return request(orgPath(org, "/integrations"));
+}
+
+/** Checks the credentials with the tracker and stores them; an empty token keeps the stored one. */
+export function connectIntegration(
+  org: string,
+  provider: IssueProvider,
+  input: {
+    token: string;
+    baseUrl?: string;
+    email?: string;
+    timeZone: string;
+  },
+): Promise<{ integration: Integration }> {
+  return jsonRequest(orgPath(org, `/integrations/${provider}`), "PUT", input);
+}
+
+export function disconnectIntegration(
+  org: string,
+  provider: IssueProvider,
+): Promise<unknown> {
+  return jsonRequest(orgPath(org, `/integrations/${provider}`), "DELETE");
+}
+
+export function fetchTrackerIssues(
+  org: string,
+  projectId: string,
+): Promise<{ issues: TrackerIssue[] }> {
+  return request(
+    orgPath(org, `/projects/${encodeURIComponent(projectId)}/issues`),
+  );
+}
+
+export function importTrackerIssues(
+  org: string,
+  projectId: string,
+  issues: string[],
+): Promise<{ tasks: ProjectTask[] }> {
+  return jsonRequest(
+    orgPath(org, `/projects/${encodeURIComponent(projectId)}/import`),
+    "POST",
+    { issues },
+  );
+}
+
+export function syncProject(
+  org: string,
+  projectId: string,
+): Promise<SyncResult> {
+  return jsonRequest(
+    orgPath(org, `/projects/${encodeURIComponent(projectId)}/sync`),
+    "POST",
   );
 }

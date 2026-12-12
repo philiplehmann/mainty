@@ -23,6 +23,7 @@ import {
   absenceStatusValues,
   absenceTypeValues,
   expenseStatusValues,
+  issueProviderValues,
   orgRoleValues,
 } from "../../shared/types";
 import { authUser } from "./auth-schema";
@@ -33,6 +34,7 @@ export const assignmentMode = pgEnum("assignment_mode", ["fixed", "rotation"]);
 export const rotationCycle = pgEnum("rotation_cycle", ["week", "occurrence"]);
 export const orgRole = pgEnum("org_role", orgRoleValues);
 export const expenseStatus = pgEnum("expense_status", expenseStatusValues);
+export const issueProvider = pgEnum("issue_provider", issueProviderValues);
 
 /** Non-empty, no surrounding whitespace, at most `max` characters. */
 function trimmedText(column: AnyPgColumn, max: number): SQL {
@@ -433,6 +435,122 @@ export const calendarFeeds = pgTable("calendar_feeds", {
     .defaultNow(),
 });
 
+/** Trimmed text that may be empty, at most `max` characters. */
+function optionalText(column: AnyPgColumn, max: number): SQL {
+  return sql`${column} = btrim(${column}) AND char_length(${column}) <= ${sql.raw(String(max))}`;
+}
+
+/**
+ * Work that time is booked to. Projects with time are archived rather than
+ * deleted. The issue source (see `src/shared/issues.ts`) is all or nothing; a
+ * Jira source needs the site's origin.
+ */
+export const projects = pgTable(
+  "projects",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    name: text("name").notNull(),
+    client: text("client").notNull().default(""),
+    description: text("description").notNull().default(""),
+    archived: boolean("archived").notNull().default(false),
+    autoImport: boolean("auto_import").notNull().default(false),
+    logWork: boolean("log_work").notNull().default(false),
+    issueProvider: issueProvider("issue_provider"),
+    issueProject: text("issue_project"),
+    issueBaseUrl: text("issue_base_url"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("projects_org_idx").on(table.organizationId),
+    uniqueIndex("projects_org_name_lower_unique").on(
+      table.organizationId,
+      sql`lower(${table.name})`,
+    ),
+    check("projects_id", trimmedText(table.id, 120)),
+    check("projects_name", trimmedText(table.name, 100)),
+    check("projects_client", optionalText(table.client, 100)),
+    check("projects_description", optionalText(table.description, 1000)),
+    check(
+      "projects_issue_source",
+      sql`(${table.issueProvider} IS NULL AND ${table.issueProject} IS NULL AND ${table.issueBaseUrl} IS NULL) OR (${table.issueProvider} = 'github' AND ${table.issueProject} IS NOT NULL AND ${table.issueBaseUrl} IS NULL) OR (${table.issueProvider} = 'jira' AND ${table.issueProject} IS NOT NULL AND ${table.issueBaseUrl} ~ '^https://')`,
+    ),
+  ],
+);
+
+/** A piece of work inside a project, optionally linked to an external issue. */
+export const projectTasks = pgTable(
+  "project_tasks",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id),
+    name: text("name").notNull(),
+    done: boolean("done").notNull().default(false),
+    issueProvider: issueProvider("issue_provider"),
+    issueKey: text("issue_key"),
+    issueUrl: text("issue_url"),
+    issueStatus: text("issue_status").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("project_tasks_project_idx").on(table.projectId),
+    index("project_tasks_org_idx").on(table.organizationId),
+    // One task per issue in a project, so time for an issue isn't split.
+    uniqueIndex("project_tasks_project_issue_unique")
+      .on(table.projectId, table.issueProvider, table.issueKey)
+      .where(sql`${table.issueKey} IS NOT NULL`),
+    check("project_tasks_id", trimmedText(table.id, 120)),
+    check("project_tasks_name", trimmedText(table.name, 200)),
+    check(
+      "project_tasks_issue",
+      sql`(${table.issueProvider} IS NULL AND ${table.issueKey} IS NULL AND ${table.issueUrl} IS NULL) OR (${table.issueProvider} IS NOT NULL AND ${table.issueKey} IS NOT NULL AND ${table.issueUrl} ~ '^https://')`,
+    ),
+  ],
+);
+
+/**
+ * An organization's GitHub or Jira connection. `secret` is the API token,
+ * encrypted with `src/server/integrations/secrets.ts`; `webhookSecret` signs
+ * the tracker's webhook deliveries.
+ */
+export const integrations = pgTable(
+  "integrations",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    provider: issueProvider("provider").notNull(),
+    baseUrl: text("base_url"),
+    email: text("email"),
+    account: text("account").notNull(),
+    secret: text("secret").notNull(),
+    webhookSecret: text("webhook_secret").notNull(),
+    timeZone: text("time_zone").notNull().default("UTC"),
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("integrations_org_provider_unique").on(
+      table.organizationId,
+      table.provider,
+    ),
+    check("integrations_id", trimmedText(table.id, 120)),
+    check(
+      "integrations_jira_site",
+      sql`(${table.provider} = 'github' AND ${table.baseUrl} IS NULL AND ${table.email} IS NULL) OR (${table.provider} = 'jira' AND ${table.baseUrl} ~ '^https://' AND ${table.email} IS NOT NULL)`,
+    ),
+  ],
+);
+
 /**
  * Tracked working time in calendar-local time. A null end time means the timer
  * is still running; each member has at most one running entry.
@@ -450,6 +568,13 @@ export const timeEntries = pgTable(
     startTime: time("start_time").notNull(),
     endTime: time("end_time"),
     comment: text("comment").notNull().default(""),
+    // Projects and tasks with time can't be deleted; archive them instead.
+    projectId: text("project_id").references(() => projects.id),
+    taskId: text("task_id").references(() => projectTasks.id),
+    /** The Jira issue and worklog this entry was logged as; see `src/server/integrations/worklogs.ts`. */
+    worklogIssueKey: text("worklog_issue_key"),
+    worklogId: text("worklog_id"),
+    worklogError: text("worklog_error"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -464,6 +589,12 @@ export const timeEntries = pgTable(
     check(
       "time_entries_window",
       sql`${table.endTime} IS NULL OR ${table.startTime} < ${table.endTime}`,
+    ),
+    index("time_entries_project_idx").on(table.projectId),
+    index("time_entries_task_idx").on(table.taskId),
+    check(
+      "time_entries_task_needs_project",
+      sql`${table.taskId} IS NULL OR ${table.projectId} IS NOT NULL`,
     ),
     check(
       "time_entries_comment",

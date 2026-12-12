@@ -391,6 +391,7 @@ test("the layout works on a phone", { tag: "@member" }, async ({ page }) => {
     "/members/playwright-member/absences",
     "/teams",
     "/time",
+    "/projects",
     "/expenses",
   ]) {
     await page.goto(`${org}${path}`);

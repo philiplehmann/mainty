@@ -5,8 +5,13 @@ services:
       OIDC_ISSUER: http://host.docker.internal:28080/realms/maintenance
       OIDC_DISCOVERY_URL: http://keycloak:8080/realms/maintenance
       PLAYWRIGHT_TEST: "1"
+      # Every GitHub and Jira call goes to the fake trackers below.
+      TRACKER_API_OVERRIDE: http://tracker-mock:4000
     ports:
       - "127.0.0.1:3100:3000"
+    depends_on:
+      tracker-mock:
+        condition: service_healthy
   keycloak:
     command: ["start-dev", "--import-realm"]
     environment:
@@ -19,3 +24,15 @@ services:
   postgres:
     ports:
       - "127.0.0.1:25433:5432"
+  tracker-mock:
+    image: oven/bun:1.4.5
+    command: ["bun", "/mock/tracker-mock.ts"]
+    volumes:
+      - ./e2e/tracker-mock.ts:/mock/tracker-mock.ts:ro
+    ports:
+      - "127.0.0.1:24000:4000"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:4000/_health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

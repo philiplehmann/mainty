@@ -64,6 +64,8 @@ Required environment variables:
 | `OIDC_DISCOVERY_URL` | Optional discovery URL override when the issuer URL is not reachable from the app runtime |
 | `OIDC_DOMAIN` | Email domain accepted for SSO discovery/sign-in |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC client credentials |
+| `INTEGRATION_SECRET` | Optional key (at least 32 characters) for encrypting GitHub and Jira tokens; defaults to `BETTER_AUTH_SECRET` |
+| `JIRA_ALLOWED_HOSTS` | Optional comma-separated Jira hosts besides `*.atlassian.net` |
 
 ## Authorization
 
@@ -98,6 +100,25 @@ In the UI, *Members* lists the roster and each member has a page with their deta
 ## Time tracking
 
 Members start and stop a timer or add time blocks by hand, each with an optional comment. Entries use the browser's local date and time; a timer that runs past midnight is split at 24:00 (or stopped at midnight if it ran for several days). Entries for one person may not overlap, and each person has at most one running timer.
+
+Entries can be booked to a **project** and one of its **tasks** (from the timer bar, the entry dialog, or *Continue timer* on an earlier entry). Administrators manage projects (name, optional client and description) and their tasks under *Projects*; everyone sees the hours booked to each, administrators for the whole team and members for themselves. Projects and tasks with time can't be deleted: archive a project or mark a task done, after which it takes no new time but keeps what was booked. Time tracking shows a per-project summary for the month, and the CSV export includes project, client, task and issue.
+
+### GitHub and Jira
+
+A task can link to an issue: paste a GitHub issue or pull request URL, `owner/repo#12`, or a Jira URL (`https://site.atlassian.net/browse/OPS-12`). When the project names its issue tracker (a GitHub repository, or a Jira site and project key), `#12`, `12` or `OPS-12` are enough. References are parsed in `src/shared/issues.ts`, and a project links each issue to one task only.
+
+Administrators connect each organization to GitHub and Jira under *Administration → Integrations* (`/api/orgs/:org/integrations`). The token is checked with the tracker, stored encrypted (AES-GCM, key from `INTEGRATION_SECRET` or else `BETTER_AUTH_SECRET`; changing it means reconnecting) and never sent to browsers. GitHub takes a fine-grained token with read access to issues; public repositories also work without a connection. Jira takes the Cloud site, an account email and an API token; the server only calls `*.atlassian.net` sites and hosts listed in `JIRA_ALLOWED_HOSTS` (comma-separated, for Jira Data Center).
+
+With a connection, on a project with an issue tracker:
+
+- **Import issues** lists the tracker's open issues (not pull requests) and adds the chosen ones as tasks named after the issue.
+- **Sync** refreshes every linked task's title and status (a closed GitHub issue or a Jira issue in the *Done* category marks the task done; reopening undoes it), imports new open issues when *Import new issues automatically* is on, and retries pending worklogs.
+- **Webhooks** keep tasks in step without syncing. The Integrations page shows each connection's webhook URL and secret: in GitHub add a webhook with content type `application/json` and the *Issues* event; in Jira add a WebHook for issue created, updated and deleted. Deliveries are verified with the secret (`X-Hub-Signature-256` from GitHub, `X-Hub-Signature` from Jira) and need no session.
+- **Log time in Jira** (Jira projects only): finished time booked to a task linked to an issue on the connected site becomes a worklog on that issue, written by the connected account, with the member's name and comment. The start time uses the connection's time zone. Editing the entry updates the worklog, rebooking or deleting it removes it, and the entry shows whether it was logged; failures are retried by the next sync. Turning the option off stops logging new time but keeps existing worklogs in step.
+
+Changes made by syncs and webhooks appear in the audit log as made by GitHub or Jira. Issues are not created or changed in the trackers, apart from Jira worklogs.
+
+End-to-end tests run a fake GitHub and Jira (`e2e/tracker-mock.ts`, the `tracker-mock` service in `compose.test.yaml`); with `PLAYWRIGHT_TEST=1`, `TRACKER_API_OVERRIDE` sends every tracker call there.
 
 Overtime is measured against the contract: the member's weekly hours are spread over the working days of each week in their schedule, and absences count as worked for the share of the day they cover (a half-day holiday halves that day's target). Balances run from the first tracked day of the year through yesterday, per month and per year. Without weekly hours, only worked time is shown.
 
@@ -139,7 +160,7 @@ All formats are written without third-party libraries (`src/server/reports/`). T
 
 ## Audit log
 
-Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, time entries, expenses, bank details and finance settings. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
+Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, time entries, projects and project tasks, GitHub and Jira connections, expenses, bank details and finance settings. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
 
 ### Data integrity
 
@@ -149,6 +170,8 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 - `team_members`, `task_groups`, `maintenance_tasks`, `teams` and `absences` carry an `organization_id`; deleting an organization removes its records. Roster emails and account links are unique per organization, and a partial unique index allows only one owner per organization. Record IDs are global primary keys: a save is rejected if it uses an ID that belongs to another organization, and every reference (rosters, absences, team memberships, assignee overrides) must point into the same organization's plan. These cross-organization rules are enforced by the API, not by composite foreign keys, because `drizzle-kit push` cannot introspect them reliably on PostgreSQL 18.
 - Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions. A person can be on several group rosters. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
 - People with time entries or expenses cannot be removed from the roster (deactivate them instead); deleting an organization also deletes its receipts from storage.
+- `integrations` holds at most one GitHub and one Jira connection per organization.
+- `projects` and `project_tasks` belong to an organization; a time entry's task requires its project, and the API checks that both belong to the entry's organization and that the task belongs to the project. Project names are unique per organization (case-insensitive) and an issue is linked to at most one task per project.
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
 - Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
 
@@ -219,7 +242,7 @@ Pages are TanStack Router file routes in `src/client/routes/` (`routeTree.gen.ts
 - `hk check --all` — run Biome, type-check, unit tests, and Knip across the repo.
 - `bun run typecheck` — type-check the project.
 
-The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, calendar) has up to three files:
+The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, calendar, time, projects, integrations, webhooks, expenses, audit). Tracker clients, sync and worklogs live in `src/server/integrations/`. has up to three files:
 - `index.ts` is the controller: routes plus request schemas.
 - `model.ts` holds the `t` schemas.
 - `service.ts` holds the business logic.

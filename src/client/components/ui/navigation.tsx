@@ -57,6 +57,30 @@ function NavAnchor({ className, ...props }: AnchorProps) {
   );
 }
 
+/** A link to another site, e.g. an issue in GitHub or Jira; opens in a new tab. */
+export function ExternalLink({
+  href,
+  children,
+  label,
+}: {
+  href: string;
+  children: ReactNode;
+  /** Accessible name when the text alone is ambiguous. */
+  label?: string;
+}) {
+  return (
+    <TextAnchor
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={label}
+    >
+      {children}
+      <span aria-hidden>↗</span>
+    </TextAnchor>
+  );
+}
+
 /** An inline link, e.g. "Manage teams →". */
 export const TextLink = createLink(TextAnchor);
 

@@ -20,7 +20,8 @@ export type IconName =
   | "team"
   | "away"
   | "settings"
-  | "message";
+  | "message"
+  | "link";
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const common = {
@@ -176,6 +177,18 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
             stroke="currentColor"
             strokeWidth="1.5"
             strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "link":
+      return (
+        <svg {...common}>
+          <path
+            d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l1-1"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
         </svg>
       );

@@ -111,6 +111,112 @@ const checks: {
     expected: { owner: null, admin: null, member: 403 },
   },
   {
+    name: "read the projects",
+    path: `${orgApi}/projects`,
+    expected: { owner: 200, admin: 200, member: 200 },
+  },
+  {
+    // Not sent as an administrator: it would create the project.
+    name: "create a project",
+    path: `${orgApi}/projects`,
+    method: "POST",
+    body: {
+      id: "role-check-project",
+      name: "Role check",
+      client: "",
+      description: "",
+      archived: false,
+      issueSource: null,
+    },
+    expected: { owner: null, admin: null, member: 403 },
+  },
+  {
+    name: "change a missing project",
+    path: `${orgApi}/projects/missing-project`,
+    method: "PUT",
+    body: {
+      id: "missing-project",
+      name: "Missing",
+      client: "",
+      description: "",
+      archived: false,
+      issueSource: null,
+    },
+    expected: { owner: 404, admin: 404, member: 403 },
+  },
+  {
+    name: "delete a missing project",
+    path: `${orgApi}/projects/missing-project`,
+    method: "DELETE",
+    expected: { owner: 404, admin: 404, member: 403 },
+  },
+  {
+    name: "add a task to a missing project",
+    path: `${orgApi}/projects/missing-project/tasks`,
+    method: "POST",
+    body: { id: "role-check-task", name: "Task", done: false, issue: "" },
+    expected: { owner: 404, admin: 404, member: 403 },
+  },
+  {
+    name: "remove a missing task",
+    path: `${orgApi}/projects/missing-project/tasks/missing-task`,
+    method: "DELETE",
+    expected: { owner: 404, admin: 404, member: 403 },
+  },
+  {
+    name: "look up an issue",
+    path: `${orgApi}/projects/issue-lookup`,
+    method: "POST",
+    body: { issue: "not an issue" },
+    expected: { owner: 400, admin: 400, member: 403 },
+  },
+  {
+    name: "list a missing project's tracker issues",
+    path: `${orgApi}/projects/missing-project/issues`,
+    expected: { owner: 404, admin: 404, member: 403 },
+  },
+  {
+    name: "import issues into a missing project",
+    path: `${orgApi}/projects/missing-project/import`,
+    method: "POST",
+    body: { issues: ["acme/pumps#1"] },
+    expected: { owner: 404, admin: 404, member: 403 },
+  },
+  {
+    name: "sync a missing project",
+    path: `${orgApi}/projects/missing-project/sync`,
+    method: "POST",
+    expected: { owner: 404, admin: 404, member: 403 },
+  },
+  {
+    name: "read the integrations",
+    path: `${orgApi}/integrations`,
+    expected: { owner: 200, admin: 200, member: 403 },
+  },
+  {
+    // Not sent as an administrator: it would call GitHub.
+    name: "connect GitHub",
+    path: `${orgApi}/integrations/github`,
+    method: "PUT",
+    body: { token: "ghp_valid", timeZone: "UTC" },
+    expected: { owner: null, admin: null, member: 403 },
+  },
+  {
+    // Not sent as an administrator: it would remove a connection.
+    name: "disconnect Jira",
+    path: `${orgApi}/integrations/jira`,
+    method: "DELETE",
+    expected: { owner: null, admin: null, member: 403 },
+  },
+  {
+    // Webhooks need no session; a wrong signature is refused for anyone.
+    name: "deliver an unsigned webhook",
+    path: "/api/webhooks/github/missing-integration",
+    method: "POST",
+    body: { action: "closed" },
+    expected: { owner: 403, admin: 403, member: 403 },
+  },
+  {
     name: "read the audit log",
     path: `${orgApi}/audit`,
     expected: { owner: 200, admin: 200, member: 403 },
@@ -179,7 +285,13 @@ const checks: {
   },
 ];
 
-const adminLinks = ["Absence requests", "Audit log", "Organization"];
+const adminLinks = [
+  "Absence requests",
+  "Audit log",
+  "Integrations",
+  "Organization",
+];
+const everyoneLinks = ["Time tracking", "Projects", "Expenses"];
 
 const roles = [
   { role: "owner", label: "Owner" },
@@ -243,6 +355,27 @@ for (const { role, label } of roles) {
         await expect(nav.getByRole("link", { name: link })).toHaveCount(
           account.role === "member" ? 0 : 1,
         );
+      for (const link of everyoneLinks)
+        await expect(
+          nav.getByRole("link", { name: link, exact: true }),
+        ).toHaveCount(1);
+
+      // Everyone sees the projects; only administrators manage them.
+      await page.goto(`${org}/projects`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Projects" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "New project" }),
+      ).toHaveCount(account.role === "member" ? 0 : 1);
+
+      await page.goto(`${org}/integrations`);
+      await expect(
+        page.getByRole("heading", {
+          level: 1,
+          name: account.role === "member" ? "Maintenance plan" : "Integrations",
+        }),
+      ).toBeVisible();
 
       await page.goto(`${org}/settings`);
       if (account.role === "member") {
