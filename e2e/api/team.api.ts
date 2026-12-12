@@ -191,7 +191,12 @@ test.describe("POST /api/orgs/:org/team", { tag: "@api" }, () => {
       );
       expect(body.conflict).toBe(false);
       expect(body.state.revision).toBe(before.revision + 1);
-      const expected = { ...member, accountLinked: false, role: "member" };
+      const expected = {
+        ...member,
+        accountLinked: false,
+        role: "member",
+        avatarFileId: null,
+      };
       expect(findMember(body.state.team, member.id)).toEqual(expected);
       expect(findMember((await loadState(api, org)).team, member.id)).toEqual(
         expected,

@@ -1,8 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * The seeded Keycloak accounts in Playwright Org: one per organization role,
- * plus a second team member.
+ * The seeded Keycloak accounts, one per organization role in Playwright Org.
  * Tests are tagged with the role they exercise (`@owner`, `@admin`, `@member`)
  * so CI can run each role's tests as its own job.
  */
@@ -24,13 +23,6 @@ export const accounts = {
     password: "member123",
     memberId: "playwright-member",
     name: "Playwright Member",
-  },
-  /** A second team member, to check what members can see of each other. */
-  colleague: {
-    email: "colleague@example.com",
-    password: "colleague123",
-    memberId: "playwright-colleague",
-    name: "Playwright Colleague",
   },
 } as const;
 

@@ -286,10 +286,6 @@ function gatedRoutes(memberId: string): Record<Feature, [string, Call][]> {
             note: "",
           }),
       ],
-      [
-        "GET /expenses/:id/receipt",
-        (c, o) => c.get(o.path(`/expenses/${ids.expense}/receipt`)),
-      ],
       ["GET /finance", (c, o) => c.get(o.path("/finance"))],
       ["PUT /finance", (c, o) => c.put(o.path("/finance"), finance)],
       [

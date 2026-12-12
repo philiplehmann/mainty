@@ -24,6 +24,11 @@ const credentials = {
   owner: { email: "admin@example.com", password: "admin123" },
   admin: { email: "manager@example.com", password: "manager123" },
   member: { email: "member@example.com", password: "member123" },
+  /**
+   * A second team member, to check what members see of each other. Not added
+   * by `createOrg`; specs that need them call `addColleague`.
+   */
+  colleague: { email: "colleague@example.com", password: "colleague123" },
   /** Signed in, but never on the roster of a test organization. */
   outsider: { email: "groupmember@example.com", password: "groupmember123" },
   /** In the Keycloak groups `planner-owners`; for role-mapping tests. */
@@ -275,6 +280,22 @@ export async function createOrg(api: Clients, name = "API Test Org") {
     await api.owner.put(path(`/members/${ids.admin}/role`), { role: "admin" }),
   );
   return { slug: organization.slug, id: organization.id, path, ids };
+}
+
+/** Puts the `colleague` account on the roster as a team member; returns its ID. */
+export async function addColleague(api: Clients, org: TestOrg) {
+  const member = newMember({
+    id: uid(`${org.slug}-colleague`),
+    name: credentials.colleague.email,
+    email: credentials.colleague.email,
+  });
+  let response = await api.owner.post(org.path("/team"), member);
+  // See createOrg: a concurrent session check can move the revision on.
+  if (response.status() === 409)
+    response = await api.owner.post(org.path("/team"), member);
+  await expectJson(response);
+  await expectJson(await api.colleague.get("/api/session"));
+  return member.id;
 }
 
 /** The organization's current plan state, as the owner sees it. */

@@ -253,7 +253,6 @@ test.describe("expenses: access", { tag: "@api" }, () => {
         status: "approved",
         note: "",
       }),
-      await anonymous.get(org.path(`/expenses/${expenseId}/receipt`)),
     ])
       await expectError(response, 401, "Sign in to use the planner.");
   });
@@ -271,7 +270,6 @@ test.describe("expenses: access", { tag: "@api" }, () => {
         status: "approved",
         note: "",
       }),
-      await outsider.get(org.path(`/expenses/${expenseId}/receipt`)),
     ])
       await expectError(response, 404, "Organization not found.");
     // Nothing changed.
@@ -533,9 +531,15 @@ test.describe("POST /expenses", { tag: "@api" }, () => {
       const expense = await addExpense(api.member, org, {
         receipt: upload(buffer, name, "application/octet-stream"),
       });
-      expect(expense.receipt).toEqual({ name, type, size: buffer.length });
+      expect(expense.receipt).toEqual({
+        fileId: expect.any(String),
+        name,
+        type,
+        size: buffer.length,
+      });
+      // Receipts are downloaded through the central files route.
       const response = await api.member.get(
-        org.path(`/expenses/${expense.id}/receipt`),
+        org.path(`/files/${expense.receipt.fileId}`),
       );
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toBe(type);
@@ -767,7 +771,7 @@ test.describe("PUT /expenses/:expenseId", { tag: "@api" }, () => {
     const expense = await addExpense(api.member, org, {
       receipt: upload(PNG, "first.png", "image/png"),
     });
-    const receiptPath = org.path(`/expenses/${expense.id}/receipt`);
+    const fileId: string = expense.receipt.fileId;
 
     // Without a file or removeReceipt the receipt stays.
     const kept = await expectJson(
@@ -779,6 +783,7 @@ test.describe("PUT /expenses/:expenseId", { tag: "@api" }, () => {
       ),
     );
     expect(kept.expense.receipt).toEqual({
+      fileId,
       name: "first.png",
       type: "image/png",
       size: PNG.length,
@@ -794,11 +799,20 @@ test.describe("PUT /expenses/:expenseId", { tag: "@api" }, () => {
       ),
     );
     expect(replaced.expense.receipt).toEqual({
+      fileId: expect.any(String),
       name: "second.pdf",
       type: "application/pdf",
       size: PDF.length,
     });
-    const response = await api.member.get(receiptPath);
+    const replacedId: string = replaced.expense.receipt.fileId;
+    expect(replacedId).not.toBe(fileId);
+    // The replaced file is deleted.
+    await expectError(
+      await api.member.get(org.path(`/files/${fileId}`)),
+      404,
+      "File not found.",
+    );
+    const response = await api.member.get(org.path(`/files/${replacedId}`));
     expect(response.headers()["content-type"]).toBe("application/pdf");
     expect(Buffer.from(await response.body()).equals(PDF)).toBe(true);
 
@@ -813,9 +827,9 @@ test.describe("PUT /expenses/:expenseId", { tag: "@api" }, () => {
     );
     expect(removed.expense.receipt).toBeNull();
     await expectError(
-      await api.member.get(receiptPath),
+      await api.member.get(org.path(`/files/${replacedId}`)),
       404,
-      "This expense has no receipt.",
+      "File not found.",
     );
   });
 
@@ -1005,10 +1019,11 @@ test.describe("DELETE /expenses/:expenseId", { tag: "@api" }, () => {
         ),
       ).toEqual({ deleted: true });
       expect(await listIds(api.member, org)).not.toContain(expense.id);
+      // Its receipt goes with it.
       await expectError(
-        await api.member.get(org.path(`/expenses/${expense.id}/receipt`)),
+        await api.member.get(org.path(`/files/${expense.receipt.fileId}`)),
         404,
-        "Expense not found.",
+        "File not found.",
       );
     }
   });
@@ -1250,63 +1265,6 @@ test.describe("POST /expenses/:expenseId/review", { tag: "@api" }, () => {
       422,
     );
     expect((await findExpense(api, org, expense.id)).status).toBe("approved");
-  });
-});
-
-test.describe("GET /expenses/:expenseId/receipt", { tag: "@api" }, () => {
-  let org: TestOrg;
-  test.beforeAll(async ({ api }) => {
-    org = await createOrg(api, "Expense Receipt Org");
-  });
-
-  const receiptPath = (id: string) => org.path(`/expenses/${id}/receipt`);
-
-  test("streams the stored file to its owner and administrators", async ({
-    api,
-  }) => {
-    const expense = await addExpense(api.member, org, {
-      receipt: upload(PDF, "Quittung Zürich.pdf", "application/pdf"),
-    });
-    for (const client of [api.member, api.admin, api.owner]) {
-      const response = await client.get(receiptPath(expense.id));
-      expect(response.status()).toBe(200);
-      const headers = response.headers();
-      expect(headers["content-type"]).toBe("application/pdf");
-      expect(headers["content-disposition"]).toBe(
-        "inline; filename*=UTF-8''Quittung%20Z%C3%BCrich.pdf",
-      );
-      expect(headers["cache-control"]).toBe("private, no-store");
-      expect(headers["x-content-type-options"]).toBe("nosniff");
-      expect(Buffer.from(await response.body()).equals(PDF)).toBe(true);
-    }
-  });
-
-  test("an expense without a receipt is 404", async ({ api }) => {
-    const expense = await addExpense(api.member, org);
-    await expectError(
-      await api.member.get(receiptPath(expense.id)),
-      404,
-      "This expense has no receipt.",
-    );
-  });
-
-  test("an unknown expense is 404", async ({ api }) => {
-    await expectError(
-      await api.admin.get(receiptPath(uid("expense"))),
-      404,
-      "Expense not found.",
-    );
-  });
-
-  test("team members can't open other people's receipts", async ({ api }) => {
-    const expense = await addExpense(api.admin, org, {
-      receipt: upload(PNG, "admin.png", "image/png"),
-    });
-    await expectError(
-      await api.member.get(receiptPath(expense.id)),
-      404,
-      "Expense not found.",
-    );
   });
 });
 
