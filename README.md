@@ -25,7 +25,7 @@ The example uses host port `15432` to avoid colliding with other local PostgreSQ
 
 Host port mappings live in `compose.local.yaml`, not `compose.yaml`. `.env.example` sets `COMPOSE_FILE=compose.yaml:compose.local.yaml` so plain `docker compose` commands include them. Without it, PostgreSQL isn't reachable from the host and `db:push` fails while pulling the schema.
 
-Expense receipts are stored in S3-compatible object storage. Compose runs a single-node [Garage](https://garagehq.deuxfleurs.fr/) that creates the `receipts` bucket and access key on start-up; locally it listens on <http://localhost:13900> (`GARAGE_PORT`). The app reads `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Without them everything else works, but uploading or opening receipts answers 503. Receipts are streamed through the API after an access check, so the bucket never needs to be reachable from browsers. Replace the example key, secret and `GARAGE_RPC_SECRET` outside local development.
+Expense receipts, organization logos and member photos are stored in S3-compatible object storage. Compose runs a single-node [Garage](https://garagehq.deuxfleurs.fr/) that creates the `receipts` bucket and access key on start-up; locally it listens on <http://localhost:13900> (`GARAGE_PORT`). The app reads `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Without them everything else works, but uploading or opening receipts, logos and photos answers 503. Files are streamed through the API after an access check, so the bucket never needs to be reachable from browsers (see [Files](#files)). Replace the example key, secret and `GARAGE_RPC_SECRET` outside local development.
 
 ### Local Keycloak
 
@@ -36,6 +36,7 @@ The Compose stack imports a test realm at <http://localhost:8080>. Sign into the
 - Client secret: `maintenance-local-client-secret`
 - Test administrator: `admin@example.com` / `admin123`
 - Test team member: `member@example.com` / `member123`
+- Second test team member: `colleague@example.com` / `colleague123`, to check what members see of each other
 - Test organization administrator: `manager@example.com` / `manager123`
 - Group-role accounts: `groupowner@example.com` / `groupowner123` (group `planner-owners`), `groupadmin@example.com` / `groupadmin123` (group `planner-admins`), `groupmember@example.com` / `groupmember123` (no group). The client sends group names in the `groups` claim.
 - OIDC discovery: <http://localhost:8080/realms/maintenance/.well-known/openid-configuration>
@@ -105,6 +106,25 @@ An owner can let the identity provider decide roles under *Administration → Or
 - While a mapping is set, roles can't be changed in the app: the role and ownership-transfer endpoints answer 409 and the UI hides them. Several people can own the organization if the owner group has several members. An inactive roster entry is at most an administrator.
 - Setting or changing the mapping re-applies roles to the whole roster from everyone's latest recorded groups; people who haven't signed in since the groups were first recorded become team members until they do. To avoid locking themselves out, the owner can only save a mapping whose owner group was in their own latest sign-in.
 - Clearing the owner group hands roles back to the app; everyone keeps their current role. If groups left several owners, transferring ownership leaves only the new owner.
+
+## Logos and photos
+
+Administrators can upload an organization logo under *Administration → Organization* (`PUT`/`DELETE /api/orgs/:org/logo`). It replaces the default icon in the navigation and appears next to the organization in the organization list.
+
+Each roster entry can have a photo, uploaded on the member's page by the member or an administrator (`PUT`/`DELETE /api/orgs/:org/team/:memberId/avatar`). Photos belong to the roster entry, so someone in several organizations has one per organization. Without a photo, the browser loads the [Gravatar](https://gravatar.com/) for the member's email (a SHA-256 hash of the address is sent to gravatar.com, never the address itself), and falls back to initials when there is none.
+
+## Files
+
+Uploads are handled in one place, `src/server/files.ts`: it checks each file's type from its content and its size, writes it to object storage, records it in the `files` table and deletes it again. Nothing else reads or writes the bucket. A file record holds the storage key, file name, content type, size, the organization, the member it belongs to and who may download it. Records that use a file link to its ID: an organization's logo, a member's photo and an expense's receipt.
+
+| Use | Formats | Size | Who can download it |
+| --- | --- | --- | --- |
+| Logo, photo | PNG, JPEG, WebP, GIF (no SVG, which can carry scripts) | 2 MB | Everyone in the organization |
+| Receipt | PDF, JPEG, PNG, WebP, HEIC | 10 MB | The member who submitted it and administrators |
+
+Uploads go through the record that uses the file (the logo and photo endpoints above and the expense form), so the file and its link are saved in the same transaction: a failed change removes the new upload, and a replaced or removed file is deleted once the change is saved. Removing a member or an expense, or deleting the organization, deletes their files too.
+
+Every file is downloaded from `GET /api/orgs/:org/files/:fileId`; anyone else gets a 404. A new upload always gets a new ID, so files everyone may see are cached by browsers, while receipts are never cached. Images are served with a sandboxing content security policy and `nosniff`.
 
 ## Availability and scheduling
 
@@ -210,7 +230,7 @@ All formats are written without third-party libraries (`src/server/reports/`). T
 
 ## Audit log
 
-Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, time entries, projects and project tasks, GitHub and Jira connections, expenses, bank details, finance settings and expense currencies. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
+Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, logos and photos, time entries, projects and project tasks, GitHub and Jira connections, expenses, bank details, finance settings and expense currencies. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
 
 ### Data integrity
 
@@ -219,7 +239,8 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 - Enums for absence reasons, assignment modes and rotation cycles; native `date`/`time` columns.
 - `team_members`, `task_groups`, `maintenance_tasks`, `teams` and `absences` carry an `organization_id`; deleting an organization removes its records. Roster emails and account links are unique per organization; the API keeps one owner per organization unless identity provider groups grant ownership to several people. Record IDs are global primary keys: a save is rejected if it uses an ID that belongs to another organization, and every reference (rosters, absences, team memberships, assignee overrides) must point into the same organization's plan. These cross-organization rules are enforced by the API, not by composite foreign keys, because `drizzle-kit push` cannot introspect them reliably on PostgreSQL 18.
 - Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions. A person can be on several group rosters. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
-- People with time entries or expenses cannot be removed from the roster (deactivate them instead); deleting an organization also deletes its receipts from storage.
+- People with time entries or expenses cannot be removed from the roster (deactivate them instead); deleting an organization also deletes its files from storage.
+- Every uploaded file has one row in `files`; logos, photos and receipts link to it (`organizations.logo_file_id`, `team_members.avatar_file_id`, `expenses.receipt_file_id`), and each storage key belongs to exactly one row.
 - `integrations` holds at most one GitHub and one Jira connection per organization.
 - `projects` and `project_tasks` belong to an organization; a time entry's task requires its project, and the API checks that both belong to the entry's organization and that the task belongs to the project. Project names are unique per organization (case-insensitive) and an issue is linked to at most one task per project.
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
@@ -246,7 +267,7 @@ A database created with `db:push` has no migration history, so `migrate` would t
 `src/` is split by where the code runs:
 
 - `src/client/` is the React SPA that Vite builds: `main.tsx`, the router, `routes/`, `views/`, `components/` (with the component library in `components/ui/`), `org/` (the organization shell, context and route guards) and `lib/` (API calls, queries and search-param helpers).
-- `src/server/` is the Bun/Elysia process: `api-listener.ts`, the API in `api/`, the database layer in `db/`, Better Auth, receipt storage, the audit diff and the iCal feed.
+- `src/server/` is the Bun/Elysia process: `api-listener.ts`, the API in `api/`, the database layer in `db/`, Better Auth, file storage (`files.ts`), the audit diff and the iCal feed.
 - `src/shared/` is plain TypeScript that both sides use: the domain types, dates, availability, the scheduler, timesheets, absence review rules and slugs. It must not depend on the browser, on Bun or on the database.
 
 Biome enforces these boundaries with `noRestrictedImports`: the client can't import from `server/`, the server can't import from `client/`, and `shared/` imports only shared code. Unit tests sit next to the code they test.
@@ -296,7 +317,7 @@ Pages are TanStack Router file routes in `src/client/routes/` (`routeTree.gen.ts
 - `hk check --all` — run Biome, type-check, unit tests, and Knip across the repo.
 - `bun run typecheck` — type-check the project.
 
-The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, calendar, time, projects, integrations, webhooks, expenses, audit). Tracker clients, sync and worklogs live in `src/server/integrations/`. has up to three files:
+The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, calendar, time, projects, integrations, webhooks, expenses, finance, files, audit). Tracker clients, sync and worklogs live in `src/server/integrations/`. has up to three files:
 - `index.ts` is the controller: routes plus request schemas.
 - `model.ts` holds the `t` schemas.
 - `service.ts` holds the business logic.
@@ -307,7 +328,7 @@ Locally, Vite and Elysia run as separate processes for HMR and API service. In t
 
 ## Operational checks
 
-`GET /health` checks process liveness. `GET /ready` checks PostgreSQL and returns 503 when unavailable; use it for deployment readiness. Receipt storage is optional and does not gate readiness. API responses include `x-request-id`; request logs include that identifier, method, path, status and duration without query strings or bodies.
+`GET /health` checks process liveness. `GET /ready` checks PostgreSQL and returns 503 when unavailable; use it for deployment readiness. File storage is optional and does not gate readiness. API responses include `x-request-id`; request logs include that identifier, method, path, status and duration without query strings or bodies.
 
 ## Kubernetes
 

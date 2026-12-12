@@ -1,4 +1,4 @@
-import { Elysia } from "elysia";
+import { Elysia, t } from "elysia";
 import { isValidSlug } from "../../../../shared/slug";
 import { getOidcGroupsClaim, isOidcConfigured } from "../../../auth";
 import {
@@ -24,6 +24,7 @@ import {
 import { access } from "../../plugins/access";
 import { actorOf } from "../state/service";
 import { OrganizationModel } from "./model";
+import { setLogo } from "./service";
 
 const nameRequired = { error: "Give the organization a name." };
 const rolesLocked = {
@@ -70,6 +71,27 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
       org: { admin: "change the organization's name or web address" },
       body: OrganizationModel.update,
     },
+  )
+  .put(
+    "/:org/logo",
+    async ({ body, viewer }) => ({
+      logoFileId: await setLogo(
+        viewer.organizationId,
+        actorOf(viewer),
+        body.file,
+      ),
+    }),
+    {
+      org: { admin: "change the organization's logo" },
+      body: t.Object({ file: t.File() }),
+    },
+  )
+  .delete(
+    "/:org/logo",
+    async ({ viewer }) => ({
+      logoFileId: await setLogo(viewer.organizationId, actorOf(viewer), null),
+    }),
+    { org: { admin: "change the organization's logo" } },
   )
   .delete(
     "/:org",

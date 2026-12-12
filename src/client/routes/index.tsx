@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
-import type { OrgRole } from "../../shared/types";
+import type { OrganizationSummary } from "../../shared/types";
 import {
   Badge,
   Button,
@@ -11,10 +11,12 @@ import {
   FormError,
   FormGrid,
   Hint,
+  Icon,
   Input,
+  Logo,
   PageMessage,
 } from "../components/ui";
-import { createOrganization } from "../lib/api";
+import { createOrganization, fileUrl } from "../lib/api";
 import { sessionQuery } from "../lib/queries";
 import { roleLabels } from "../org/format";
 import { SignInPage } from "../SignInPage";
@@ -67,7 +69,7 @@ function OrganizationPicker({
   organizations,
 }: {
   email: string;
-  organizations: { id: string; name: string; slug: string; role: OrgRole }[];
+  organizations: OrganizationSummary[];
 }) {
   const queryClient = useQueryClient();
   const navigate = Route.useNavigate();
@@ -93,6 +95,12 @@ function OrganizationPicker({
                 params={{ slug: organization.slug }}
                 className="items-center"
               >
+                <Logo
+                  src={fileUrl(organization.slug, organization.logoFileId)}
+                  className="h-9 w-9 rounded-lg bg-emerald-950 text-emerald-100"
+                >
+                  <Icon name="tasks" size={17} />
+                </Logo>
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-700">
                   {organization.name}
                 </span>

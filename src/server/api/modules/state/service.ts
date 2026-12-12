@@ -175,12 +175,15 @@ function prepareStateUpdate(
 ): MaintenanceState | Rejection {
   const managedError = managedFieldError(current, incoming);
   if (managedError) return reject(403, managedError);
-  const team = incoming.team.map((member) => ({
-    ...member,
-    role:
-      current.team.find((old) => old.id === member.id)?.role ??
-      ("member" as const),
-  }));
+  const team = incoming.team.map((member) => {
+    const old = current.team.find((candidate) => candidate.id === member.id);
+    return {
+      ...member,
+      role: old?.role ?? ("member" as const),
+      // Photos change only through their own endpoints; a stale copy is ignored.
+      avatarFileId: old?.avatarFileId ?? null,
+    };
+  });
   // Unlink first to re-point a linked member at another address. The owner can't
   // be unlinked, so their email may change while they stay linked to their account.
   if (

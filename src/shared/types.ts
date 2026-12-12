@@ -50,6 +50,9 @@ export const absenceStatusValues = ["pending", "approved", "rejected"] as const;
 
 export type AbsenceStatus = (typeof absenceStatusValues)[number];
 
+/** What an uploaded file is for; decides its formats, size and who may download it. */
+export const fileKindValues = ["image", "receipt"] as const;
+
 export const orgRoleValues = ["owner", "admin", "member"] as const;
 
 export type OrgRole = (typeof orgRoleValues)[number];
@@ -60,6 +63,8 @@ export interface OrganizationSummary {
   name: string;
   /** Unique address used in URLs, e.g. `/o/facilities-zurich`. */
   slug: string;
+  /** The logo's file; null when the organization has none. */
+  logoFileId: string | null;
   role: OrgRole;
   teamMemberId: string;
 }
@@ -71,6 +76,11 @@ interface TeamMember {
   accountLinked: boolean;
   /** Managed through the role and ownership endpoints, never through state saves. */
   role: OrgRole;
+  /**
+   * The uploaded photo's file; null shows the Gravatar for the email.
+   * Managed through the avatar endpoints, never through state saves.
+   */
+  avatarFileId: string | null;
   active: boolean;
   schedule: WorkSchedule;
   /** Contracted weekly working hours. */
@@ -79,9 +89,13 @@ interface TeamMember {
   vacationDays: number | null;
 }
 
-type TeamMemberDraft = Omit<TeamMember, "accountLinked" | "role"> & {
+type TeamMemberDraft = Omit<
+  TeamMember,
+  "accountLinked" | "role" | "avatarFileId"
+> & {
   accountLinked?: boolean;
   role?: OrgRole;
+  avatarFileId?: string | null;
 };
 
 /** The signed-in user as seen from inside one organization. */
@@ -92,6 +106,8 @@ export interface Viewer {
   organizationId: string;
   organizationSlug: string;
   organizationName: string;
+  /** The logo's file; null when the organization has none. */
+  organizationLogoFileId: string | null;
   /** ISO 4217 code pre-selected for new expenses. */
   organizationCurrency: string;
   /** Currencies offered for expenses, including the default. */
@@ -398,7 +414,7 @@ export interface Expense {
   reviewNote: string;
   reviewedBy: string | null;
   reviewedAt: string | null;
-  receipt: { name: string; type: string; size: number } | null;
+  receipt: { fileId: string; name: string; type: string; size: number } | null;
   createdAt: string;
   /** The owner's pending request to remove or lower it, if any. */
   changeRequest: ExpenseChangeRequest | null;

@@ -7,6 +7,8 @@ import type {
 import { recordAudit } from "../../../db/audit";
 import { db } from "../../../db/connection";
 import { calendarFeeds, organizations, teamMembers } from "../../../db/schema";
+import { changeFiles, uploadFile } from "../../../files";
+import { RequestError } from "../../utils/errors";
 import { type ChangeResult, reject, saveChange } from "../state/service";
 
 type NewMember = Omit<
@@ -91,4 +93,50 @@ export async function unlinkMember(
       .where(eq(organizations.id, orgId));
   });
   return null;
+}
+
+/** Replaces (file) or removes (null) a member's photo. */
+export async function setAvatar(
+  orgId: string,
+  actor: Actor,
+  memberId: string,
+  file: File | null,
+): Promise<void> {
+  const memberInOrg = and(
+    eq(teamMembers.id, memberId),
+    eq(teamMembers.organizationId, orgId),
+  );
+  // Fail fast before uploading; the change below locks the row.
+  const [exists] = await db
+    .select({ id: teamMembers.id })
+    .from(teamMembers)
+    .where(memberInOrg);
+  if (!exists) throw new RequestError(404, "Team member not found.");
+  const upload = file ? await uploadFile(orgId, "image", file, memberId) : null;
+  await changeFiles([upload], async (tx) => {
+    const [row] = await tx
+      .select({
+        avatarFileId: teamMembers.avatarFileId,
+        name: teamMembers.name,
+      })
+      .from(teamMembers)
+      .where(memberInOrg)
+      .for("update");
+    if (!row) throw new RequestError(404, "Team member not found.");
+    const next = upload?.id ?? null;
+    if (row.avatarFileId === next) return { result: undefined };
+    await tx.update(teamMembers).set({ avatarFileId: next }).where(memberInOrg);
+    await recordAudit(tx, orgId, actor, [
+      {
+        action: next ? "member.avatar_changed" : "member.avatar_removed",
+        entityType: "member",
+        entityId: memberId,
+        summary: next
+          ? `Changed the photo of ${row.name}`
+          : `Removed the photo of ${row.name}`,
+        changes: null,
+      },
+    ]);
+    return { result: undefined, release: [row.avatarFileId] };
+  });
 }

@@ -7,6 +7,7 @@ import { AbsenceEditor, AbsenceList } from "../components/absences";
 import { CalendarLinkPanel } from "../components/CalendarLinkPanel";
 import { MemberFeaturesPanel } from "../components/features";
 import { PaymentDetailsPanel } from "../components/finance";
+import { ImagePicker } from "../components/image-picker";
 import { ScheduleEditor } from "../components/schedule";
 import {
   Avatar,
@@ -38,7 +39,13 @@ import {
   Tabs,
   TextLink,
 } from "../components/ui";
-import { orgPath, sendChange, setMemberRole } from "../lib/api";
+import {
+  avatarUrl,
+  orgPath,
+  sendChange,
+  setAvatar,
+  setMemberRole,
+} from "../lib/api";
 import { useDirtyForm } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
@@ -88,6 +95,8 @@ export function MemberLayout() {
         leading={
           <Avatar
             name={person.name}
+            src={avatarUrl(org, person)}
+            email={person.email}
             size="lg"
             tone={person.active ? "green" : "muted"}
           />
@@ -591,6 +600,7 @@ export function MemberProfileView() {
       }
       aside={
         <>
+          {canManageMember(viewer, person.id) && <PhotoPanel person={person} />}
           {has("absences") && <HolidaySummary person={person} />}
           <AccessPanel person={person} />
           {viewer.isAdmin && (
@@ -605,6 +615,51 @@ export function MemberProfileView() {
         </>
       }
     />
+  );
+}
+
+/** Uploads or removes a photo; without one, the Gravatar for the email shows. */
+function PhotoPanel({ person }: { person: Member }) {
+  const { org, viewer, saving, run } = useOrg();
+  const own = person.id === viewer.teamMemberId;
+  const change =
+    (file: File | null, message: string) =>
+    (onError: (message: string) => void) =>
+      run(
+        async () => ({
+          conflict: false,
+          state: (await setAvatar(org, person.id, file)).state,
+        }),
+        message,
+        { onError },
+      );
+  return (
+    <Panel
+      title="Photo"
+      subtitle={
+        person.email
+          ? `Without a photo, the Gravatar for ${person.email} is shown if there is one, otherwise initials.`
+          : "Without a photo, initials are shown."
+      }
+    >
+      <ImagePicker
+        label={own ? "Upload your photo" : `Upload a photo of ${person.name}`}
+        hasImage={person.avatarFileId != null}
+        disabled={saving}
+        hint="PNG, JPEG, WebP or GIF, up to 2 MB. It's cropped to a square."
+        preview={
+          <Avatar
+            name={person.name}
+            src={avatarUrl(org, person)}
+            email={person.email}
+            size="xl"
+            tone={person.active ? "green" : "muted"}
+          />
+        }
+        onUpload={(file, onError) => change(file, "Photo updated.")(onError)}
+        onRemove={change(null, "Photo removed.")}
+      />
+    </Panel>
   );
 }
 

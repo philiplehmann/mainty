@@ -13,7 +13,6 @@ import {
   deleteExpense,
   expenseReport,
   listExpenses,
-  openReceipt,
   reviewExpense,
   updateExpense,
 } from "./service";
@@ -138,10 +137,4 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
       ),
     }),
     { org: { admin: "record repayments", feature: "expenses" } },
-  )
-  .get(
-    "/:expenseId/receipt",
-    ({ params, viewer }) =>
-      openReceipt(viewer.organizationId, viewer, params.expenseId),
-    { org: feature },
   );

@@ -12,7 +12,7 @@ import {
   expenses,
   teamMembers,
 } from "../../../db/schema";
-import { receiptStorage } from "../../../storage";
+import { describeFiles, type FileSummary } from "../../../files";
 import { RequestError } from "../../utils/errors";
 
 /** Helpers shared by the expense routes and the change requests on them. */
@@ -23,11 +23,10 @@ type RepaymentRow = typeof expenseRepayments.$inferSelect;
 interface Extras {
   changeRequest: ExpenseChangeRequest | null;
   repayments: ExpenseRepayment[];
+  receipt: FileSummary | null;
 }
 
-const noExtras: Extras = { changeRequest: null, repayments: [] };
-
-export function toExpense(row: Row, extras: Extras = noExtras): Expense {
+function toExpense(row: Row, extras: Extras): Expense {
   return {
     id: row.id,
     memberId: row.memberId,
@@ -39,14 +38,7 @@ export function toExpense(row: Row, extras: Extras = noExtras): Expense {
     reviewNote: row.reviewNote,
     reviewedBy: row.reviewedBy,
     reviewedAt: row.reviewedAt?.toISOString() ?? null,
-    receipt:
-      row.receiptKey && row.receiptName && row.receiptType && row.receiptSize
-        ? {
-            name: row.receiptName,
-            type: row.receiptType,
-            size: row.receiptSize,
-          }
-        : null,
+    receipt: extras.receipt,
     createdAt: row.createdAt.toISOString(),
     changeRequest: extras.changeRequest,
     repayments: extras.repayments,
@@ -65,14 +57,14 @@ function toRepayment(row: RepaymentRow): ExpenseRepayment {
   };
 }
 
-/** The expenses with their pending change request and repayments. */
+/** The expenses with their receipt, pending change request and repayments. */
 export async function withExtras(
   executor: Executor,
   rows: Row[],
 ): Promise<Expense[]> {
   const ids = rows.map((row) => row.id);
   if (!ids.length) return [];
-  const [requests, repayments] = await Promise.all([
+  const [requests, repayments, receipts] = await Promise.all([
     executor
       .select()
       .from(expenseChangeRequests)
@@ -87,6 +79,10 @@ export async function withExtras(
       .from(expenseRepayments)
       .where(inArray(expenseRepayments.expenseId, ids))
       .orderBy(asc(expenseRepayments.createdAt)),
+    describeFiles(
+      executor,
+      rows.map((row) => row.receiptFileId),
+    ),
   ]);
   return rows.map((row) => {
     const request = requests.find(
@@ -105,6 +101,7 @@ export async function withExtras(
       repayments: repayments
         .filter((repayment) => repayment.expenseId === row.id)
         .map(toRepayment),
+      receipt: (row.receiptFileId && receipts.get(row.receiptFileId)) || null,
     });
   });
 }
@@ -114,7 +111,8 @@ export async function oneWithExtras(
   row: Row,
 ): Promise<Expense> {
   const [expense] = await withExtras(executor, [row]);
-  return expense ?? toExpense(row);
+  if (!expense) throw new Error("Expected the expense.");
+  return expense;
 }
 
 /** What is still claimed after repayments: what a lower amount is measured against. */
@@ -198,14 +196,4 @@ export const inOrg = (orgId: string, id: string) =>
 
 export function canSee(viewer: Viewer, row: Pick<Row, "memberId">): boolean {
   return viewer.isAdmin || row.memberId === viewer.teamMemberId;
-}
-
-/** Best effort: a leftover object is harmless, a failed request is not. */
-export async function removeObject(key: string | null): Promise<void> {
-  if (!key) return;
-  try {
-    await receiptStorage()?.delete(key);
-  } catch (error) {
-    console.error("Unable to delete receipt", key, error);
-  }
 }

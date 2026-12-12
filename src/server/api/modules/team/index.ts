@@ -1,10 +1,20 @@
-import { Elysia } from "elysia";
+import { Elysia, t } from "elysia";
 import type { WorkSchedule } from "../../../../shared/types";
 import { loadState } from "../../../db/repository";
 import { access } from "../../plugins/access";
-import { actorOf, resultForViewer } from "../state/service";
+import { actorOf, resultForViewer, stateForViewer } from "../state/service";
 import { TeamModel } from "./model";
-import { addMember, setSchedule, unlinkMember } from "./service";
+import { addMember, setAvatar, setSchedule, unlinkMember } from "./service";
+
+const photoDenied = { error: "Team members may only change their own photo." };
+
+/** Team members change their own photo; administrators anyone's. */
+function canChangePhoto(
+  viewer: { isAdmin: boolean; teamMemberId: string },
+  memberId: string,
+): boolean {
+  return viewer.isAdmin || viewer.teamMemberId === memberId;
+}
 
 export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
   .use(access)
@@ -40,6 +50,40 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
       return result.body;
     },
     { org: true, body: TeamModel.schedule },
+  )
+  .put(
+    "/:memberId/avatar",
+    async ({ body, params, viewer, status }) => {
+      if (!canChangePhoto(viewer, params.memberId))
+        return status(403, photoDenied);
+      await setAvatar(
+        viewer.organizationId,
+        actorOf(viewer),
+        params.memberId,
+        body.file,
+      );
+      return {
+        state: stateForViewer(await loadState(viewer.organizationId), viewer),
+      };
+    },
+    { org: true, body: t.Object({ file: t.File() }) },
+  )
+  .delete(
+    "/:memberId/avatar",
+    async ({ params, viewer, status }) => {
+      if (!canChangePhoto(viewer, params.memberId))
+        return status(403, photoDenied);
+      await setAvatar(
+        viewer.organizationId,
+        actorOf(viewer),
+        params.memberId,
+        null,
+      );
+      return {
+        state: stateForViewer(await loadState(viewer.organizationId), viewer),
+      };
+    },
+    { org: true },
   )
   .post(
     "/:memberId/unlink",

@@ -22,6 +22,10 @@ export const StateModel = {
         ...memberFields,
         accountLinked: t.Boolean(),
         role: t.Optional(oneOf(orgRoleValues)),
+        // Ignored on save; photos change through their own endpoints.
+        avatarFileId: t.Optional(
+          t.Union([t.String({ maxLength: 120 }), t.Null()]),
+        ),
       }),
       { maxItems: STATE_LIMITS.team },
     ),

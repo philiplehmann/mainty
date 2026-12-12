@@ -18,6 +18,7 @@ import {
   Panel,
   Stack,
 } from "../components/ui";
+import { avatarUrl } from "../lib/api";
 import { useDirtyForm } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { useOrg } from "../org/context";
@@ -185,6 +186,8 @@ export function MembersView() {
                 >
                   <Avatar
                     name={person.name}
+                    src={avatarUrl(org, person)}
+                    email={person.email}
                     tone={person.active ? "green" : "muted"}
                   />
                   <span className="min-w-0 flex-1">

@@ -570,8 +570,57 @@ export function fetchExchangeRates(
   return request(orgPath(org, "/expenses/exchange-rates"));
 }
 
-export function receiptUrl(org: string, id: string): string {
-  return orgPath(org, `/expenses/${encodeURIComponent(id)}/receipt`);
+/**
+ * Where an uploaded file (logo, photo, receipt) is downloaded, or null for
+ * none. A new upload always gets a new ID, so the URL is safe to cache.
+ */
+export function fileUrl(
+  org: string,
+  fileId: string | null | undefined,
+): string | null {
+  return fileId ? orgPath(org, `/files/${encodeURIComponent(fileId)}`) : null;
+}
+
+/** A member's uploaded photo, or null without one. */
+export function avatarUrl(
+  org: string,
+  member: { avatarFileId?: string | null },
+): string | null {
+  return fileUrl(org, member.avatarFileId);
+}
+
+function imageForm(file: File): FormData {
+  const form = new FormData();
+  form.set("file", file);
+  return form;
+}
+
+export function uploadLogo(
+  org: string,
+  file: File,
+): Promise<{ logoFileId: string | null }> {
+  return request(orgPath(org, "/logo"), {
+    method: "PUT",
+    body: imageForm(file),
+  });
+}
+
+export function removeLogo(
+  org: string,
+): Promise<{ logoFileId: string | null }> {
+  return jsonRequest(orgPath(org, "/logo"), "DELETE");
+}
+
+/** Replaces (file) or removes (null) a member's photo. */
+export function setAvatar(
+  org: string,
+  memberId: string,
+  file: File | null,
+): Promise<{ state: MaintenanceState }> {
+  const path = orgPath(org, `/team/${encodeURIComponent(memberId)}/avatar`);
+  return file
+    ? request(path, { method: "PUT", body: imageForm(file) })
+    : jsonRequest(path, "DELETE");
 }
 
 export function fetchAudit(
