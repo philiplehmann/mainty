@@ -417,6 +417,12 @@ env:
   S3_ENDPOINT: https://s3.example.com
   S3_REGION: us-east-1
   S3_BUCKET: receipts</pre><button class="copy" type="button">Copy</button></div>
+				<p>To keep secrets in separate Secrets or under other key names, set them per topic under <code>secrets</code> (<code>database</code>, <code>auth</code>, <code>integration</code>, <code>oidc</code>, <code>google</code>, <code>microsoft</code>, <code>github</code>, <code>smtp</code>, <code>s3</code>). Each topic takes a Secret <code>name</code> (empty uses <code>existingSecret</code>) and maps each variable to its key under <code>keys</code> (by default the variable's name):</p>
+				<div class="code"><pre>secrets:
+  database:
+    name: mainty-postgres
+    keys:
+      DATABASE_URL: uri</pre><button class="copy" type="button">Copy</button></div>
 				<p class="muted">The chart also accepts <code>replicaCount</code>, <code>image.tag</code> (defaults to the chart's app version), <code>imagePullSecrets</code>, <code>service.port</code> (80), <code>resources</code>, <code>migrationResources</code>, <code>nodeSelector</code>, <code>tolerations</code> and <code>affinity</code>.</p>
 			</li>
 			<li>

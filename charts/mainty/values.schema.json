@@ -3,7 +3,42 @@
   "title": "Mainty Helm chart values",
   "type": "object",
   "additionalProperties": false,
-  "required": ["existingSecret", "env"],
+  "required": ["env"],
+  "definitions": {
+    "secretName": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+      "description": "Secret for this topic; empty uses existingSecret."
+    },
+    "secretKey": {
+      "type": "string",
+      "pattern": "^[-._a-zA-Z0-9]*$",
+      "description": "Key in the Secret; empty uses the variable's name."
+    },
+    "namedSecret": {
+      "required": ["name"],
+      "properties": { "name": { "minLength": 1 } }
+    }
+  },
+  "anyOf": [
+    {
+      "required": ["existingSecret"],
+      "properties": { "existingSecret": { "minLength": 1 } }
+    },
+    {
+      "required": ["secrets"],
+      "properties": {
+        "secrets": {
+          "required": ["database", "auth", "integration"],
+          "properties": {
+            "database": { "$ref": "#/definitions/namedSecret" },
+            "auth": { "$ref": "#/definitions/namedSecret" },
+            "integration": { "$ref": "#/definitions/namedSecret" }
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "replicaCount": {
       "type": "integer",
@@ -34,8 +69,142 @@
     },
     "existingSecret": {
       "type": "string",
-      "minLength": 1,
-      "description": "Secret with DATABASE_URL, BETTER_AUTH_SECRET, INTEGRATION_SECRET, the sign-in methods' secrets and the S3 keys."
+      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+      "description": "Default Secret for every topic under secrets; required unless database, auth and integration each name their own."
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Secret-backed environment variables by topic.",
+      "properties": {
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "DATABASE_URL": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "BETTER_AUTH_SECRET": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        },
+        "integration": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "INTEGRATION_SECRET": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "OIDC_CLIENT_SECRET": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        },
+        "google": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "GOOGLE_CLIENT_SECRET": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        },
+        "microsoft": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "MICROSOFT_CLIENT_SECRET": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        },
+        "github": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "GITHUB_CLIENT_SECRET": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        },
+        "smtp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "SMTP_URL": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        },
+        "s3": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/definitions/secretName" },
+            "keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "S3_ACCESS_KEY_ID": { "$ref": "#/definitions/secretKey" },
+                "S3_SECRET_ACCESS_KEY": { "$ref": "#/definitions/secretKey" }
+              }
+            }
+          }
+        }
+      }
     },
     "env": {
       "type": "object",
