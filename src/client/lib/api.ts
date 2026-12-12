@@ -8,6 +8,7 @@ import type {
   AbsenceStatus,
   AuditEvent,
   Expense,
+  ExpenseRequestKind,
   ExpenseStatus,
   FinanceSettings,
   Integration,
@@ -407,6 +408,59 @@ export function reviewExpense(
     orgPath(org, `/expenses/${encodeURIComponent(id)}/review`),
     "POST",
     review,
+  );
+}
+
+const expensePath = (org: string, id: string, path = "") =>
+  orgPath(org, `/expenses/${encodeURIComponent(id)}${path}`);
+
+/** Asks to remove an approved expense or lower a reimbursed one. */
+export function requestExpenseChange(
+  org: string,
+  id: string,
+  body: { kind: ExpenseRequestKind; amount?: string; reason: string },
+): Promise<{ expense: Expense }> {
+  return jsonRequest(expensePath(org, id, "/requests"), "POST", body);
+}
+
+export function withdrawExpenseRequest(
+  org: string,
+  id: string,
+  requestId: string,
+): Promise<{ expense: Expense }> {
+  return jsonRequest(
+    expensePath(org, id, `/requests/${encodeURIComponent(requestId)}`),
+    "DELETE",
+  );
+}
+
+/** Accepts or declines a request; the expense is null once removed. */
+export function decideExpenseRequest(
+  org: string,
+  id: string,
+  requestId: string,
+  decision: { accept: boolean; note: string },
+): Promise<{ expense: Expense | null }> {
+  return jsonRequest(
+    expensePath(org, id, `/requests/${encodeURIComponent(requestId)}/decision`),
+    "POST",
+    decision,
+  );
+}
+
+/** Records that what was owed back on an expense has been paid back. */
+export function markRepaymentRepaid(
+  org: string,
+  id: string,
+  repaymentId: string,
+): Promise<{ expense: Expense }> {
+  return jsonRequest(
+    expensePath(
+      org,
+      id,
+      `/repayments/${encodeURIComponent(repaymentId)}/repaid`,
+    ),
+    "POST",
   );
 }
 

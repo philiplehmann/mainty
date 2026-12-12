@@ -352,6 +352,8 @@ test.describe("GET /expenses", { tag: "@api" }, () => {
       reviewedBy: null,
       reviewedAt: null,
       receipt: null,
+      changeRequest: null,
+      repayments: [],
       createdAt: older.createdAt,
     });
   });
@@ -392,6 +394,8 @@ test.describe("POST /expenses", { tag: "@api" }, () => {
       reviewedBy: null,
       reviewedAt: null,
       receipt: null,
+      changeRequest: null,
+      repayments: [],
       createdAt: expect.any(String),
     });
     expect(await findExpense(api, org, id)).toEqual(expense);

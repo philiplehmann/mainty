@@ -1,7 +1,7 @@
 /**
  * XBRL Global Ledger (2016-12-01 taxonomy) instance: a journal with one entry
  * per approved expense, debiting the expense account and crediting the
- * payable account. Element order follows the GL content models.
+ * payable account, and one reversing entry per amount owed back. Element order follows the GL content models.
  */
 import {
   bookable,
@@ -27,8 +27,13 @@ function item(tag: string, value: string): string {
     : "";
 }
 
+type Posting = Pick<
+  ReportLine,
+  "id" | "date" | "memberId" | "member" | "comment" | "amountCents" | "currency"
+>;
+
 function detail(
-  line: ReportLine,
+  line: Posting,
   lineNumber: number,
   account: { id: string; description: string },
   side: "D" | "C",
@@ -60,11 +65,16 @@ function detail(
 export function xbrlGl(report: ExpenseReport, finance: FinanceContext): string {
   const accounts = ledgerAccounts(finance.settings);
   const lines = bookable(report.lines);
-  if (!lines.length)
+  const repayments: Posting[] = (report.repayments ?? []).map((repayment) => ({
+    ...repayment,
+    comment: `Owed back: ${repayment.reason}`,
+  }));
+  if (!lines.length && !repayments.length)
     throw new ReportError("There are no approved expenses in this period.");
-  const { from, to } = dateRange(report, lines);
+  const all = [...lines, ...repayments];
+  const { from, to } = dateRange(report, all);
   const today = report.generatedAt.toISOString().slice(0, 10);
-  const currencies = [...new Set(lines.map((line) => line.currency))].sort();
+  const currencies = [...new Set(all.map((line) => line.currency))].sort();
   const expense = { id: accounts.expense, description: "Expenses" };
   const payable = { id: accounts.payable, description: "Payable to employees" };
 
@@ -79,6 +89,21 @@ export function xbrlGl(report: ExpenseReport, finance: FinanceContext): string {
       "</gl-cor:entryHeader>",
     ].join(""),
   );
+  for (const repayment of repayments)
+    entries.push(
+      [
+        "<gl-cor:entryHeader>",
+        item("gl-cor:enteredDate", today),
+        item("gl-cor:entryNumber", documentNumber(repayment.id)),
+        item(
+          "gl-cor:entryComment",
+          `${repayment.member}: ${repayment.comment}`,
+        ),
+        detail(repayment, 1, payable, "D"),
+        detail(repayment, 2, expense, "C"),
+        "</gl-cor:entryHeader>",
+      ].join(""),
+    );
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { isValidISODate } from "../../../../shared/dates";
 import type { Expense, ExpenseStatus, Viewer } from "../../../../shared/types";
 import { recordAudit } from "../../../db/audit";
-import { db, type Executor } from "../../../db/connection";
+import { db } from "../../../db/connection";
 import { isUniqueViolation } from "../../../db/organizations";
 import { expenses, organizations, teamMembers } from "../../../db/schema";
 import { ReportError } from "../../../reports/common";
@@ -20,8 +20,21 @@ import {
 import { RequestError } from "../../utils/errors";
 import { getFinanceSettings, paymentDetailsByMember } from "../finance/service";
 import { actorOf } from "../state/service";
-
-type Row = typeof expenses.$inferSelect;
+import { offsetRepayments, owedBack, repaymentLines } from "./requests";
+import {
+  canSee,
+  findRow,
+  hasRepayments,
+  inOrg,
+  label,
+  lockRow,
+  memberName,
+  oneWithExtras,
+  type Row,
+  removeObject,
+  toExpense,
+  withExtras,
+} from "./rows";
 
 export interface ExpenseForm {
   id?: string;
@@ -32,82 +45,6 @@ export interface ExpenseForm {
   comment: string;
   removeReceipt?: "true" | "false";
   receipt?: File;
-}
-
-function toExpense(row: Row): Expense {
-  return {
-    id: row.id,
-    memberId: row.memberId,
-    date: row.date,
-    amountCents: row.amountCents,
-    currency: row.currency,
-    comment: row.comment,
-    status: row.status,
-    reviewNote: row.reviewNote,
-    reviewedBy: row.reviewedBy,
-    reviewedAt: row.reviewedAt?.toISOString() ?? null,
-    receipt:
-      row.receiptKey && row.receiptName && row.receiptType && row.receiptSize
-        ? {
-            name: row.receiptName,
-            type: row.receiptType,
-            size: row.receiptSize,
-          }
-        : null,
-    createdAt: row.createdAt.toISOString(),
-  };
-}
-
-function formatMoney(cents: number, currency: string): string {
-  return `${currency} ${(cents / 100).toFixed(2)}`;
-}
-
-function label(
-  expense: Pick<Row, "amountCents" | "currency" | "date">,
-  name: string,
-) {
-  return `expense of ${formatMoney(expense.amountCents, expense.currency)} for ${name} on ${expense.date}`;
-}
-
-async function memberName(orgId: string, memberId: string): Promise<string> {
-  const [member] = await db
-    .select({ name: teamMembers.name })
-    .from(teamMembers)
-    .where(
-      and(eq(teamMembers.id, memberId), eq(teamMembers.organizationId, orgId)),
-    );
-  if (!member) throw new RequestError(404, "Team member not found.");
-  return member.name;
-}
-
-async function findRow(orgId: string, id: string): Promise<Row> {
-  const [row] = await db
-    .select()
-    .from(expenses)
-    .where(and(eq(expenses.id, id), eq(expenses.organizationId, orgId)));
-  if (!row) throw new RequestError(404, "Expense not found.");
-  return row;
-}
-
-/**
- * Re-reads the expense inside a write transaction and locks it, so status checks
- * and the write see the same row even when a review runs at the same time.
- */
-async function lockRow(tx: Executor, orgId: string, id: string): Promise<Row> {
-  const [row] = await tx
-    .select()
-    .from(expenses)
-    .where(and(eq(expenses.id, id), eq(expenses.organizationId, orgId)))
-    .for("update");
-  if (!row) throw new RequestError(404, "Expense not found.");
-  return row;
-}
-
-const inOrg = (orgId: string, id: string) =>
-  and(eq(expenses.id, id), eq(expenses.organizationId, orgId));
-
-function canSee(viewer: Viewer, row: Pick<Row, "memberId">): boolean {
-  return viewer.isAdmin || row.memberId === viewer.teamMemberId;
 }
 
 /**
@@ -196,16 +133,6 @@ async function storeReceipt(
   };
 }
 
-/** Best effort: a leftover object is harmless, a failed request is not. */
-async function removeObject(key: string | null): Promise<void> {
-  if (!key) return;
-  try {
-    await receiptStorage()?.delete(key);
-  } catch (error) {
-    console.error("Unable to delete receipt", key, error);
-  }
-}
-
 export async function listExpenses(
   orgId: string,
   viewer: Viewer,
@@ -227,7 +154,7 @@ export async function listExpenses(
       ),
     )
     .orderBy(desc(expenses.date), desc(expenses.createdAt));
-  return rows.map(toExpense);
+  return withExtras(db, rows);
 }
 
 export async function createExpense(
@@ -330,6 +257,16 @@ export async function updateExpense(
         !viewer.isAdmin &&
         (previous.status === "rejected" ||
           (previous.status === "approved" && changed));
+      // Repayments are measured against the amount paid out.
+      if (
+        (fields.amountCents !== previous.amountCents ||
+          fields.currency !== previous.currency) &&
+        (await hasRepayments(tx, id))
+      )
+        throw new RequestError(
+          409,
+          "Money is owed back on this expense, so its amount and currency can't change.",
+        );
       const [updated] = await tx
         .update(expenses)
         .set({
@@ -381,10 +318,10 @@ export async function updateExpense(
             changes,
           },
         ]);
-      return { row: updated, previous };
+      return { row: await oneWithExtras(tx, updated), previous };
     });
     if (dropReceipt) await removeObject(previous.receiptKey);
-    return toExpense(row);
+    return row;
   } catch (error) {
     await removeObject(receipt?.receiptKey ?? null);
     throw error;
@@ -402,6 +339,11 @@ export async function deleteExpense(
   const removed = await db.transaction(async (tx) => {
     const locked = await lockRow(tx, orgId, id);
     assertCanDelete(viewer, locked);
+    if (await hasRepayments(tx, id))
+      throw new RequestError(
+        409,
+        "Money is owed back on this expense, so it stays on record.",
+      );
     await tx.delete(expenses).where(inOrg(orgId, id));
     await recordAudit(tx, orgId, actorOf(viewer), [
       {
@@ -471,6 +413,15 @@ export async function reviewExpense(
   const row = await db.transaction(async (tx) => {
     const current = await lockRow(tx, orgId, id);
     assertTransition(current.status, review.status);
+    if (
+      current.status === "reimbursed" &&
+      review.status !== "reimbursed" &&
+      (await hasRepayments(tx, id))
+    )
+      throw new RequestError(
+        409,
+        "Money is owed back on this expense, so it stays reimbursed.",
+      );
     const reviewed = review.status !== "pending";
     const [updated] = await tx
       .update(expenses)
@@ -500,9 +451,12 @@ export async function reviewExpense(
         },
       },
     ]);
-    return updated;
+    // Paying it out settles what the person owes back in that currency.
+    if (review.status === "reimbursed" && current.status !== "reimbursed")
+      await offsetRepayments(tx, orgId, viewer, updated);
+    return oneWithExtras(tx, updated);
   });
-  return toExpense(row);
+  return row;
 }
 
 /** The receipt file, for the expense's owner and administrators. */
@@ -624,6 +578,15 @@ export async function expenseReport(
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
       reviewNote: row.reviewNote,
     })),
+    // Accepted corrections to reimbursed expenses, booked when accepted.
+    repayments:
+      !query.status || query.status === "reimbursed"
+        ? await repaymentLines(orgId, members, {
+            memberId,
+            from: query.from,
+            to: query.to,
+          })
+        : [],
   };
   let rendered: ReturnType<typeof renderReport>;
   try {
@@ -634,6 +597,7 @@ export async function expenseReport(
         ? {
             settings: await getFinanceSettings(orgId),
             payees: await paymentDetailsByMember(orgId),
+            owedBack: await owedBack(orgId),
             executionDate:
               query.executionDate ?? generatedAt.toISOString().slice(0, 10),
           }

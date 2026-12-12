@@ -1,7 +1,8 @@
 /**
  * A double-entry journal as CSV: one posting per approved expense with debit
- * and credit account. Swiss accounting software (bexio, Abacus, Banana) has no
- * shared import format, but each can map these columns in its import.
+ * and credit account, and a reversing posting per amount owed back. Swiss
+ * accounting software (bexio, Abacus, Banana) has no shared import format, but
+ * each can map these columns in its import.
  */
 import {
   amount,
@@ -20,7 +21,8 @@ export function journal(
 ): string {
   const accounts = ledgerAccounts(finance.settings);
   const lines = bookable(report.lines);
-  if (!lines.length)
+  const repayments = report.repayments ?? [];
+  if (!lines.length && !repayments.length)
     throw new ReportError("There are no approved expenses in this period.");
   return csv([
     [
@@ -46,6 +48,18 @@ export function journal(
       line.member,
       line.memberId,
       line.id,
+    ]),
+    ...repayments.map((repayment) => [
+      repayment.date,
+      documentNumber(repayment.id),
+      `Owed back by ${repayment.member}: ${repayment.reason}`,
+      accounts.payable,
+      accounts.expense,
+      amount(repayment.amountCents),
+      repayment.currency,
+      repayment.member,
+      repayment.memberId,
+      repayment.expenseId,
     ]),
   ]);
 }

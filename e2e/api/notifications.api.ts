@@ -437,3 +437,114 @@ test.describe("POST /api/orgs/:org/notifications/seen", { tag: "@api" }, () => {
     expect((await feedOf(api.member, org)).seenAt).toBe(seenAt);
   });
 });
+
+test.describe("notifications about expense requests", { tag: "@api" }, () => {
+  let org: TestOrg;
+  test.beforeEach(async ({ api }) => {
+    org = await createOrg(api, "Notifications Requests Org");
+  });
+
+  async function reimbursedWithRequest(
+    api: Clients,
+    body: Record<string, unknown>,
+  ) {
+    const expense = await submitExpense(api.member, org);
+    await reviewExpense(api, org, expense.id, "approved");
+    await reviewExpense(api, org, expense.id, "reimbursed");
+    const { expense: asked } = await expectJson(
+      await api.member.post(org.path(`/expenses/${expense.id}/requests`), body),
+    );
+    return asked as { id: string; changeRequest: { id: string } };
+  }
+
+  test("administrators see requests to remove or lower expenses", async ({
+    api,
+  }) => {
+    const expense = await reimbursedWithRequest(api, {
+      kind: "reduce",
+      amount: "10",
+      reason: "Partial refund",
+    });
+    const items = (await itemsFor(api.owner, org, expense.id)).filter(
+      (item) => item.event === "requested",
+    );
+    expect(items).toMatchObject([
+      {
+        kind: "expense",
+        memberId: org.ids.member,
+        expense: { amountCents: 1250, comment: "Train ticket" },
+      },
+    ]);
+    expect((items[0] as Notification & { change: unknown }).change).toEqual({
+      requestId: expense.changeRequest.id,
+      kind: "reduce",
+      amountCents: 1000,
+      reason: "Partial refund",
+      decisionNote: "",
+    });
+    // The person asking isn't asked to decide.
+    expect(
+      (await itemsFor(api.member, org, expense.id)).some(
+        (item) => item.event === "requested",
+      ),
+    ).toBe(false);
+  });
+
+  test("the requester hears whether it was accepted", async ({ api }) => {
+    const expense = await reimbursedWithRequest(api, {
+      kind: "remove",
+      reason: "Refunded",
+    });
+    await expectJson(
+      await api.admin.post(
+        org.path(
+          `/expenses/${expense.id}/requests/${expense.changeRequest.id}/decision`,
+        ),
+        { accept: false, note: "Keep it" },
+      ),
+    );
+    const decided = (await itemsFor(api.member, org, expense.id)).filter(
+      (item) => "change" in item,
+    );
+    expect(decided).toMatchObject([
+      {
+        event: "rejected",
+        reviewerName: "manager@example.com",
+        change: { kind: "remove", decisionNote: "Keep it" },
+      },
+    ]);
+    // Decided requests leave the approvers' feed.
+    expect(
+      (await itemsFor(api.owner, org, expense.id)).filter(
+        (item) => "change" in item,
+      ),
+    ).toEqual([]);
+  });
+
+  test("a removed expense still tells its owner", async ({ api }) => {
+    const expense = await submitExpense(api.member, org);
+    await reviewExpense(api, org, expense.id, "approved");
+    const { expense: asked } = await expectJson(
+      await api.member.post(org.path(`/expenses/${expense.id}/requests`), {
+        kind: "remove",
+        reason: "Duplicate",
+      }),
+    );
+    await expectJson(
+      await api.admin.post(
+        org.path(
+          `/expenses/${expense.id}/requests/${asked.changeRequest.id}/decision`,
+        ),
+        { accept: true, note: "" },
+      ),
+    );
+    const { items } = await feedOf(api.member, org);
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        id: asked.changeRequest.id,
+        event: "approved",
+        expense: expect.objectContaining({ comment: "Train ticket" }),
+      }),
+    );
+  });
+});

@@ -692,3 +692,97 @@ test("administrators choose the expense currencies; other amounts get a preview"
   await member.close();
   await admin.close();
 });
+
+test("paid and approved expenses are corrected by request", {
+  tag: "@member",
+}, async ({ browser }) => {
+  const admin = await browser.newPage();
+  await signIn(admin, "admin");
+  const member = await browser.newPage();
+  await signIn(member, "member");
+
+  // Two of the member's expenses: one approved, one already paid out.
+  const ids = await admin.evaluate(async () => {
+    const api = "/api/orgs/playwright-org/expenses";
+    const create = async (amount: string, comment: string) => {
+      const form = new FormData();
+      form.set("memberId", "playwright-member");
+      form.set("date", "2032-06-01");
+      form.set("amount", amount);
+      form.set("currency", "CHF");
+      form.set("comment", comment);
+      const { expense } = await (
+        await fetch(api, { method: "POST", body: form })
+      ).json();
+      return expense.id as string;
+    };
+    const review = (id: string, status: string) =>
+      fetch(`${api}/${id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, note: "" }),
+      });
+    const approved = await create("31.10", "Duplicate taxi");
+    await review(approved, "approved");
+    const paid = await create("44.20", "Hotel night");
+    await review(paid, "approved");
+    await review(paid, "reimbursed");
+    return { approved, paid };
+  });
+  expect(ids.approved).toMatch(/^expense-/);
+
+  await member.goto("/o/playwright-org/expenses");
+  const approved = member.getByRole("article", {
+    name: /Playwright Member · CHF\s31\.10/,
+  });
+  await approved.getByRole("button", { name: "Request removal…" }).click();
+  let form = member.getByRole("form", { name: "Request removal" });
+  await form.getByLabel("Reason").fill("Booked it twice");
+  await form.getByRole("button", { name: "Send request" }).click();
+  await expect(member.getByRole("status").last()).toHaveText("Request sent.");
+  await expect(approved).toContainText("Removal requested: Booked it twice");
+
+  const paid = member.getByRole("article", {
+    name: /Playwright Member · CHF\s44\.20/,
+  });
+  await paid.getByRole("button", { name: "Request lower amount…" }).click();
+  form = member.getByRole("form", { name: "Request a lower amount" });
+  await form.getByLabel(/New amount/).fill("40.00");
+  await form.getByLabel("Reason").fill("Breakfast was refunded");
+  await form.getByRole("button", { name: "Send request" }).click();
+  await expect(paid).toContainText(
+    /Lower amount of CHF\s40\.00 requested: Breakfast was refunded/,
+  );
+
+  // The administrator accepts both.
+  await admin.goto("/o/playwright-org/expenses");
+  const adminApproved = admin.getByRole("article", {
+    name: /Playwright Member · CHF\s31\.10/,
+  });
+  await adminApproved.getByRole("button", { name: "Accept request" }).click();
+  await expect(admin.getByRole("status").last()).toHaveText(
+    "Request accepted.",
+  );
+  await expect(adminApproved).toHaveCount(0);
+  const adminPaid = admin.getByRole("article", {
+    name: /Playwright Member · CHF\s44\.20/,
+  });
+  await adminPaid.getByRole("button", { name: "Accept request" }).click();
+  const owed = adminPaid.getByRole("list", { name: "Owed back" });
+  await expect(owed).toContainText(/CHF\s4\.20 owed back/);
+  await expect(owed).toContainText("Open");
+
+  // Paid back outside the app.
+  await owed.getByRole("button", { name: "Mark repaid" }).click();
+  await expect(owed).toContainText("Paid back");
+
+  await member.reload();
+  await expect(
+    member.getByRole("article", { name: /Playwright Member · CHF\s31\.10/ }),
+  ).toHaveCount(0);
+  await expect(paid.getByRole("list", { name: "Owed back" })).toContainText(
+    "Paid back",
+  );
+  await admin.close();
+  await member.close();
+});

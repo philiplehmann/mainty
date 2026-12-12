@@ -68,8 +68,25 @@ function describe(item: AppNotification): { title: string; body: string } {
       body: `${when}${hours}${absence.note ? ` · ${absence.note}` : ""}`,
     };
   }
-  const { expense } = item;
+  const { expense, change } = item;
   const amount = formatMoney(expense.amountCents, expense.currency);
+  if (change) {
+    const ask =
+      change.kind === "remove"
+        ? "remove an expense"
+        : `lower an expense to ${formatMoney(change.amountCents ?? 0, expense.currency)}`;
+    if (item.event === "requested")
+      return {
+        title: `${item.memberName} asks to ${ask}`,
+        body: `${amount} · ${expense.comment} · ${change.reason}`,
+      };
+    return {
+      title: `Your request to ${ask} was ${item.event === "approved" ? "accepted" : "declined"}`,
+      body: `${amount} · ${expense.comment}${by}${
+        change.decisionNote ? ` · ${change.decisionNote}` : ""
+      }`,
+    };
+  }
   if (item.event !== "requested")
     return {
       title: `Your expense was ${decisionWords[item.event]}`,
@@ -146,7 +163,14 @@ export function NotificationBell({
       void navigate({
         to: "/o/$slug/expenses",
         params: { slug: org },
-        search: { status: item.event === "requested" ? "pending" : item.event },
+        // A change request can be on an approved or a reimbursed expense.
+        search: {
+          status: item.change
+            ? undefined
+            : item.event === "requested"
+              ? "pending"
+              : item.event,
+        },
       });
     else if (item.event !== "requested")
       void navigate({

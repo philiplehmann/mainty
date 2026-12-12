@@ -161,14 +161,17 @@ export function datev(
     length + 1,
   ]);
   const lines = bookable(report.lines);
-  if (!lines.length)
+  const repayments = report.repayments ?? [];
+  if (!lines.length && !repayments.length)
     throw new ReportError("There are no approved expenses in this period.");
-  const currencies = [...new Set(lines.map((line) => line.currency))];
+  const currencies = [
+    ...new Set([...lines, ...repayments].map((line) => line.currency)),
+  ];
   if (currencies.length > 1)
     throw new ReportError(
       `A DATEV batch holds one currency, but these expenses are in ${currencies.join(", ")}. Export each currency separately or convert them first.`,
     );
-  const { from, to } = dateRange(report, lines);
+  const { from, to } = dateRange(report, [...lines, ...repayments]);
   const year = fiscalYear(from, settings.fiscalYearStartMonth);
   if (to > year.end)
     throw new ReportError(
@@ -205,12 +208,18 @@ export function datev(
   ];
   while (header.length < HEADER_FIELDS) header.push("");
 
-  const rows = lines.map((line) => {
-    const [, month, day] = line.date.split("-");
+  // An expense debits (S) the expense account; money owed back credits (H) it.
+  const posting = (
+    entry: { date: string; amountCents: number; currency: string },
+    side: "S" | "H",
+    document: string,
+    description: string,
+  ) => {
+    const [, month, day] = entry.date.split("-");
     const row = [
-      (line.amountCents / 100).toFixed(2).replace(".", ","),
-      text("S", 1),
-      text(line.currency, 3),
+      (entry.amountCents / 100).toFixed(2).replace(".", ","),
+      text(side, 1),
+      text(entry.currency, 3),
       "",
       "",
       "",
@@ -218,14 +227,27 @@ export function datev(
       payableAccount,
       "",
       `${day}${month}`,
-      text(documentNumber(line.id), 36),
+      text(documentNumber(document), 36),
       "",
       "",
-      text(`${line.member}: ${line.comment}`, 60),
+      text(description, 60),
     ];
     while (row.length < BOOKING_COLUMNS) row.push("");
     return row.join(";");
-  });
+  };
+  const rows = [
+    ...lines.map((line) =>
+      posting(line, "S", line.id, `${line.member}: ${line.comment}`),
+    ),
+    ...repayments.map((repayment) =>
+      posting(
+        repayment,
+        "H",
+        repayment.id,
+        `Owed back ${repayment.member}: ${repayment.reason}`,
+      ),
+    ),
+  ];
 
   const content = `${[header.join(";"), columnNames.join(";"), ...rows].join("\r\n")}\r\n`;
   return { bytes: encodeCp1252(content), from, to };

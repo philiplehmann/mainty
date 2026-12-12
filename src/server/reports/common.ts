@@ -32,6 +32,23 @@ export interface ExpenseReport {
   member?: string;
   /** Sorted by date. */
   lines: ReportLine[];
+  /**
+   * Money owed back on reimbursed expenses, dated when the correction was
+   * accepted; accounting files reverse these postings.
+   */
+  repayments?: RepaymentLine[];
+}
+
+export interface RepaymentLine {
+  id: string;
+  expenseId: string;
+  /** When the correction was accepted (YYYY-MM-DD). */
+  date: string;
+  memberId: string;
+  member: string;
+  reason: string;
+  amountCents: number;
+  currency: string;
 }
 
 /** What payment and accounting exports need beyond the expenses. */
@@ -41,6 +58,11 @@ export interface FinanceContext {
   payees: Map<string, PaymentDetails>;
   /** Requested execution date of a payment file (YYYY-MM-DD). */
   executionDate: string;
+  /**
+   * What each person still owes back, in cents, by `memberId|currency`;
+   * payment files subtract it from their transfer.
+   */
+  owedBack?: Map<string, number>;
 }
 
 /** A report that cannot be produced as asked, with a message for the user. */
@@ -107,7 +129,7 @@ export function ledgerAccounts(settings: FinanceSettings): {
 /** The first and last expense date, for periods in file headers. */
 export function dateRange(
   report: ExpenseReport,
-  lines: ReportLine[],
+  lines: Pick<ReportLine, "date">[],
 ): { from: string; to: string } {
   const dates = lines.map((line) => line.date).sort();
   const today = report.generatedAt.toISOString().slice(0, 10);

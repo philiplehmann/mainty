@@ -347,6 +347,46 @@ export const expenseStatusValues = [
 
 export type ExpenseStatus = (typeof expenseStatusValues)[number];
 
+/**
+ * What a team member can ask for once an expense is approved: to remove it,
+ * or (once reimbursed) to lower its amount.
+ */
+export const expenseRequestKindValues = ["remove", "reduce"] as const;
+export type ExpenseRequestKind = (typeof expenseRequestKindValues)[number];
+
+export const expenseRequestStatusValues = [
+  "pending",
+  "accepted",
+  "declined",
+] as const;
+
+/** A team member's open request to remove or lower an approved expense. */
+export interface ExpenseChangeRequest {
+  id: string;
+  kind: ExpenseRequestKind;
+  /** The amount asked for, for `reduce`; null for `remove`. */
+  amountCents: number | null;
+  reason: string;
+  createdAt: string;
+}
+
+/**
+ * Money owed back on a reimbursed expense after a removal or a lower amount
+ * was accepted. It is offset against the person's next reimbursements in the
+ * same currency, or marked repaid by an administrator.
+ */
+export interface ExpenseRepayment {
+  id: string;
+  amountCents: number;
+  currency: string;
+  reason: string;
+  createdAt: string;
+  /** How much of it is settled, by offsets or repayment. */
+  settledCents: number;
+  /** Set when an administrator marked the rest repaid. */
+  repaidAt: string | null;
+}
+
 export interface Expense {
   id: string;
   memberId: string;
@@ -360,6 +400,10 @@ export interface Expense {
   reviewedAt: string | null;
   receipt: { name: string; type: string; size: number } | null;
   createdAt: string;
+  /** The owner's pending request to remove or lower it, if any. */
+  changeRequest: ExpenseChangeRequest | null;
+  /** Amounts owed back after accepted requests on the reimbursed expense. */
+  repayments: ExpenseRepayment[];
 }
 
 /** Field-level changes: `{ field: { from, to } }`, or the whole record on create/delete. */
@@ -449,6 +493,17 @@ export type AppNotification =
         Expense,
         "date" | "amountCents" | "currency" | "comment" | "reviewNote"
       >;
+      /**
+       * Set when the notification is about a request to remove or lower the
+       * expense rather than the expense itself.
+       */
+      change?: {
+        requestId: string;
+        kind: ExpenseRequestKind;
+        amountCents: number | null;
+        reason: string;
+        decisionNote: string;
+      };
     });
 
 export interface NotificationFeed {
