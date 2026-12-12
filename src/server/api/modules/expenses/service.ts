@@ -110,13 +110,16 @@ function canSee(viewer: Viewer, row: Pick<Row, "memberId">): boolean {
   return viewer.isAdmin || row.memberId === viewer.teamMemberId;
 }
 
-/** Owners may change an expense until it is approved; administrators always. */
+/**
+ * Owners may change an expense until it is reimbursed (changing an approved
+ * one asks for approval again); administrators always.
+ */
 function assertCanChange(viewer: Viewer, row: Row): void {
   if (!canSee(viewer, row)) throw new RequestError(404, "Expense not found.");
-  if (!viewer.isAdmin && !["pending", "rejected"].includes(row.status))
+  if (!viewer.isAdmin && row.status === "reimbursed")
     throw new RequestError(
       403,
-      "Approved expenses can only be changed by an administrator.",
+      "Reimbursed expenses can only be changed by an administrator.",
     );
 }
 
@@ -304,8 +307,19 @@ export async function updateExpense(
     const { row, previous } = await db.transaction(async (tx) => {
       const previous = await lockRow(tx, orgId, id);
       assertCanChange(viewer, previous);
-      // An owner's edit sends a rejected expense back for review.
-      const resubmit = !viewer.isAdmin && previous.status === "rejected";
+      // An owner's edit sends a rejected expense back for review, and so does
+      // a real change to an approved one.
+      const changed =
+        Boolean(receipt) ||
+        (dropReceipt && previous.receiptKey !== null) ||
+        fields.date !== previous.date ||
+        fields.amountCents !== previous.amountCents ||
+        fields.currency !== previous.currency ||
+        fields.comment !== previous.comment;
+      const resubmit =
+        !viewer.isAdmin &&
+        (previous.status === "rejected" ||
+          (previous.status === "approved" && changed));
       const [updated] = await tx
         .update(expenses)
         .set({
@@ -325,6 +339,7 @@ export async function updateExpense(
                 reviewNote: "",
                 reviewedBy: null,
                 reviewedAt: null,
+                submittedAt: new Date(),
               }
             : {}),
         })
@@ -454,6 +469,10 @@ export async function reviewExpense(
         reviewNote: note,
         reviewedBy: reviewed ? viewer.teamMemberId : null,
         reviewedAt: reviewed ? new Date() : null,
+        // Reopening puts the expense back in the approvers' notifications.
+        ...(!reviewed && current.status !== "pending"
+          ? { submittedAt: new Date() }
+          : {}),
       })
       .where(inOrg(orgId, id))
       .returning();

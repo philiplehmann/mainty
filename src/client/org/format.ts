@@ -43,6 +43,13 @@ export function absenceHours(absence: Absence): string | null {
     : null;
 }
 
+export function formatMoney(cents: number, currency: string): string {
+  return new Intl.NumberFormat("de-CH", {
+    style: "currency",
+    currency,
+  }).format(cents / 100);
+}
+
 /** Up to two decimals, without trailing zeros. */
 export function formatAmount(value: number): string {
   return String(Math.round(value * 100) / 100);

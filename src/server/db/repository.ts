@@ -1,4 +1,5 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
+import { sameRequest } from "../../shared/absence-review";
 import {
   absenceTypes,
   isValidTime,
@@ -817,6 +818,12 @@ export async function saveState(
               ? absence.reviewedBy
               : null,
           reviewedAt: absence.reviewedAt ? new Date(absence.reviewedAt) : null,
+          // A request that is new, reopened or asks for different time off
+          // notifies the approvers again.
+          ...(absence.status === "pending" &&
+          (previous?.status !== "pending" || !sameRequest(previous, absence))
+            ? { requestedAt: new Date() }
+            : {}),
         };
         await tx
           .insert(absences)

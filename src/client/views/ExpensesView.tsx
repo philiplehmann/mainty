@@ -49,6 +49,7 @@ import {
 } from "../lib/api";
 import { downloadBlob } from "../lib/csv";
 import { useDirtyForm } from "../lib/unsaved";
+import { formatMoney } from "../org/format";
 import { errorMessage, nameOf, type ViewProps } from "./shared";
 
 const statusLabels: Record<ExpenseStatus, string> = {
@@ -64,13 +65,6 @@ const statusTone: Record<ExpenseStatus, Tone> = {
   rejected: "red",
   reimbursed: "green",
 };
-
-function formatMoney(cents: number, currency: string): string {
-  return new Intl.NumberFormat("de-CH", {
-    style: "currency",
-    currency,
-  }).format(cents / 100);
-}
 
 function formatBytes(bytes: number): string {
   return bytes < 1024 * 1024
@@ -672,7 +666,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
     return (
       viewer.isAdmin ||
       (expense.memberId === viewer.teamMemberId &&
-        (expense.status === "pending" || expense.status === "rejected"))
+        expense.status !== "reimbursed")
     );
   }
 
@@ -872,7 +866,9 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           description={
             !viewer.isAdmin && editing.status === "rejected"
               ? "Saving sends the expense back for review."
-              : "Update the details or the receipt."
+              : !viewer.isAdmin && editing.status === "approved"
+                ? "This expense is approved. Changing it sends it back for approval."
+                : "Update the details or the receipt."
           }
           onClose={() => {
             setEditing(null);

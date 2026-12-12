@@ -7,6 +7,7 @@ import {
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { Feature } from "../../shared/features";
 import type { OrganizationSummary } from "../../shared/types";
+import { NotificationBell } from "../components/notifications";
 import {
   Avatar,
   Button,
@@ -76,7 +77,7 @@ function NavSection({
 
 /** Sidebar navigation and header around the current organization page. */
 export function Shell() {
-  const { org, viewer, state, today, organizations } = useOrg();
+  const { org, viewer, state, today, organizations, notify } = useOrg();
   const members = activeMembers(state);
   // On phones the navigation folds into a menu that closes after each move.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -215,6 +216,16 @@ export function Shell() {
             current={viewer.organizationSlug}
             organizations={organizations}
           />
+          {(has("absences") || has("expenses")) && (
+            <NotificationBell
+              key={org}
+              org={org}
+              memberId={viewer.teamMemberId}
+              today={today}
+              isAdmin={viewer.isAdmin}
+              notify={notify}
+            />
+          )}
           <span className="text-xs text-stone-500 max-[850px]:hidden">
             {viewer.name} · {roleLabels[viewer.role]}
           </span>

@@ -7,7 +7,7 @@ export type AbsenceInput = Omit<
 >;
 
 /** Whether two versions ask for the same time off (the note may differ). */
-function sameRequest(left: AbsenceInput, right: AbsenceInput): boolean {
+export function sameRequest(left: AbsenceInput, right: AbsenceInput): boolean {
   return (
     left.memberId === right.memberId &&
     left.type === right.type &&

@@ -337,9 +337,14 @@ export const absences = pgTable(
       onDelete: "set null",
     }),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    /** When the absence last became (or changed as) a pending request; drives approval notifications. */
+    requestedAt: timestamp("requested_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     index("absences_org_idx").on(table.organizationId),
+    index("absences_org_status_idx").on(table.organizationId, table.status),
     index("absences_member_date_idx").on(
       table.memberId,
       table.startDate,
@@ -694,9 +699,14 @@ export const expenses = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** When the expense was last submitted for review; drives approval notifications. */
+    submittedAt: timestamp("submitted_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     index("expenses_org_date_idx").on(table.organizationId, table.date),
+    index("expenses_org_status_idx").on(table.organizationId, table.status),
     index("expenses_member_idx").on(table.memberId),
     check("expenses_id", trimmedText(table.id, 120)),
     check("expenses_amount", sql`${table.amountCents} BETWEEN 1 AND 100000000`),
@@ -712,6 +722,14 @@ export const expenses = pgTable(
     ),
   ],
 );
+
+/** When a roster entry last opened their notifications; newer items count as unread. */
+export const notificationReads = pgTable("notification_reads", {
+  memberId: text("member_id")
+    .primaryKey()
+    .references(() => teamMembers.id, { onDelete: "cascade" }),
+  seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+});
 
 /** Where a member's reimbursements are paid; one row per roster entry. */
 export const memberPaymentDetails = pgTable(

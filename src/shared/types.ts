@@ -415,3 +415,48 @@ export interface FinanceSettings {
   /** Digits in a ledger account number (DATEV Sachkontenlänge), 4–8. */
   accountLength: number;
 }
+
+/**
+ * What a notification is about: a request waiting for the viewer's decision
+ * (administrators), or a decision on one of the viewer's own requests.
+ */
+type NotificationEvent = "requested" | "approved" | "rejected" | "reimbursed";
+
+interface NotificationBase {
+  /** Unique per event, so a later decision on the same request is new again. */
+  key: string;
+  id: string;
+  event: NotificationEvent;
+  memberId: string;
+  memberName: string;
+  /** Who decided, for decisions; null for requests or a removed reviewer. */
+  reviewerName: string | null;
+  /** ISO timestamp of the request or the decision. */
+  at: string;
+}
+
+export type AppNotification =
+  | (NotificationBase & {
+      kind: "absence";
+      absence: Pick<
+        Absence,
+        "type" | "startDate" | "endDate" | "startTime" | "endTime" | "note"
+      >;
+    })
+  | (NotificationBase & {
+      kind: "expense";
+      expense: Pick<
+        Expense,
+        "date" | "amountCents" | "currency" | "comment" | "reviewNote"
+      >;
+    });
+
+export interface NotificationFeed {
+  /**
+   * Newest first: pending requests from other people (administrators only)
+   * and recent decisions on the viewer's own requests.
+   */
+  items: AppNotification[];
+  /** When the viewer last opened their notifications; later items are unread. */
+  seenAt: string | null;
+}
