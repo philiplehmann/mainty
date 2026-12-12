@@ -3,10 +3,7 @@ import type { Executor } from "./connection";
 import type { expenses, projects, projectTasks, timeEntries } from "./schema";
 
 type WithId =
-  | typeof projects
-  | typeof projectTasks
-  | typeof expenses
-  | typeof timeEntries;
+  typeof projects | typeof projectTasks | typeof expenses | typeof timeEntries;
 
 /**
  * Whether the ID is used in any organization. Some record IDs come from the

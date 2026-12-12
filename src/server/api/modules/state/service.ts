@@ -11,8 +11,7 @@ import { taskOccursOn } from "../../../scheduler";
 export type Rejection = { status: 400 | 403 | 404; body: { error: string } };
 
 export type ChangeResult =
-  | { status: 200 | 409; body: ChangeResponse }
-  | Rejection;
+  { status: 200 | 409; body: ChangeResponse } | Rejection;
 
 export function reject(status: Rejection["status"], error: string): Rejection {
   return { status, body: { error } };

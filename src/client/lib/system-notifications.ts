@@ -6,10 +6,7 @@
 const PREFERENCE_KEY = "planner:system-notifications";
 
 export type SystemNotificationSupport =
-  | "unsupported"
-  | "denied"
-  | "default"
-  | "granted";
+  "unsupported" | "denied" | "default" | "granted";
 
 export function systemNotificationSupport(): SystemNotificationSupport {
   if (typeof window === "undefined" || !("Notification" in window))

@@ -12,8 +12,7 @@ export const db = drizzle(databaseUrl, {
 
 /** The database or an open transaction. */
 export type Executor =
-  | typeof db
-  | Parameters<Parameters<typeof db.transaction>[0]>[0];
+  typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Bun SQL reports the SQLSTATE as `errno`; Drizzle wraps it in `cause`. */
 export function isUniqueViolation(error: unknown): boolean {
