@@ -33,11 +33,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "existingSecret is required" .Values.existingSecret | quote }}
-                  key: DATABASE_URL
+            {{- include "mainty.topicEnv" (dict "root" . "topic" "database") | trim | nindent 12 }}
           resources:
             {{- toYaml .Values.migrationResources | nindent 12 }}
       containers:
@@ -51,10 +47,13 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          {{- with .Values.existingSecret }}
           envFrom:
             - secretRef:
-                name: {{ .Values.existingSecret | quote }}
+                name: {{ . | quote }}
+          {{- end }}
           env:
+            {{- include "mainty.secretEnv" . | trim | nindent 12 }}
             {{- range $name, $value := .Values.env }}
             - name: {{ $name | quote }}
               value: {{ $value | quote }}

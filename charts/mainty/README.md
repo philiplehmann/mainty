@@ -9,13 +9,52 @@ version for breaking chart changes.
 
 Provide an external PostgreSQL database, an identity provider (OIDC or
 SAML) or another sign-in method, and an S3 bucket. Create a Kubernetes Secret
-in the release namespace with DATABASE_URL, BETTER_AUTH_SECRET and
+(or one per topic, see below) in the release namespace with DATABASE_URL, BETTER_AUTH_SECRET and
 INTEGRATION_SECRET (each at least 32 random characters; to keep integrations
 connected before INTEGRATION_SECRET existed, set it to the current
 BETTER_AUTH_SECRET), the sign-in methods' secrets (OIDC_CLIENT_SECRET,
 GOOGLE_CLIENT_SECRET, SMTP_URL, ...), S3_ACCESS_KEY_ID, and
 S3_SECRET_ACCESS_KEY. See "Sign-in methods" in the repository README for
 every method's variables.
+
+The chart passes each secret variable to the server by name, grouped by topic
+under `secrets`:
+
+| Topic | Variables | Required |
+| --- | --- | --- |
+| `database` | DATABASE_URL | yes |
+| `auth` | BETTER_AUTH_SECRET | yes |
+| `integration` | INTEGRATION_SECRET | yes |
+| `oidc` | OIDC_CLIENT_SECRET | no |
+| `google` | GOOGLE_CLIENT_SECRET | no |
+| `microsoft` | MICROSOFT_CLIENT_SECRET | no |
+| `github` | GITHUB_CLIENT_SECRET | no |
+| `smtp` | SMTP_URL | no |
+| `s3` | S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY | no |
+
+By default every topic reads from the one Secret in `existingSecret`, with keys
+named after the variables. Set `secrets.<topic>.name` to read a topic from its
+own Secret, and `secrets.<topic>.keys.<VARIABLE>` to read a variable from a
+differently named key. `existingSecret` can be left empty when the database,
+auth and integration topics each name a Secret. An optional topic is skipped
+when its variable's key is missing from `existingSecret`, but a Secret named
+for the topic, or a key remapped under `keys`, must exist, so a typo fails the
+Pod instead of silently turning the feature off. Every key of `existingSecret`
+is also loaded as an environment variable, as before.
+
+```yaml
+existingSecret: mainty
+secrets:
+  database:
+    name: mainty-postgres # e.g. the Secret your PostgreSQL operator creates
+    keys:
+      DATABASE_URL: uri
+  s3:
+    name: mainty-s3
+    keys:
+      S3_ACCESS_KEY_ID: access-key
+      S3_SECRET_ACCESS_KEY: secret-key
+```
 
 Example values (replace the endpoints for your installation):
 
@@ -33,9 +72,10 @@ env:
 ```
 
 `values.schema.json` checks the values on every `helm install`, `upgrade`,
-`template` and `lint`, before anything is applied: `existingSecret` and
-`env.BETTER_AUTH_URL` (the app's origin, without a path) are required, unknown
-keys are refused, and secrets (DATABASE_URL, BETTER_AUTH_SECRET,
+`template` and `lint`, before anything is applied: `env.BETTER_AUTH_URL` (the
+app's origin, without a path) and a Secret for the required topics (through
+`existingSecret` or `secrets.<topic>.name`) are required, unknown keys and
+topics are refused, and secrets (DATABASE_URL, BETTER_AUTH_SECRET,
 INTEGRATION_SECRET, the client secrets, SMTP_URL, the S3 keys) can't be put in
 `env`; they belong in the Secret. Check a values file without touching the
 cluster:

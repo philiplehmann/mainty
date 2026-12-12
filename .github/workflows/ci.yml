@@ -222,6 +222,9 @@ jobs:
       - name: Package chart
         run: |
           helm lint charts/mainty --set existingSecret=validation --set env.BETTER_AUTH_URL=https://mainty.example.com
+          helm lint charts/mainty --set env.BETTER_AUTH_URL=https://mainty.example.com \
+            --set secrets.database.name=db,secrets.database.keys.DATABASE_URL=uri \
+            --set secrets.auth.name=auth,secrets.integration.name=integration,secrets.s3.name=s3
           helm package charts/mainty \
             --version "${{ steps.version.outputs.chart }}" \
             --app-version "${{ steps.version.outputs.app }}" \

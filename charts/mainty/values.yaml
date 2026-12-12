@@ -4,10 +4,54 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
-# Required: existing Secret containing DATABASE_URL, BETTER_AUTH_SECRET, INTEGRATION_SECRET, the
-# sign-in methods' secrets (e.g. OIDC_CLIENT_SECRET, SMTP_URL),
-# S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY.
+# Default Secret for every topic under `secrets`. Required unless the database,
+# auth and integration topics each name their own Secret.
 existingSecret: ""
+# Every key of existingSecret is also loaded as an environment variable.
+# Secret-backed environment variables, one entry per topic. `name` picks the
+# topic's Secret (empty uses existingSecret); `keys` maps each variable to its
+# key in that Secret (by default the variable's name). database, auth and
+# integration are required. The other topics are optional: a missing key in
+# existingSecret is skipped, but a Secret named here, or a key remapped here,
+# must exist.
+secrets:
+  database:
+    name: ""
+    keys:
+      DATABASE_URL: DATABASE_URL
+  auth:
+    name: ""
+    keys:
+      BETTER_AUTH_SECRET: BETTER_AUTH_SECRET
+  integration:
+    name: ""
+    keys:
+      INTEGRATION_SECRET: INTEGRATION_SECRET
+  oidc:
+    name: ""
+    keys:
+      OIDC_CLIENT_SECRET: OIDC_CLIENT_SECRET
+  google:
+    name: ""
+    keys:
+      GOOGLE_CLIENT_SECRET: GOOGLE_CLIENT_SECRET
+  microsoft:
+    name: ""
+    keys:
+      MICROSOFT_CLIENT_SECRET: MICROSOFT_CLIENT_SECRET
+  github:
+    name: ""
+    keys:
+      GITHUB_CLIENT_SECRET: GITHUB_CLIENT_SECRET
+  smtp:
+    name: ""
+    keys:
+      SMTP_URL: SMTP_URL
+  s3:
+    name: ""
+    keys:
+      S3_ACCESS_KEY_ID: S3_ACCESS_KEY_ID
+      S3_SECRET_ACCESS_KEY: S3_SECRET_ACCESS_KEY
 # Non-secret application environment variables. See README.md.
 env: {}
 service:
