@@ -6,12 +6,31 @@ import { app } from "./api";
 const apiPort = Number(process.env.API_PORT ?? process.env.PORT ?? 3001);
 const apiHost = process.env.API_HOST ?? "127.0.0.1";
 
+/**
+ * Headers every production response carries unless a route set its own: the app
+ * must not be framed by other sites (clickjacking) or have its types sniffed.
+ */
+const securityHeaders: Record<string, string> = {
+  "Content-Security-Policy":
+    "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+};
+
+function withSecurityHeaders(response: Response): Response {
+  const secured = new Response(response.body, response);
+  for (const [name, value] of Object.entries(securityHeaders))
+    if (!secured.headers.has(name)) secured.headers.set(name, value);
+  return secured;
+}
+
 if (process.env.NODE_ENV === "production") {
   // The bundled server runs from another folder than this file (see the
   // Dockerfile), so the image sets CLIENT_DIR.
   const clientDir =
     process.env.CLIENT_DIR ?? resolve(import.meta.dir, "../../dist/client");
-  new Elysia()
+  const site = new Elysia()
     .all("/api", ({ request }) => app.fetch(request))
     .all("/api/*", ({ request }) => app.fetch(request))
     .get("/health", ({ request }) => app.fetch(request))
@@ -30,11 +49,12 @@ if (process.env.NODE_ENV === "production") {
         return app.fetch(request);
       }
       return Bun.file(resolve(clientDir, "index.html"));
-    })
-    .listen({
-      port: apiPort,
-      hostname: process.env.HOST ?? "0.0.0.0",
     });
+  Bun.serve({
+    port: apiPort,
+    hostname: process.env.HOST ?? "0.0.0.0",
+    fetch: async (request) => withSecurityHeaders(await site.handle(request)),
+  });
 } else {
   app.listen({ port: apiPort, hostname: apiHost });
 }

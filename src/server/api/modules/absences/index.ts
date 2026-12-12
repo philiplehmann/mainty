@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import { access } from "../../plugins/access";
+import { resultForViewer } from "../state/service";
 import { AbsenceModel } from "./model";
 import {
   addAbsence,
@@ -15,7 +16,10 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   .post(
     "",
     async ({ body, viewer, set }) => {
-      const result = await addAbsence(viewer.organizationId, viewer, body);
+      const result = resultForViewer(
+        await addAbsence(viewer.organizationId, viewer, body),
+        viewer,
+      );
       set.status = result.status;
       return result.body;
     },
@@ -35,11 +39,14 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   .put(
     "/:absenceId",
     async ({ body, params, viewer, set }) => {
-      const result = await updateAbsence(
-        viewer.organizationId,
+      const result = resultForViewer(
+        await updateAbsence(
+          viewer.organizationId,
+          viewer,
+          params.absenceId,
+          body,
+        ),
         viewer,
-        params.absenceId,
-        body,
       );
       set.status = result.status;
       return result.body;
@@ -49,10 +56,9 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   .delete(
     "/:absenceId",
     async ({ params, viewer, set }) => {
-      const result = await removeAbsence(
-        viewer.organizationId,
+      const result = resultForViewer(
+        await removeAbsence(viewer.organizationId, viewer, params.absenceId),
         viewer,
-        params.absenceId,
       );
       set.status = result.status;
       return result.body;

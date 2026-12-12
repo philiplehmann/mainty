@@ -13,6 +13,12 @@ spec:
         {{- include "mainty.selectorLabels" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -22,6 +28,10 @@ spec:
           image: {{ include "mainty.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["bun", "server/db/migrate.js"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: DATABASE_URL
               valueFrom:
@@ -34,6 +44,10 @@ spec:
         - name: mainty
           image: {{ include "mainty.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - name: http
               containerPort: 3000

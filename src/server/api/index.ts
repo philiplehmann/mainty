@@ -54,8 +54,9 @@ export const app = new Elysia()
     if (code === "VALIDATION") return;
     console.error("Request failed:", requests.get(request)?.id, error);
     set.status = code === "NOT_FOUND" ? 404 : 500;
+    // Unexpected errors can carry database or library details; keep them in the log.
     return {
-      error: error instanceof Error ? error.message : "Request failed.",
+      error: code === "NOT_FOUND" ? "Not found." : "Request failed.",
     };
   })
   .get("/health", () => ({ status: "ok" }))

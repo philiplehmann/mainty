@@ -2,7 +2,7 @@ import { Elysia } from "elysia";
 import type { WorkSchedule } from "../../../../shared/types";
 import { loadState } from "../../../db/repository";
 import { access } from "../../plugins/access";
-import { actorOf } from "../state/service";
+import { actorOf, resultForViewer } from "../state/service";
 import { TeamModel } from "./model";
 import { addMember, setSchedule, unlinkMember } from "./service";
 
@@ -27,11 +27,14 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
         return status(403, {
           error: "Team members may only change their own working schedule.",
         });
-      const result = await setSchedule(
-        viewer.organizationId,
-        actorOf(viewer),
-        params.memberId,
-        body as WorkSchedule,
+      const result = resultForViewer(
+        await setSchedule(
+          viewer.organizationId,
+          actorOf(viewer),
+          params.memberId,
+          body as WorkSchedule,
+        ),
+        viewer,
       );
       set.status = result.status;
       return result.body;
