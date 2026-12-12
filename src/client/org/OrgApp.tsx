@@ -109,6 +109,13 @@ export function OrgApp({
     return run(async () => {
       const result = await saveMutation.mutateAsync({
         ...draft,
+        // Team members may only send their own absences; the server keeps
+        // everyone else's as they are.
+        absences: viewer.isAdmin
+          ? draft.absences
+          : draft.absences.filter(
+              (absence) => absence.memberId === viewer.teamMemberId,
+            ),
         revision: base.revision,
       });
       if (result.conflict) {

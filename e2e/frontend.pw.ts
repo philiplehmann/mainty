@@ -376,3 +376,38 @@ test("an administrator renames the organization", {
   // Restore the seeded name for the other tests.
   await rename("Playwright Org");
 });
+
+test("a team member completes a task while a colleague is away", {
+  tag: "@member",
+}, async ({ browser }) => {
+  // The colleague's absence is in the plan, but the member may only send their own.
+  const absenceId = `colleague-away-${Date.now()}`;
+  const admin = await browser.newPage();
+  await signIn(admin, "admin");
+  expect(
+    (
+      await call(admin, `${orgApi}/absences`, "POST", {
+        id: absenceId,
+        memberId: "cover-member",
+        type: "vacation",
+        startDate: "2031-05-05",
+        endDate: "2031-05-05",
+        startTime: null,
+        endTime: null,
+        note: "",
+      })
+    ).status,
+  ).toBe(200);
+
+  const member = await browser.newPage();
+  await signIn(member, "member");
+  await member.goto("/o/playwright-org");
+  await member.getByRole("button", { name: "Mark complete" }).first().click();
+  await expect(member.getByText("Task marked complete.")).toBeVisible();
+  await member.getByRole("button", { name: "Mark incomplete" }).first().click();
+  await expect(member.getByText("Task marked incomplete.")).toBeVisible();
+  await member.close();
+
+  await call(admin, `${orgApi}/absences/${absenceId}`, "DELETE");
+  await admin.close();
+});
