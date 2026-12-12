@@ -70,6 +70,19 @@ describe("gravatarFor", () => {
     }
   });
 
+  test("refuses oversized images without reading them", async () => {
+    serve(
+      () =>
+        new Response(PNG, {
+          headers: {
+            "Content-Type": "image/png",
+            "Content-Length": String(1024 * 1024),
+          },
+        }),
+    );
+    expect(await gravatarFor(address())).toBeNull();
+  });
+
   test("is null when the service fails", async () => {
     serve(() => {
       throw new Error("offline");

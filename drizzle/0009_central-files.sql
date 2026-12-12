@@ -10,7 +10,7 @@ CREATE TABLE "files" (
 	"member_id" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "files_id" CHECK ("files"."id" = btrim("files"."id") AND char_length("files"."id") BETWEEN 1 AND 120),
-	CONSTRAINT "files_key" CHECK ("files"."key" = btrim("files"."key") AND char_length("files"."key") BETWEEN 1 AND 400),
+	CONSTRAINT "files_key" CHECK ("files"."key" = btrim("files"."key") AND char_length("files"."key") BETWEEN 1 AND 1024),
 	CONSTRAINT "files_name" CHECK ("files"."name" = btrim("files"."name") AND char_length("files"."name") BETWEEN 1 AND 200),
 	CONSTRAINT "files_content_type" CHECK ("files"."content_type" = btrim("files"."content_type") AND char_length("files"."content_type") BETWEEN 1 AND 100),
 	CONSTRAINT "files_size" CHECK ("files"."size" > 0)
@@ -29,7 +29,8 @@ ALTER TABLE "team_members" ADD CONSTRAINT "team_members_avatar_file_id_files_id_
 -- Existing receipts become file records; the stored objects keep their keys.
 WITH "moved" AS (
 	INSERT INTO "files" ("id", "organization_id", "key", "name", "content_type", "size", "kind", "member_id", "created_at")
-	SELECT gen_random_uuid()::text, "organization_id", "receipt_key", "receipt_name", "receipt_type", "receipt_size", 'receipt', "member_id", "created_at"
+	-- Names were cut to 200 characters after trimming, so some start with a space.
+	SELECT gen_random_uuid()::text, "organization_id", "receipt_key", COALESCE(NULLIF(btrim("receipt_name"), ''), 'receipt'), "receipt_type", "receipt_size", 'receipt', "member_id", "created_at"
 	FROM "expenses"
 	WHERE "receipt_key" IS NOT NULL
 	RETURNING "id", "key"

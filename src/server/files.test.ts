@@ -73,6 +73,11 @@ describe("cleanFileName", () => {
     expect(cleanFileName('../../etc/"pass\nwd"')).toBe("passwd");
     expect(cleanFileName("   ")).toBe("file");
     expect(cleanFileName("   ", "receipt")).toBe("receipt");
+    // Long names are cut to their last 200 characters before trimming, so
+    // the cut never leaves a leading space.
+    const long = `abc ${"b".repeat(195)}.png`;
+    expect(cleanFileName(long)).toBe(`${"b".repeat(195)}.png`);
+    expect(cleanFileName(long).length).toBeLessThanOrEqual(200);
   });
 });
 

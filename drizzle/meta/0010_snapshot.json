@@ -1370,7 +1370,7 @@
         },
         "files_key": {
           "name": "files_key",
-          "value": "\"files\".\"key\" = btrim(\"files\".\"key\") AND char_length(\"files\".\"key\") BETWEEN 1 AND 400"
+          "value": "\"files\".\"key\" = btrim(\"files\".\"key\") AND char_length(\"files\".\"key\") BETWEEN 1 AND 1024"
         },
         "files_name": {
           "name": "files_name",

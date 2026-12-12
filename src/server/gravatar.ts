@@ -11,7 +11,8 @@ import { sniffFileType } from "./files";
 const DEFAULT_URL = "https://gravatar.com/avatar";
 /** Large enough for the biggest avatar on a high-density screen. */
 const SIZE = 192;
-const MAX_BYTES = 1024 * 1024;
+/** A 192-pixel avatar is a few KB; this bounds memory with a full cache. */
+const MAX_BYTES = 256 * 1024;
 const TIMEOUT_MS = 3_000;
 /** How long an image, or the lack of one, is kept before asking again. */
 const FRESH_MS = 60 * 60 * 1000;
@@ -54,6 +55,11 @@ async function download(
     });
     if (response.status === 404) return { image: null, failed: false };
     if (!response.ok) return { image: null, failed: true };
+    // Refuse oversized images before reading them.
+    if (Number(response.headers.get("content-length") ?? 0) > MAX_BYTES) {
+      await response.body?.cancel();
+      return { image: null, failed: true };
+    }
     const bytes = new Uint8Array(await response.arrayBuffer());
     // Only raster images go back to browsers, checked like uploads.
     const type =
