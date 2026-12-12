@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AbsenceModel } from "../../shared/api/absences";
-import { checkInput } from "./validation";
+import { TeamModel } from "../../shared/api/team";
+import { checkInput, inputError } from "./validation";
 
 const labels = { note: "The note", type: "The reason", id: "The ID" };
 const valid = {
@@ -34,9 +35,23 @@ describe("checkInput", () => {
     });
   });
 
-  test("falls back for fields without a label", () => {
+  test("names other fields after the property", () => {
     expect(check({ ...valid, startDate: "3.3.2031" })).toEqual({
-      error: "A field is invalid.",
+      error: "The start date is invalid.",
     });
+    expect(check({ ...valid, memberId: "" })).toEqual({
+      error: "The member is required.",
+    });
+  });
+
+  test("names the innermost property of nested input", () => {
+    expect(
+      inputError(TeamModel.schedule, {
+        rules: [],
+        exceptions: [
+          { date: "2031-03-03", working: true, startTime: "8", endTime: null },
+        ],
+      }),
+    ).toBe("The start time is invalid.");
   });
 });
