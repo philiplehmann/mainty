@@ -230,6 +230,20 @@ describe("DATEV posting batch", () => {
     ).toContain("numeric expense account");
     expect(
       failure(() =>
+        render([line({})], "datev", finance({ expenseAccount: "65000" })),
+      ),
+    ).toContain("expense account needs 4 digits");
+    expect(
+      failure(() =>
+        render([line({})], "datev", finance({ payableAccount: "203" })),
+      ),
+    ).toContain("payable account needs 4 or 5 digits");
+    // A creditor account has one digit more than the ledger accounts.
+    expect(
+      render([line({})], "datev", finance({ payableAccount: "70001" })).text,
+    ).toContain(";6500;70001;");
+    expect(
+      failure(() =>
         renderReport(
           { ...report([line({})]), from: "2026-11-01", to: "2027-02-28" },
           "datev",

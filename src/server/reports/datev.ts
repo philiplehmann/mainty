@@ -121,10 +121,23 @@ export function fiscalYear(
   return { start, end };
 }
 
-function accountNumber(account: string, label: string): string {
+/**
+ * A ledger account as DATEV takes it: numeric, with as many digits as the
+ * configured account number length (Sachkontenlänge), or one more for a
+ * personal account (a creditor as the payable account).
+ */
+function accountNumber(
+  account: string,
+  label: string,
+  lengths: number[],
+): string {
   if (!/^\d{1,9}$/.test(account))
     throw new ReportError(
       `DATEV needs a numeric ${label} of up to 9 digits; change it under Settings → Finance.`,
+    );
+  if (!lengths.includes(account.length))
+    throw new ReportError(
+      `The ${label} needs ${lengths.join(" or ")} digits for DATEV, matching the account number length; change it under Settings → Finance.`,
     );
   return account;
 }
@@ -139,8 +152,14 @@ export function datev(
       "Enter the DATEV consultant and client numbers under Settings → Finance first.",
     );
   const accounts = ledgerAccounts(settings);
-  const expenseAccount = accountNumber(accounts.expense, "expense account");
-  const payableAccount = accountNumber(accounts.payable, "payable account");
+  const length = settings.accountLength;
+  const expenseAccount = accountNumber(accounts.expense, "expense account", [
+    length,
+  ]);
+  const payableAccount = accountNumber(accounts.payable, "payable account", [
+    length,
+    length + 1,
+  ]);
   const lines = bookable(report.lines);
   if (!lines.length)
     throw new ReportError("There are no approved expenses in this period.");

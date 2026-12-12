@@ -408,6 +408,29 @@ const reviewVerbs: Record<ExpenseStatus, string> = {
   reimbursed: "Marked as reimbursed",
 };
 
+/**
+ * The review steps an expense may take: pending → approved or rejected,
+ * approved → reimbursed, a rejection can be reconsidered, and any decision can
+ * be reset to pending. Repeating the current status (e.g. to change the
+ * rejection reason) is allowed.
+ */
+const reviewSteps: Record<ExpenseStatus, ExpenseStatus[]> = {
+  pending: ["approved", "rejected"],
+  approved: ["reimbursed", "rejected", "pending"],
+  rejected: ["approved", "pending"],
+  reimbursed: ["pending"],
+};
+
+function assertTransition(from: ExpenseStatus, to: ExpenseStatus) {
+  if (from !== to && !reviewSteps[from].includes(to))
+    throw new RequestError(
+      409,
+      to === "reimbursed"
+        ? "Only approved expenses can be marked reimbursed."
+        : `A ${from} expense can't be marked ${to}.`,
+    );
+}
+
 export async function reviewExpense(
   orgId: string,
   viewer: Viewer,
@@ -418,9 +441,11 @@ export async function reviewExpense(
   const note = review.note.trim();
   if (review.status === "rejected" && !note)
     throw new RequestError(400, "Say why the expense is rejected.");
+  assertTransition(existing.status, review.status);
   const name = await memberName(orgId, existing.memberId);
   const row = await db.transaction(async (tx) => {
     const current = await lockRow(tx, orgId, id);
+    assertTransition(current.status, review.status);
     const reviewed = review.status !== "pending";
     const [updated] = await tx
       .update(expenses)

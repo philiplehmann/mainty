@@ -152,7 +152,7 @@ Overtime is measured against the contract: the member's weekly hours are spread 
 
 ## Expenses
 
-Members submit an expense with date, amount, currency, a comment and an optional receipt (PDF, JPEG, PNG, WebP or HEIC, up to 10 MB; the type is checked from the file's content). Expenses go from *pending* to *approved* or *rejected* (with a reason) and then *reimbursed*. Editing a rejected expense sends it back for review.
+Members submit an expense with date, amount, currency, a comment and an optional receipt (PDF, JPEG, PNG, WebP or HEIC, up to 10 MB; the type is checked from the file's content). Expenses go from *pending* to *approved* or *rejected* (with a reason) and then *reimbursed*. Only approved expenses can be marked reimbursed; a rejection can be reconsidered, and any decision can be reset to pending. Other steps answer 409. Editing a rejected expense sends it back for review.
 
 Administrators choose the currencies members can pick under *Settings* (`PUT /api/orgs/:org/finance/currencies`): CHF, EUR, USD and GBP to start with, plus any other ISO 4217 currency they add. One of them is the default, pre-selected for new expenses. Expenses keep their currency when it's later removed from the list.
 
@@ -177,7 +177,7 @@ Payment and accounting files. There is no common open standard for expense claim
 | Format | Standard | Contents |
 | --- | --- | --- |
 | `pain001` | ISO 20022 `pain.001.001.09` per the [Swiss Payment Standards](https://six-group.com/standards-download-center) SPS 2026 (valid from 14 Nov 2026) | Approved expenses, one transfer per person and currency, for upload to e-banking. CHF to Swiss or Liechtenstein accounts goes as a domestic payment, EUR as SEPA, anything else as a cross-border payment, which needs the payee's BIC. `executionDate` defaults to today. |
-| `datev` | [DATEV format](https://developer.datev.de/datev/platform/en/dtvf) posting batch (`EXTF`, version 700, category 21, format version 13) | Approved and reimbursed expenses debiting the expense account against the payable account. Windows-1252, one fiscal year and one currency per file. |
+| `datev` | [DATEV format](https://developer.datev.de/datev/platform/en/dtvf) posting batch (`EXTF`, version 700, category 21, format version 13) | Approved and reimbursed expenses debiting the expense account against the payable account. Windows-1252, one fiscal year and one currency per file. The expense account must have as many digits as the account length setting, the payable account as many or one more (a creditor account). |
 | `xbrl-gl` | [XBRL Global Ledger](https://www.xbrl.org/taxonomy/int/gl/2016-12-01/) 2016-12-01 (core, business and multicurrency modules) | The same postings as a journal: one entry per expense with a debit and a credit line, the member as an employee identifier. |
 | `journal` | CSV like the reports | The same postings with debit and credit account, for the import mapping of bexio, Abacus or Banana, which share no import format. |
 
