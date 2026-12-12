@@ -43,6 +43,74 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "maintenance-planner-saml",
+      "name": "Maintenance Planner (SAML)",
+      "enabled": true,
+      "protocol": "saml",
+      "frontchannelLogout": false,
+      "redirectUris": [
+        "http://localhost:3000/api/auth/sso/saml2/sp/acs/maintenance-saml",
+        "http://localhost:3100/api/auth/sso/saml2/sp/acs/maintenance-saml"
+      ],
+      "attributes": {
+        "saml.assertion.signature": "true",
+        "saml.server.signature": "true",
+        "saml.signature.algorithm": "RSA_SHA256",
+        "saml.client.signature": "false",
+        "saml.authnstatement": "true",
+        "saml_name_id_format": "email",
+        "saml.force.name.id.format": "true",
+        "saml.encrypt": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "email",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "email",
+            "attribute.name": "email",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "firstName",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "firstName",
+            "attribute.name": "givenName",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "lastName",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "lastName",
+            "attribute.name": "surname",
+            "attribute.nameformat": "Basic"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "saml",
+          "protocolMapper": "saml-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "attribute.name": "groups",
+            "attribute.nameformat": "Basic",
+            "full.path": "false",
+            "single": "false"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -157,6 +225,21 @@
         }
       ],
       "groups": []
+    },
+    {
+      "username": "saml@example.com",
+      "email": "saml@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Sam",
+      "lastName": "Saml",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "saml123",
+          "temporary": false
+        }
+      ]
     }
   ],
   "groups": [
@@ -166,5 +249,34 @@
     {
       "name": "planner-admins"
     }
-  ]
+  ],
+  "components": {
+    "org.keycloak.keys.KeyProvider": [
+      {
+        "name": "fixed-rsa",
+        "providerId": "rsa",
+        "subComponents": {},
+        "config": {
+          "priority": [
+            "200"
+          ],
+          "enabled": [
+            "true"
+          ],
+          "active": [
+            "true"
+          ],
+          "algorithm": [
+            "RS256"
+          ],
+          "privateKey": [
+            "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQDDYfYIUZtzhsL04b2mWKOc/c7wnYpIcVobfOkHdY8TO+XJswp+w50a754xKZm/Ki/KFhAywAZS55bKRbbiQSlnbBPT7CZUKTl4Oowo5ppxUv8zjYU5JhJCYjD8vXroxTc2syHb+t6g2jS5/7Yn3D4qg56mRm3hYaDOnuHzmhypnFTOWDUA9pW3LiXTFTprX1TDZAVJW6Nt3r/itk15Hgkpt/clXTO/mceB/KlJjthOSx7wjvBXrGkdquPWNSKXZHOR7NdrIFsEuaWCk4pl2AGSE++FucGEeJDdTjlthA6pDM9JOq5NcECRkO1GUCDjQFSWcOUQxQP0GVQcGXciHpbtAgMBAAECggEADYMV1RzHsmVMevZYUPZqV5jEmfwF1zK3oj+w4fTYWzfWPBe8ub2PfOW7ZqJTjAE/4tWZyINigeia6LbfifrVq92xQAO3Nt95plNDjtnmg8B9/l5i1evzG/zXGcjaL4ThZ6VbHxp/Zle7iRgidyk9HLWTiuOYr8XlAsUW0pZYNcaHXl86g/ukgTO2W5jkmU855YeIR7h8fEnMQVa8JFH1oyl7xRw9IMxaoHvcmMqbHN/78y71IBKmVLy0/ZbsP3K0SK5eb+68QOa9hjdCDtb0sFmwWYHKoK0aXBFmKHdRoE7VEq9iosa7vR2wmLQ7tksfZm57likiMZhiPg3winQTIQKBgQDlql2506rBQC1Z4Jbavw5+2WsAWw73Z4v+qxDZ6Jy7BMq2VZBux+xE8orxpfTBJODVN47o3ALTmXeQNVQ1kFqdGd2bBUr92WshWXj7E7mBRQA+GFpK82SKkCeOsdznrTMljpG5Czu1QqEZamcwEH1XGtvck4h1xBHvOuXkcpjOdQKBgQDZyUBzgIsVDXYxfHyEfRZFFh5Fa5LBe28sNRYW0PJPuAoZ3IIRB3wQNcv91FXYdQ8w0q+xYeGXqOS8idHRAoDwINAUyUCwpx4uLVCKy+74FZbYRsl5ZvAxifWSBRd0Rg/YrMu28t0F2PA4agy6Ox0xK8wL75yYIAfHn/2sYc4HmQKBgGxna/IInPK2rjFcNxhtUhRB36W9VWUl9QhyCnQwvbnw2xYRcSk5KKaqrTa+lLaOB6ncnZIANz1VlP/2jBb0WjEJQnanmuwTMeP97YLlnowL279zkzsJg4172ZAbGCAqupehodrsGHTITG5IsQgY4HC69sg4wxKDR8vZyyV3ifT5AoGAHD44KIJsBv/m6wX80+Ww5Ka4qEIKFyNdyHrd8XmJYwM39CCfkXvKAAQp/zHxLBAKN0erVzKdYeCaQUUSO6u6cumecoOi6wXRKSXhQw6tX+jU1hlf+Wl7DsGYYiZc40xOs8e8523Zce+vP3GpUuFlqMHIRWf+g8/rklzSNe+9G0kCgYBfITdZNy/WPmmhCe+yx8pKEKmlSYfpr7JVmHup+yzH1GbzgsIRxaKxzFLbzpVw74JfXzygqAn2BRRsLPsDc9UB0J3ryc/tHBtu9DkAlzDmcPoIe+wQR69zxSzw0/A/Dc4DtZhZK1s6gA/uvAsGgKg/eLjQ2YQjaHnrrt1cAW0jqQ=="
+          ],
+          "certificate": [
+            "MIIC7jCCAdagAwIBAgIUGmgHEosj6xBAmMYakYI4YI2DRRgwDQYJKoZIhvcNAQELBQAwFjEUMBIGA1UEAwwLbWFpbnRlbmFuY2UwIBcNMjYxMjEyMTUzNDMxWhgPMjEyNjExMTgxNTM0MzFaMBYxFDASBgNVBAMMC21haW50ZW5hbmNlMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw2H2CFGbc4bC9OG9plijnP3O8J2KSHFaG3zpB3WPEzvlybMKfsOdGu+eMSmZvyovyhYQMsAGUueWykW24kEpZ2wT0+wmVCk5eDqMKOaacVL/M42FOSYSQmIw/L166MU3NrMh2/reoNo0uf+2J9w+KoOepkZt4WGgzp7h85ocqZxUzlg1APaVty4l0xU6a19Uw2QFSVujbd6/4rZNeR4JKbf3JV0zv5nHgfypSY7YTkse8I7wV6xpHarj1jUil2RzkezXayBbBLmlgpOKZdgBkhPvhbnBhHiQ3U45bYQOqQzPSTquTXBAkZDtRlAg40BUlnDlEMUD9BlUHBl3Ih6W7QIDAQABozIwMDAdBgNVHQ4EFgQUQK78ThD1kOLeDbV4Q5r5PlZJg/QwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAA0Tc0hvBouQ9dNdtyU7z75epdOmWTPYFFGpBDFb1xvzaHX5fa1Nov7SbKDzJ8XvHIvqAIW8FGP8KGiQywmidt6mjJsAuPwU/ZT6QQBvAZDXbCf9yj+5aHIN0Ibhc2Vh9GzRo8QJY8j9vUTzIXl0ONV3kVcURUkuPp9TkVitvFmlxodZQdByq2EJts3Yh58zMyFiBfGXPZ1OME5UDypzig1AtlG+ARDLQwQOAWSqRvIKMYe9TY0aVrzmsW9jsECAY15w2b3dbs/pTn6ktIJ0U+xfMUkdEyFQXuiCPLt+Afqsx92vYVIJRucT4yYHoKpngx62aiFhWxpakZH2FQ0gbJA=="
+          ]
+        }
+      }
+    ]
+  }
 }

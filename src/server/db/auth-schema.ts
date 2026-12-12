@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -99,10 +100,32 @@ export const ssoProvider = pgTable("sso_provider", {
   organizationId: text("organization_id"),
 });
 
+/** WebAuthn credentials (Better Auth's passkey plugin), the second factor after a password. */
+export const authPasskey = pgTable(
+  "passkey",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    publicKey: text("public_key").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    credentialID: text("credential_id").notNull().unique(),
+    counter: integer("counter").notNull(),
+    deviceType: text("device_type").notNull(),
+    backedUp: boolean("backed_up").notNull(),
+    transports: text("transports"),
+    createdAt: timestamp("created_at").defaultNow(),
+    aaguid: text("aaguid"),
+  },
+  (table) => [index("passkey_user_id_idx").on(table.userId)],
+);
+
 export const authSchema = {
   user: authUser,
   session: authSession,
   account: authAccount,
   verification: authVerification,
   ssoProvider: ssoProvider,
+  passkey: authPasskey,
 };

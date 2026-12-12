@@ -14,6 +14,7 @@ import { notifications } from "./modules/notifications";
 import { organizations } from "./modules/organizations";
 import { projects } from "./modules/projects";
 import { session } from "./modules/session";
+import { signUp } from "./modules/sign-up";
 import { state } from "./modules/state";
 import { team } from "./modules/team";
 import { time } from "./modules/time";
@@ -78,6 +79,7 @@ export const app = new Elysia()
   })
   .mount(auth.handler)
   .use(session)
+  .use(signUp)
   .use(organizations)
   .use(state)
   .use(team)

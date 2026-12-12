@@ -21,8 +21,12 @@ test.describe("session and configuration", { tag: "@api" }, () => {
 
   test("GET /api/config answers without a session", async ({ api }) => {
     expect(await expectJson(await api.anonymous.get("/api/config"))).toEqual({
-      oidcConfigured: true,
-      oidcDomain: "example.com",
+      sso: [
+        { providerId: "maintenance-oidc", protocol: "oidc" },
+        { providerId: "maintenance-saml", protocol: "saml" },
+      ],
+      social: [],
+      password: true,
     });
   });
 
@@ -506,7 +510,7 @@ test.describe("organizations", { tag: "@api" }, () => {
         ),
       ).toEqual({
         mapping: null,
-        oidcConfigured: true,
+        ssoConfigured: true,
         groupsClaim: "groups",
         yourGroups: ["planner-owners"],
       });

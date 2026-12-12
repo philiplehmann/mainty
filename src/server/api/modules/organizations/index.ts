@@ -11,7 +11,7 @@ import {
 } from "../../../../shared/api/organizations";
 import type { StateResponse } from "../../../../shared/api/state";
 import { isValidSlug } from "../../../../shared/slug";
-import { getOidcGroupsClaim, isOidcConfigured } from "../../../auth";
+import { getGroupsSource, isGroupSignInConfigured } from "../../../auth";
 import { actorOf } from "../../../db/audit";
 import {
   getFeatureSettings,
@@ -162,8 +162,8 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
     "/:org/role-mapping",
     async ({ viewer }): Promise<RoleMappingSettings> => ({
       mapping: await getRoleMapping(viewer.organizationId),
-      oidcConfigured: isOidcConfigured(),
-      groupsClaim: getOidcGroupsClaim(),
+      ssoConfigured: isGroupSignInConfigured(),
+      groupsClaim: getGroupsSource(),
       yourGroups: await getUserGroups(viewer.userId),
     }),
     { org: { owner: "see how identity provider groups map to roles" } },
@@ -177,9 +177,10 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
         return status(400, {
           error: "Name an owner group to map an administrator group.",
         });
-      if (ownerGroup && !isOidcConfigured())
+      if (ownerGroup && !isGroupSignInConfigured())
         return status(400, {
-          error: "Group roles need organization sign-in (OIDC) to be set up.",
+          error:
+            "Group roles need organization sign-in (OIDC or SAML) to be set up.",
         });
       if (ownerGroup && ownerGroup === adminGroup)
         return status(400, {

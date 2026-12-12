@@ -66,9 +66,9 @@ export interface LogoResponse {
 /** `GET /api/orgs/:org/role-mapping` */
 export interface RoleMappingSettings {
   mapping: RoleMapping | null;
-  /** Group roles need organization sign-in (OIDC). */
-  oidcConfigured: boolean;
-  /** The claim the server reads groups from. */
+  /** Group roles need organization sign-in (OIDC or SAML). */
+  ssoConfigured: boolean;
+  /** The OIDC claim or SAML attribute the server reads groups from. */
   groupsClaim: string;
   /** The viewer's groups at their latest sign-in; null if none was recorded. */
   yourGroups: string[] | null;

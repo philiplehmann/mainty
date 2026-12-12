@@ -13,6 +13,7 @@ import {
   Input,
   Logo,
   PageMessage,
+  TextLink,
 } from "../components/ui";
 import { createOrganization, fileUrl } from "../lib/api";
 import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
@@ -178,7 +179,10 @@ function OrganizationPicker({
           </form.AppForm>
         </FormGrid>
       </form>
-      <div>
+      <div className="flex items-center justify-between gap-2">
+        <TextLink to="/account" data-testid="account-link">
+          Sign-in security
+        </TextLink>
         <Button
           data-testid="sign-out"
           variant="ghost"

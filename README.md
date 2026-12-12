@@ -6,14 +6,14 @@ Maintenance planning app with a Vite-built TanStack Router/React SPA and a Bun/E
 
 - Bun 1.4.5
 - Docker Compose (for the included PostgreSQL 18.6 and Garage S3 services)
-- An OIDC identity provider and a Better Auth secret
+- A Better Auth secret and at least one [sign-in method](#sign-in-methods): an OIDC or SAML identity provider, Google, Microsoft or GitHub, or email and password (needs an SMTP server)
 
 ## Local setup
 
 ```sh
 cp .env.example .env
 # .env.example includes local Keycloak values; replace the Better Auth secret.
-docker compose up -d postgres keycloak garage
+docker compose up -d postgres keycloak garage mailpit
 bun install
 bun run db:push
 bun run dev
@@ -27,6 +27,8 @@ Host port mappings live in `compose.local.yaml`, not `compose.yaml`. `.env.examp
 
 Expense receipts, organization logos and member photos are stored in S3-compatible object storage. Compose runs a single-node [Garage](https://garagehq.deuxfleurs.fr/) that creates the `receipts` bucket and access key on start-up; locally it listens on <http://localhost:13900> (`GARAGE_PORT`). The app reads `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Without them everything else works, but uploading or opening receipts, logos and photos answers 503. Files are streamed through the API after an access check, so the bucket never needs to be reachable from browsers (see [Files](#files)). Replace the example key, secret and `GARAGE_RPC_SECRET` outside local development.
 
+Sign-up and password reset emails go to a local [Mailpit](https://mailpit.axllent.org/); read them at <http://localhost:8025> (`MAILPIT_PORT`).
+
 ### Local Keycloak
 
 The Compose stack imports a test realm at <http://localhost:8080>. Sign into the Keycloak admin console with `admin` / `admin`. Keep `BETTER_AUTH_URL=http://localhost:3000`; Keycloak is the OIDC issuer, not the app's auth base URL.
@@ -39,12 +41,23 @@ The Compose stack imports a test realm at <http://localhost:8080>. Sign into the
 - Second test team member: `colleague@example.com` / `colleague123`, to check what members see of each other
 - Test organization administrator: `manager@example.com` / `manager123`
 - Group-role accounts: `groupowner@example.com` / `groupowner123` (group `planner-owners`), `groupadmin@example.com` / `groupadmin123` (group `planner-admins`), `groupmember@example.com` / `groupmember123` (no group). The client sends group names in the `groups` claim.
+- SAML client: `maintenance-planner-saml`, signing with a fixed realm key whose certificate is `SAML_IDP_CERT` in `.env.example`. SAML-only test user: `saml@example.com` / `saml123`
 - OIDC discovery: <http://localhost:8080/realms/maintenance/.well-known/openid-configuration>
 - App callback: `http://localhost:3000/api/auth/sso/callback/maintenance-oidc`
 
 These credentials are for local development only. Change the Better Auth secret in `.env`. Sign in as `admin@example.com` and create an organization. To test a team-member login, add a member with `member@example.com` to that organization; the member then sees it after signing in. Add `manager@example.com` and make them an administrator to test that role.
 
-## OIDC configuration
+## Sign-in methods
+
+Each method is turned on by its environment variables, and the sign-in page offers the ones that are set. A method with only some of its variables set stops the server at start-up, naming what's missing. Several can be on at once: an account is identified by its email, so one person can sign in with any of them.
+
+Whatever the method, an account must own its email. OIDC needs a verified email claim; SAML trusts the operator's identity provider for its domain; Google, Microsoft and GitHub must report the email as verified; and a password account only exists once its email link has been followed. A sign-in joins an existing account with the same email only if that account's email is verified too, so nobody can claim someone else's address ahead of them. Any such identity can sign in; what it can see depends on its organization memberships. A roster entry is linked to a user when its email exactly matches the verified email (normalized to lowercase), in every organization that lists that email: at sign-in, and again whenever the app loads the session, so people added after their last sign-in get access without signing in again. A user can be linked to at most one roster entry per organization. The linked user ID is assigned by the server; client state cannot set or change it.
+
+Addresses in `OIDC_DOMAIN` or `SAML_DOMAIN` sign in through that identity provider only, so its MFA and deprovisioning always apply: they can't sign up or sign in with a password, reset one, or use a social login.
+
+Names come from the identity provider, or are chosen once at sign-up; users can't change them or their email in the app.
+
+### OIDC
 
 Configure the identity provider to use the redirect URI:
 
@@ -52,23 +65,59 @@ Configure the identity provider to use the redirect URI:
 ${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}
 ```
 
-The provider must return a verified email claim in `OIDC_DOMAIN`. Any such identity can sign in; what it can see depends on its organization memberships. A roster entry is linked to a user when its email exactly matches the verified email (normalized to lowercase), in every organization that lists that email: at sign-in, and again whenever the app loads the session, so people added after their last sign-in get access without signing in again. A user can be linked to at most one roster entry per organization. The linked user ID is assigned by the server; client state cannot set or change it.
+The provider must return a verified email claim in `OIDC_DOMAIN`.
 
-Required environment variables:
+### SAML 2.0
+
+Register the app at the identity provider as a service provider:
+
+- Entity ID: `SAML_SP_ENTITY_ID`, or by default the metadata URL `${BETTER_AUTH_URL}/api/auth/sso/saml2/sp/metadata?providerId=${SAML_PROVIDER_ID}`, which also serves the app's metadata
+- Assertion consumer service (HTTP-POST): `${BETTER_AUTH_URL}/api/auth/sso/saml2/sp/acs/${SAML_PROVIDER_ID}`
+- Assertions must be signed. NameID format: email address.
+- Attributes: the email in `email` (or `SAML_EMAIL_ATTRIBUTE`; the NameID is used when it's missing), the name in `givenName` and `surname` or `displayName`, and groups in `groups` (or `SAML_GROUPS_ATTRIBUTE`) for [roles from groups](#roles-from-identity-provider-groups).
+
+Only emails in `SAML_DOMAIN` can sign in.
+
+### Google, Microsoft and GitHub
+
+Create an OAuth app at the provider with the redirect URI `${BETTER_AUTH_URL}/api/auth/callback/google` (or `microsoft`, `github`). Microsoft defaults to work and school accounts (`MICROSOFT_TENANT_ID=organizations`); set your tenant ID to allow only your organization, or `common` to allow personal accounts too. Set `AUTH_ALLOWED_DOMAINS` to limit who can create an account this way. A social login joins an existing account with the same email, for example one created with a password.
+
+### Email and password
+
+`PASSWORD_SIGN_IN=true` needs `SMTP_URL` and `MAIL_FROM`. Signing up asks only for an email and sends a link; the account is created, already verified, when the person follows it and picks a name and a password (8 to 128 characters). Asking again for an address that has an account emails a reminder instead, so the form never tells who has one. *Forgot password* emails a reset link that works for an hour and signs out the account's other sessions. `AUTH_ALLOWED_DOMAINS` limits sign-up to those domains.
+
+#### Passkeys as a second step
+
+Password accounts can add passkeys under *Sign-in security* (`/account`, linked next to *Sign out*): this device's screen lock, a phone or a security key. It's optional and per person. With at least one passkey, the right password doesn't sign in yet: it answers `{ passkeyRequired: true }` and a short-lived cookie (5 minutes) lets the browser ask for one of that account's passkeys, which then creates the session. Passkeys never sign in on their own, and only accounts with a password can add them; SSO and social logins leave extra checks to their provider. An account with passkeys can't sign in with a social login, which would skip the passkey. Adding or removing a passkey needs a sign-in from the last day; the page asks to sign in again otherwise. A password reset doesn't remove passkeys, so someone who reads the person's email still can't get in. Whoever loses all their passkeys needs an operator to delete their rows in the `passkey` table; the page suggests adding a second one. The relying party is the host of `BETTER_AUTH_URL`, so passkeys stop working if the app moves to another domain.
+
+Environment variables:
 
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URL |
 | `BETTER_AUTH_URL` | Public application origin and auth callback base |
 | `BETTER_AUTH_SECRET` | Random Better Auth secret (at least 32 characters) |
-| `OIDC_PROVIDER_ID` | Stable provider ID used in callback URL |
-| `OIDC_ISSUER` | OIDC issuer URL with discovery at `/.well-known/openid-configuration` |
-| `OIDC_DISCOVERY_URL` | Optional discovery URL override when the issuer URL is not reachable from the app runtime |
-| `OIDC_DOMAIN` | Email domain accepted for SSO discovery/sign-in |
-| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC client credentials |
+| `OIDC_ISSUER` | OIDC: issuer URL with discovery at `/.well-known/openid-configuration` |
+| `OIDC_DOMAIN` | OIDC: email domain accepted for sign-in |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC: client credentials |
+| `OIDC_PROVIDER_ID` | OIDC, optional: stable provider ID used in the callback URL (default `maintenance-oidc`) |
+| `OIDC_DISCOVERY_URL` | OIDC, optional: discovery URL override when the issuer URL is not reachable from the app runtime |
+| `SAML_DOMAIN` | SAML: email domain accepted for sign-in |
+| `SAML_ENTRY_POINT` | SAML: the identity provider's single sign-on URL (HTTP-Redirect) |
+| `SAML_IDP_ENTITY_ID` | SAML: the identity provider's entity ID (assertion issuer) |
+| `SAML_IDP_CERT` | SAML: the identity provider's signing certificate (PEM; `\n` for line breaks on one line) |
+| `SAML_PROVIDER_ID` | SAML, optional: provider ID in the app's SAML URLs (default `maintenance-saml`) |
+| `SAML_SP_ENTITY_ID` | SAML, optional: the app's entity ID (default: its metadata URL) |
+| `SAML_EMAIL_ATTRIBUTE` / `SAML_GROUPS_ATTRIBUTE` | SAML, optional: attributes holding the email and groups (default `email`, `groups`) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in |
+| `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | Microsoft sign-in; `MICROSOFT_TENANT_ID` optional (default `organizations`) |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub sign-in |
+| `PASSWORD_SIGN_IN` | `true` turns on email and password sign-in |
+| `SMTP_URL` / `MAIL_FROM` | Outgoing email for sign-up and password reset, e.g. `smtps://user:pass@smtp.example.com:465` |
+| `AUTH_ALLOWED_DOMAINS` | Optional comma-separated email domains that may create an account with a password or a social login (default: any) |
 | `INTEGRATION_SECRET` | Optional key (at least 32 characters) for encrypting GitHub and Jira tokens; defaults to `BETTER_AUTH_SECRET` |
 | `JIRA_ALLOWED_HOSTS` | Optional comma-separated Jira hosts besides `*.atlassian.net` |
-| `OIDC_GROUPS_CLAIM` | Optional: ID token or userinfo claim that lists the user's groups (default `groups`); see [Roles from identity provider groups](#roles-from-identity-provider-groups) |
+| `OIDC_GROUPS_CLAIM` | OIDC, optional: ID token or userinfo claim that lists the user's groups (default `groups`); see [Roles from identity provider groups](#roles-from-identity-provider-groups) |
 
 ## Authorization
 
@@ -106,7 +155,7 @@ On a member's page, administrators can override single features for that person:
 
 ### Roles from identity provider groups
 
-An owner can let the identity provider decide roles under *Administration → Organization → Roles from identity provider groups* (`GET`/`PUT /api/orgs/:org/role-mapping`). It names an **owner group** and an optional **administrator group**; everyone else on the roster is a team member. Group names must match the values in the groups claim exactly (`OIDC_GROUPS_CLAIM`, default `groups`; an array of strings or a single string). For Keycloak, add a *Group Membership* mapper with *Full group path* off, so the claim holds `planner-owners` rather than `/planner-owners`.
+An owner can let the identity provider decide roles under *Administration → Organization → Roles from identity provider groups* (`GET`/`PUT /api/orgs/:org/role-mapping`). It names an **owner group** and an optional **administrator group**; everyone else on the roster is a team member. Group names must match the values in the groups claim exactly (`OIDC_GROUPS_CLAIM`, default `groups`; an array of strings or a single string), or in the SAML groups attribute (`SAML_GROUPS_ATTRIBUTE`). Groups are recorded at each OIDC or SAML sign-in; signing in with a password or a social login keeps the groups from the person's latest SSO sign-in. For Keycloak, add a *Group Membership* mapper with *Full group path* off, so the claim holds `planner-owners` rather than `/planner-owners`.
 
 - The groups in each sign-in are stored (`user_oidc_groups`) and the person's role is updated in every organization that maps groups, also for roster entries linked later. Removing someone from a group takes effect at their next sign-in.
 - While a mapping is set, roles can't be changed in the app: the role and ownership-transfer endpoints answer 409 and the UI hides them. Several people can own the organization if the owner group has several members. An inactive roster entry is at most an administrator.
@@ -343,7 +392,7 @@ Tracker clients, sync and worklogs live in `src/server/integrations/`. `plugins/
 
 Use plain TypeBox types in shared schemas, not Elysia's `t`: it is the same library, but the client can't import Elysia. Two differences matter: `Type.Integer` rejects numeric strings in JSON bodies, and numbers in a query string need `Type.Number` (see `queryCount`), which Elysia converts from text.
 
-Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. `compose.yaml` is for local development and tests only: it starts Keycloak in dev mode with an `admin`/`admin` console and falls back to the published example credentials for Garage and PostgreSQL. In production, run the app image on port 3000 behind TLS with its own PostgreSQL, S3 storage and OIDC provider, and set every secret (`BETTER_AUTH_SECRET`, `OIDC_CLIENT_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `DATABASE_URL`) explicitly.
+Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. `compose.yaml` is for local development and tests only: it starts Keycloak in dev mode with an `admin`/`admin` console and falls back to the published example credentials for Garage and PostgreSQL. In production, run the app image on port 3000 behind TLS with its own PostgreSQL, S3 storage and identity provider, and set every secret (`BETTER_AUTH_SECRET`, `OIDC_CLIENT_SECRET` and any other sign-in method's secrets, `SMTP_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `DATABASE_URL`) explicitly.
 
 ## Operational checks
 

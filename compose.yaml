@@ -44,6 +44,16 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  # Catches the app's email (sign-up and password reset links); its web UI and
+  # API list what was sent.
+  mailpit:
+    image: axllent/mailpit:v1.35.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   # Applies the migrations shipped in the app image, then exits. Deployments
   # run the same command as an initContainer or Job before starting the app.
   migrate:
@@ -80,6 +90,16 @@ services:
       OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-groups}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-maintenance-planner}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-maintenance-local-client-secret}
+      SAML_PROVIDER_ID: ${SAML_PROVIDER_ID:-}
+      SAML_DOMAIN: ${SAML_DOMAIN:-}
+      SAML_SP_ENTITY_ID: ${SAML_SP_ENTITY_ID:-}
+      SAML_ENTRY_POINT: ${SAML_ENTRY_POINT:-}
+      SAML_IDP_ENTITY_ID: ${SAML_IDP_ENTITY_ID:-}
+      SAML_IDP_CERT: ${SAML_IDP_CERT:-}
+      PASSWORD_SIGN_IN: ${PASSWORD_SIGN_IN:-false}
+      SMTP_URL: ${APP_SMTP_URL:-smtp://mailpit:1025}
+      MAIL_FROM: ${MAIL_FROM:-planner@example.com}
+      AUTH_ALLOWED_DOMAINS: ${AUTH_ALLOWED_DOMAINS:-}
       PLAYWRIGHT_TEST: ${PLAYWRIGHT_TEST:-0}
       EXCHANGE_RATES_URL: ${EXCHANGE_RATES_URL:-https://api.frankfurter.dev/v1}
       GRAVATAR_URL: ${GRAVATAR_URL:-https://gravatar.com/avatar}
@@ -96,6 +116,8 @@ services:
       migrate:
         condition: service_completed_successfully
       garage:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
