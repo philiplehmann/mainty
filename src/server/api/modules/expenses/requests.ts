@@ -1,5 +1,8 @@
 import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
-import type { ExpenseDecisionResponse } from "../../../../shared/api/expenses";
+import type {
+  ExpenseDecision,
+  ExpenseDecisionResponse,
+} from "../../../../shared/api/expenses";
 import { moneyText, parseAmountCents } from "../../../../shared/currency";
 import { requestableKinds } from "../../../../shared/expenses";
 import type {
@@ -205,7 +208,7 @@ export async function decideRequest(
   viewer: Viewer,
   expenseId: string,
   requestId: string,
-  decision: { accept: boolean; note: string },
+  decision: ExpenseDecision,
 ): Promise<ExpenseDecisionResponse> {
   const note = decision.note.trim();
   if (note.length > 500)

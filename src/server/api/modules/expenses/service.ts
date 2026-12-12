@@ -1,5 +1,8 @@
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
-import type { ExpenseReportQuery } from "../../../../shared/api/expenses";
+import type {
+  ExpenseReportQuery,
+  ExpenseReview,
+} from "../../../../shared/api/expenses";
 import { parseAmountCents } from "../../../../shared/currency";
 import { isValidISODate } from "../../../../shared/dates";
 import {
@@ -350,7 +353,7 @@ export async function reviewExpense(
   orgId: string,
   viewer: Viewer,
   id: string,
-  review: { status: ExpenseStatus; note: string },
+  review: ExpenseReview,
 ): Promise<Expense> {
   const note = review.note.trim();
   if (review.status === "rejected" && !note)

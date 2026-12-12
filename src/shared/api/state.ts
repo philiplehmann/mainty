@@ -73,7 +73,8 @@ export const StateModel = {
       maxItems: STATE_LIMITS.absences,
     }),
     occurrences: Type.Record(
-      Type.String({ pattern: "^.+:\\d{4}-\\d{2}-\\d{2}$", maxLength: 140 }),
+      // A Record key schema only applies its pattern, so the length is in it.
+      Type.String({ pattern: "^(?=.{1,140}$).+:\\d{4}-\\d{2}-\\d{2}$" }),
       Type.Object({
         completed: Type.Optional(Type.Boolean()),
         assigneeOverrideId: Type.Optional(id),

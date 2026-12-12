@@ -1,4 +1,4 @@
-import type { Static, TSchema } from "@sinclair/typebox";
+import type { TSchema } from "@sinclair/typebox";
 import { type TypeCheck, TypeCompiler } from "@sinclair/typebox/compiler";
 import { ValueErrorType } from "@sinclair/typebox/errors";
 import { AbsenceModel } from "../../shared/api/absences";
@@ -64,24 +64,23 @@ function fieldLabel(field: string): string {
 
 /**
  * Why `input` doesn't match a shared request schema, as a sentence for the
- * form's error line; null when it does. `labels` names fields as the form
- * shows them, by property name; others are named from the property.
+ * form's error line; null when it does. The field is named after its property.
  */
-export function inputError(
-  schema: TSchema,
-  input: unknown,
-  labels: Record<string, string> = {},
-): string | null {
+export function inputError(schema: TSchema, input: unknown): string | null {
   const check = compiled(schema);
   if (check.Check(input)) return null;
   const issue = check.Errors(input).First();
+  if (issue?.type === ValueErrorType.ObjectMinProperties)
+    return "There is nothing to save.";
+  if (issue?.type === ValueErrorType.ObjectAdditionalProperties)
+    return "The request has a field the server doesn't take.";
   // The innermost named property: "/rules/0/startTime" → "startTime".
   const field =
     issue?.path
       .split("/")
       .filter((part) => part && !/^\d+$/.test(part))
       .at(-1) ?? "";
-  const label = labels[field] ?? fieldLabel(field);
+  const label = fieldLabel(field);
   switch (issue?.type) {
     case ValueErrorType.StringMaxLength:
     case ValueErrorType.ArrayMaxItems:
@@ -99,14 +98,4 @@ export function inputError(
     default:
       return `${label} is invalid.`;
   }
-}
-
-/** `input` typed by the schema when it matches, else the error to show. */
-export function checkInput<T extends TSchema>(
-  schema: T,
-  input: unknown,
-  labels?: Record<string, string>,
-): { value: Static<T> } | { error: string } {
-  const error = inputError(schema, input, labels);
-  return error === null ? { value: input as Static<T> } : { error };
 }
