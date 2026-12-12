@@ -1,10 +1,5 @@
+import type { AbsenceInput } from "./api/absences";
 import type { Absence, Viewer } from "./types";
-
-/** An absence as submitted: the approval fields are decided by the server. */
-export type AbsenceInput = Omit<
-  Absence,
-  "status" | "reviewedBy" | "reviewedAt"
->;
 
 /** Whether two versions ask for the same time off (the note may differ). */
 export function sameRequest(left: AbsenceInput, right: AbsenceInput): boolean {

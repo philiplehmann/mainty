@@ -1,8 +1,12 @@
 import { Elysia } from "elysia";
+import {
+  type AbsenceMessageResponse,
+  type AbsenceMessagesResponse,
+  AbsenceModel,
+} from "../../../../shared/api/absences";
 import { access } from "../../plugins/access";
 import { reply } from "../../utils/reply";
 import { resultForViewer } from "../state/service";
-import { AbsenceModel } from "./model";
 import {
   addAbsence,
   listAbsenceMessages,
@@ -38,7 +42,7 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   )
   .get(
     "/messages",
-    async ({ query, viewer }) => ({
+    async ({ query, viewer }): Promise<AbsenceMessagesResponse> => ({
       messages: await listAbsenceMessages(
         viewer.organizationId,
         viewer,
@@ -110,7 +114,7 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   )
   .post(
     "/:absenceId/messages",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<AbsenceMessageResponse> => ({
       message: await postAbsenceMessage(
         viewer.organizationId,
         viewer,

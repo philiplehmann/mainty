@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { type AbsenceInput, isEffective } from "../../shared/absence-review";
+import { isEffective } from "../../shared/absence-review";
+import { type AbsenceInput, AbsenceModel } from "../../shared/api/absences";
 import {
   absenceTypeLabel,
   absenceTypes,
@@ -27,6 +28,7 @@ import {
 import { useUnsavedChangesGuard } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
+import { formError } from "../lib/validation";
 import { useOrg } from "../org/context";
 import {
   absenceHours,
@@ -648,17 +650,30 @@ function readAbsenceForm(
     : viewer.teamMemberId;
   if (!memberId)
     return "Link a team member account before recording an absence.";
-  return {
+  const parsed = AbsenceModel.absence.safeParse({
     id,
     memberId,
-    type: String(data.get("type") ?? "other") as AbsenceType,
+    type: data.get("type"),
     startDate,
     endDate,
     startTime,
     endTime,
     note: String(data.get("note") ?? "").trim(),
-  };
+  });
+  return parsed.success
+    ? parsed.data
+    : formError(parsed.error, absenceFieldLabels);
 }
+
+const absenceFieldLabels: Record<string, string> = {
+  memberId: "The person",
+  type: "The reason",
+  startDate: "The start date",
+  endDate: "The end date",
+  startTime: "The start time",
+  endTime: "The end time",
+  note: "The note",
+};
 
 function AbsenceFields({
   members,

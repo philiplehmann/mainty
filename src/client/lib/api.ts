@@ -1,3 +1,8 @@
+import type {
+  AbsenceMessageResponse,
+  AbsenceMessagesResponse,
+  AbsenceReview,
+} from "../../shared/api/absences";
 import type { CurrencySettings, ExchangeRates } from "../../shared/currency";
 import type { ReportFormat } from "../../shared/expenses";
 import type { FeatureOverrides, FeatureSettings } from "../../shared/features";
@@ -5,8 +10,6 @@ import type { MemberSummary } from "../../shared/member-summary";
 import type { RoleMapping } from "../../shared/role-mapping";
 import type { TimeReport } from "../../shared/timesheet";
 import type {
-  AbsenceMessage,
-  AbsenceStatus,
   AuditEvent,
   Expense,
   ExpenseRequestKind,
@@ -658,7 +661,7 @@ export function markNotificationsSeen(
 export function fetchAbsenceMessages(
   org: string,
   memberId?: string,
-): Promise<{ messages: AbsenceMessage[] }> {
+): Promise<AbsenceMessagesResponse> {
   const params = new URLSearchParams();
   if (memberId) params.set("memberId", memberId);
   return request(orgPath(org, `/absences/messages?${params}`));
@@ -668,7 +671,7 @@ export function postAbsenceMessage(
   org: string,
   absenceId: string,
   body: string,
-): Promise<{ message: AbsenceMessage }> {
+): Promise<AbsenceMessageResponse> {
   return jsonRequest(
     orgPath(org, `/absences/${encodeURIComponent(absenceId)}/messages`),
     "POST",
@@ -680,7 +683,7 @@ export function postAbsenceMessage(
 export function reviewAbsence(
   org: string,
   absenceId: string,
-  review: { status: AbsenceStatus; message?: string },
+  review: AbsenceReview,
 ): Promise<{ conflict: boolean; state: MaintenanceState }> {
   return sendChange(
     orgPath(org, `/absences/${encodeURIComponent(absenceId)}/review`),
