@@ -11,6 +11,7 @@ import {
   expenseRepayments,
   expenses,
 } from "../../../db/schema";
+import { releaseFiles, removeObjects } from "../../../files";
 import type { RepaymentLine } from "../../../reports/common";
 import { RequestError } from "../../utils/errors";
 import { actorOf } from "../state/service";
@@ -24,7 +25,6 @@ import {
   memberName,
   oneWithExtras,
   type Row,
-  removeObject,
 } from "./rows";
 
 /**
@@ -212,7 +212,7 @@ export async function decideRequest(
     throw new RequestError(400, "Keep the note to 500 characters.");
   if (!decision.accept && !note)
     throw new RequestError(400, "Say why the request is declined.");
-  let receiptKey: string | null = null;
+  let removedKeys: string[] = [];
   const result = await db.transaction(async (tx) => {
     const expense = await lockRow(tx, orgId, expenseId);
     const request = await findRequest(tx, orgId, expenseId, requestId);
@@ -251,7 +251,8 @@ export async function decideRequest(
       // Nothing was paid out: the expense simply changes.
       if (request.kind === "remove") {
         await tx.delete(expenses).where(inOrg(orgId, expenseId));
-        receiptKey = expense.receiptKey;
+        // The receipt goes with it, once this commits.
+        removedKeys = await releaseFiles(tx, [expense.receiptFileId]);
         await recordAudit(tx, orgId, actorOf(viewer), [
           {
             action: "expense.deleted",
@@ -321,7 +322,7 @@ export async function decideRequest(
     ]);
     return { expense: await oneWithExtras(tx, expense) };
   });
-  await removeObject(receiptKey);
+  await removeObjects(removedKeys);
   return result;
 }
 

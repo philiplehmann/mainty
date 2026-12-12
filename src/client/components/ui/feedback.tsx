@@ -108,55 +108,6 @@ export function Toast({
   );
 }
 
-const avatarSizes = {
-  sm: "h-7 w-7 rounded-full text-[9px]",
-  md: "h-10 w-10 rounded-xl text-sm",
-  lg: "h-14 w-14 rounded-2xl text-lg",
-};
-
-function initialsOf(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
-/** A person's initials in a colored square or circle. */
-const avatarTones = {
-  green: "bg-emerald-100 text-emerald-800",
-  amber: "bg-amber-100 text-amber-800",
-  blue: "bg-blue-100 text-blue-800",
-  muted: "bg-stone-200 text-stone-500",
-};
-
-export function Avatar({
-  name,
-  size = "md",
-  tone = "green",
-  className,
-}: {
-  name: string;
-  size?: keyof typeof avatarSizes;
-  tone?: keyof typeof avatarTones;
-  className?: string;
-}) {
-  return (
-    <span
-      aria-hidden
-      className={cx(
-        "grid shrink-0 place-items-center font-bold",
-        avatarSizes[size],
-        avatarTones[tone],
-        className,
-      )}
-    >
-      {initialsOf(name)}
-    </span>
-  );
-}
-
 const dotColors = {
   green: "bg-emerald-500",
   amber: "bg-amber-500",

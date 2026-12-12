@@ -15,9 +15,11 @@ import {
   formatDate,
   Icon,
   type IconName,
+  Logo,
   NavItem,
   Select,
 } from "../components/ui";
+import { avatarUrl, fileUrl } from "../lib/api";
 import { useOrg } from "./context";
 import { activeMembers, roleLabels } from "./format";
 
@@ -79,6 +81,7 @@ function NavSection({
 export function Shell() {
   const { org, viewer, state, today, organizations, notify } = useOrg();
   const members = activeMembers(state);
+  const me = state.team.find((person) => person.id === viewer.teamMemberId);
   // On phones the navigation folds into a menu that closes after each move.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
@@ -97,9 +100,12 @@ export function Shell() {
     <div className="planner-shell min-h-screen grid grid-cols-[248px_minmax(0,1fr)] bg-stone-50 text-slate-800">
       <aside className="planner-sidebar sticky top-0 flex h-screen min-h-screen flex-col overflow-y-auto bg-emerald-950 px-4 py-6 text-emerald-50 max-[850px]:py-3">
         <div className="mb-8 flex items-center gap-3 px-2 max-[850px]:mb-0">
-          <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-800 text-emerald-100">
+          <Logo
+            src={fileUrl(org, viewer.organizationLogoFileId)}
+            className="planner-logo h-10 w-10 rounded-xl bg-emerald-800 text-emerald-100"
+          >
             <Icon name="tasks" size={21} />
-          </div>
+          </Logo>
           <div>
             <div className="font-bold tracking-tight">Maintenance</div>
             <div className="mt-0.5 text-[10px] font-semibold tracking-[.12em] text-emerald-200/60">
@@ -200,7 +206,12 @@ export function Shell() {
             params={{ slug: org, memberId: viewer.teamMemberId }}
             className="mt-auto border border-white/10"
           >
-            <Avatar name={viewer.name} size="sm" />
+            <Avatar
+              name={me?.name ?? viewer.name}
+              src={me ? avatarUrl(org, me) : null}
+              email={me?.email ?? viewer.email}
+              size="sm"
+            />
             <span className="min-w-0">
               <span className="block truncate">My profile</span>
               <span className="block truncate text-[10px] font-normal opacity-60">
@@ -253,6 +264,8 @@ export function Shell() {
               >
                 <Avatar
                   name={person.name}
+                  src={avatarUrl(org, person)}
+                  email={person.email}
                   size="sm"
                   tone={(["green", "amber", "blue"] as const)[index % 3]}
                 />

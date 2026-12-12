@@ -17,6 +17,7 @@ import {
   type WorkSchedule,
 } from "../../shared/types";
 import { diffStates } from "../audit-diff";
+import { releaseFiles, removeObjects } from "../files";
 import { STATE_LIMITS } from "../limits";
 import { recordAudit } from "./audit";
 import { db, type Executor } from "./connection";
@@ -218,6 +219,7 @@ export async function loadState(
       email: row.email,
       accountLinked: row.userId !== null,
       role: row.role,
+      avatarFileId: row.avatarFileId,
       active: row.active,
       schedule: schedules.get(row.id) ?? { rules: [], exceptions: [] },
       weeklyHours: row.weeklyHours,
@@ -586,6 +588,7 @@ export async function saveState(
   if (validationError) throw new Error(validationError);
 
   let conflict = false;
+  const removedFiles: string[] = [];
   await db.transaction(async (tx) => {
     const lockedRows = await tx
       .select({ revision: organizations.revision })
@@ -902,14 +905,16 @@ export async function saveState(
     }
     for (const person of current.team) {
       if (!incoming.team.some((candidate) => candidate.id === person.id)) {
-        await tx
+        const [removed] = await tx
           .delete(teamMembers)
           .where(
             and(
               eq(teamMembers.id, person.id),
               eq(teamMembers.organizationId, orgId),
             ),
-          );
+          )
+          .returning({ avatarFileId: teamMembers.avatarFileId });
+        removedFiles.push(...(await releaseFiles(tx, [removed?.avatarFileId])));
       }
     }
 
@@ -920,5 +925,6 @@ export async function saveState(
       .where(eq(organizations.id, orgId));
   });
 
+  await removeObjects(removedFiles);
   return { ok: !conflict, state: await loadState(orgId) };
 }

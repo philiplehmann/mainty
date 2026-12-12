@@ -77,6 +77,21 @@
       ]
     },
     {
+      "username": "colleague@example.com",
+      "email": "colleague@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Test",
+      "lastName": "Colleague",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "colleague123",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "username": "manager@example.com",
       "email": "manager@example.com",
       "emailVerified": true,

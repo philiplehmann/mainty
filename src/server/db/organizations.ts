@@ -19,7 +19,7 @@ import {
 } from "../../shared/features";
 import { SLUG_MAX_LENGTH, slugify } from "../../shared/slug";
 import type { Actor, OrganizationSummary, OrgRole } from "../../shared/types";
-import { receiptStorage } from "../storage";
+import { organizationFileKeys, removeObjects } from "../files";
 import { recordAudit } from "./audit";
 import { db, type Executor } from "./connection";
 import {
@@ -73,6 +73,7 @@ export async function listOrganizationsForUser(
       id: organizations.id,
       name: organizations.name,
       slug: organizations.slug,
+      logoFileId: organizations.logoFileId,
       role: teamMembers.role,
       teamMemberId: teamMembers.id,
     })
@@ -93,6 +94,7 @@ export async function findMembership(
       name: organizations.name,
       slug: organizations.slug,
       organizationName: organizations.name,
+      logoFileId: organizations.logoFileId,
       role: teamMembers.role,
       teamMemberId: teamMembers.id,
       rolesFromGroups: sql<boolean>`${organizations.oidcOwnerGroup} IS NOT NULL`,
@@ -249,7 +251,14 @@ async function insertOrganization(
       },
     ]);
   });
-  return { id: orgId, name, slug, role: "owner", teamMemberId: memberId };
+  return {
+    id: orgId,
+    name,
+    slug,
+    logoFileId: null,
+    role: "owner",
+    teamMemberId: memberId,
+  };
 }
 
 export async function renameOrganization(
@@ -324,10 +333,7 @@ export async function changeOrganizationSlug(
  * feeds follow their parents by cascade.
  */
 export async function deleteOrganization(orgId: string): Promise<void> {
-  const receipts = await db
-    .select({ key: expenses.receiptKey })
-    .from(expenses)
-    .where(eq(expenses.organizationId, orgId));
+  const keys = await organizationFileKeys(orgId);
   await db.transaction(async (tx) => {
     await tx.delete(tasks).where(eq(tasks.organizationId, orgId));
     await tx.delete(taskGroups).where(eq(taskGroups.organizationId, orgId));
@@ -341,12 +347,8 @@ export async function deleteOrganization(orgId: string): Promise<void> {
     await tx.delete(teamMembers).where(eq(teamMembers.organizationId, orgId));
     await tx.delete(organizations).where(eq(organizations.id, orgId));
   });
-  const storage = receiptStorage();
-  for (const { key } of receipts)
-    if (key)
-      await storage?.delete(key).catch((error: unknown) => {
-        console.error("Unable to delete receipt", key, error);
-      });
+  // The file records go with the organization; the objects are removed after.
+  await removeObjects(keys);
 }
 
 /** Switches a non-owner between admin and member. Returns false if nothing changed. */

@@ -52,8 +52,8 @@ import {
   fetchExchangeRates,
   fetchExpenseReport,
   fetchExpenses,
+  fileUrl,
   markRepaymentRepaid,
-  receiptUrl,
   requestExpenseChange,
   reviewExpense,
   saveExpense,
@@ -511,7 +511,8 @@ function ExpenseCard({
   preview: string | null;
   name: string;
   showName: boolean;
-  receiptHref: string;
+  /** Null when the expense has no receipt. */
+  receiptHref: string | null;
   canChange: boolean;
   /** Team members can withdraw an expense only until it is approved. */
   canRemove: boolean;
@@ -571,7 +572,7 @@ function ExpenseCard({
             {expense.reviewNote}
           </span>
         )}
-        {expense.receipt ? (
+        {expense.receipt && receiptHref ? (
           <a
             href={receiptHref}
             target="_blank"
@@ -827,7 +828,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                     preview={preview.one(expense)}
                     name={nameOf(state, expense.memberId)}
                     showName={viewer.isAdmin}
-                    receiptHref={receiptUrl(org, expense.id)}
+                    receiptHref={fileUrl(org, expense.receipt?.fileId)}
                     canChange={canChange(expense)}
                     canRemove={canRemove(expense)}
                     canReview={viewer.isAdmin}

@@ -5,18 +5,19 @@ import { recordAudit } from "../../../db/audit";
 import { db } from "../../../db/connection";
 import { isUniqueViolation } from "../../../db/organizations";
 import { expenses, organizations, teamMembers } from "../../../db/schema";
+import {
+  changeFiles,
+  describeFiles,
+  releaseFiles,
+  removeObjects,
+  uploadFile,
+} from "../../../files";
 import { ReportError } from "../../../reports/common";
 import {
   financeFormats,
   type ReportFormat,
   renderReport,
 } from "../../../reports/expense-report";
-import {
-  cleanFileName,
-  MAX_RECEIPT_BYTES,
-  receiptStorage,
-  sniffReceiptType,
-} from "../../../storage";
 import { RequestError } from "../../utils/errors";
 import { getFinanceSettings, paymentDetailsByMember } from "../finance/service";
 import { actorOf } from "../state/service";
@@ -31,8 +32,6 @@ import {
   memberName,
   oneWithExtras,
   type Row,
-  removeObject,
-  toExpense,
   withExtras,
 } from "./rows";
 
@@ -95,44 +94,6 @@ function parseFields(form: ExpenseForm, currencies: readonly string[]) {
   return { date: form.date, amountCents, currency: form.currency, comment };
 }
 
-interface StoredReceipt {
-  receiptKey: string;
-  receiptName: string;
-  receiptType: string;
-  receiptSize: number;
-}
-
-/** Validates and uploads a receipt; returns its columns. */
-async function storeReceipt(
-  orgId: string,
-  expenseId: string,
-  file: File,
-): Promise<StoredReceipt> {
-  const storage = receiptStorage();
-  if (!storage)
-    throw new RequestError(503, "Receipt storage is not configured.");
-  if (file.size === 0)
-    throw new RequestError(400, "The receipt file is empty.");
-  if (file.size > MAX_RECEIPT_BYTES)
-    throw new RequestError(413, "Receipts may be at most 10 MB.");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const type = await sniffReceiptType(bytes);
-  if (!type)
-    throw new RequestError(
-      415,
-      "Upload the receipt as a PDF, JPEG, PNG, WebP or HEIC file.",
-    );
-  // The expense ID may come from the client; encode it so it stays one key segment.
-  const key = `${orgId}/expenses/${encodeURIComponent(expenseId)}/${crypto.randomUUID()}`;
-  await storage.write(key, bytes, { type });
-  return {
-    receiptKey: key,
-    receiptName: cleanFileName(file.name),
-    receiptType: type,
-    receiptSize: bytes.byteLength,
-  };
-}
-
 export async function listExpenses(
   orgId: string,
   viewer: Viewer,
@@ -175,38 +136,36 @@ export async function createExpense(
   // Checked before the receipt upload; the insert's unique key covers races.
   if (form.id && (await expenseIdTaken(form.id))) throw idInUse();
   const receipt = form.receipt
-    ? await storeReceipt(orgId, id, form.receipt)
+    ? await uploadFile(orgId, "receipt", form.receipt, memberId)
     : null;
-  try {
-    const row = await db.transaction(async (tx) => {
-      const [inserted] = await tx
-        .insert(expenses)
-        .values({
-          id,
-          organizationId: orgId,
-          memberId,
-          ...fields,
-          ...receipt,
-        })
-        .returning();
-      await recordAudit(tx, orgId, actorOf(viewer), [
-        {
-          action: "expense.created",
-          entityType: "expense",
-          entityId: id,
-          summary: `Submitted an ${label(inserted, name)}`,
-          changes: {
-            after: { ...fields, receipt: receipt?.receiptName ?? null },
-          },
+  // changeFiles removes the upload again if the insert fails.
+  return changeFiles([receipt], async (tx) => {
+    const [inserted] = await tx
+      .insert(expenses)
+      .values({
+        id,
+        organizationId: orgId,
+        memberId,
+        ...fields,
+        receiptFileId: receipt?.id ?? null,
+      })
+      .returning();
+    if (!inserted) throw new Error("Expected the new expense.");
+    await recordAudit(tx, orgId, actorOf(viewer), [
+      {
+        action: "expense.created",
+        entityType: "expense",
+        entityId: id,
+        summary: `Submitted an ${label(inserted, name)}`,
+        changes: {
+          after: { ...fields, receipt: receipt?.name ?? null },
         },
-      ]);
-      return inserted;
-    });
-    return toExpense(row);
-  } catch (error) {
-    await removeObject(receipt?.receiptKey ?? null);
+      },
+    ]);
+    return { result: await oneWithExtras(tx, inserted) };
+  }).catch((error: unknown) => {
     throw isUniqueViolation(error) ? idInUse() : error;
-  }
+  });
 }
 
 async function expenseIdTaken(id: string): Promise<boolean> {
@@ -237,95 +196,85 @@ export async function updateExpense(
   ]);
   const name = await memberName(orgId, existing.memberId);
   const receipt = form.receipt
-    ? await storeReceipt(orgId, id, form.receipt)
+    ? await uploadFile(orgId, "receipt", form.receipt, existing.memberId)
     : null;
   const dropReceipt = Boolean(receipt) || form.removeReceipt === "true";
-  try {
-    const { row, previous } = await db.transaction(async (tx) => {
-      const previous = await lockRow(tx, orgId, id);
-      assertCanChange(viewer, previous);
-      // An owner's edit sends a rejected expense back for review, and so does
-      // a real change to an approved one.
-      const changed =
-        Boolean(receipt) ||
-        (dropReceipt && previous.receiptKey !== null) ||
-        fields.date !== previous.date ||
-        fields.amountCents !== previous.amountCents ||
-        fields.currency !== previous.currency ||
-        fields.comment !== previous.comment;
-      const resubmit =
-        !viewer.isAdmin &&
-        (previous.status === "rejected" ||
-          (previous.status === "approved" && changed));
-      // Repayments are measured against the amount paid out.
-      if (
-        (fields.amountCents !== previous.amountCents ||
-          fields.currency !== previous.currency) &&
-        (await hasRepayments(tx, id))
-      )
-        throw new RequestError(
-          409,
-          "Money is owed back on this expense, so its amount and currency can't change.",
-        );
-      const [updated] = await tx
-        .update(expenses)
-        .set({
-          ...fields,
-          ...(dropReceipt
-            ? {
-                receiptKey: null,
-                receiptName: null,
-                receiptType: null,
-                receiptSize: null,
-              }
-            : {}),
-          ...receipt,
-          ...(resubmit
-            ? {
-                status: "pending" as const,
-                reviewNote: "",
-                reviewedBy: null,
-                reviewedAt: null,
-                submittedAt: new Date(),
-              }
-            : {}),
-        })
-        .where(inOrg(orgId, id))
-        .returning();
-      const changes: Record<string, { from: unknown; to: unknown }> = {};
-      for (const field of [
-        "date",
-        "amountCents",
-        "currency",
-        "comment",
-      ] as const)
-        if (previous[field] !== updated[field])
-          changes[field] = { from: previous[field], to: updated[field] };
-      if (previous.receiptKey !== updated.receiptKey)
-        changes.receipt = {
-          from: previous.receiptName,
-          to: updated.receiptName,
-        };
-      if (previous.status !== updated.status)
-        changes.status = { from: previous.status, to: updated.status };
-      if (Object.keys(changes).length)
-        await recordAudit(tx, orgId, actorOf(viewer), [
-          {
-            action: "expense.updated",
-            entityType: "expense",
-            entityId: id,
-            summary: `Changed the ${label(updated, name)}`,
-            changes,
-          },
-        ]);
-      return { row: await oneWithExtras(tx, updated), previous };
-    });
-    if (dropReceipt) await removeObject(previous.receiptKey);
-    return row;
-  } catch (error) {
-    await removeObject(receipt?.receiptKey ?? null);
-    throw error;
-  }
+  return changeFiles([receipt], async (tx) => {
+    const previous = await lockRow(tx, orgId, id);
+    assertCanChange(viewer, previous);
+    // An owner's edit sends a rejected expense back for review, and so does
+    // a real change to an approved one.
+    const changed =
+      Boolean(receipt) ||
+      (dropReceipt && previous.receiptFileId !== null) ||
+      fields.date !== previous.date ||
+      fields.amountCents !== previous.amountCents ||
+      fields.currency !== previous.currency ||
+      fields.comment !== previous.comment;
+    const resubmit =
+      !viewer.isAdmin &&
+      (previous.status === "rejected" ||
+        (previous.status === "approved" && changed));
+    // Repayments are measured against the amount paid out.
+    if (
+      (fields.amountCents !== previous.amountCents ||
+        fields.currency !== previous.currency) &&
+      (await hasRepayments(tx, id))
+    )
+      throw new RequestError(
+        409,
+        "Money is owed back on this expense, so its amount and currency can't change.",
+      );
+    const [updated] = await tx
+      .update(expenses)
+      .set({
+        ...fields,
+        ...(dropReceipt ? { receiptFileId: receipt?.id ?? null } : {}),
+        ...(resubmit
+          ? {
+              status: "pending" as const,
+              reviewNote: "",
+              reviewedBy: null,
+              reviewedAt: null,
+              submittedAt: new Date(),
+            }
+          : {}),
+      })
+      .where(inOrg(orgId, id))
+      .returning();
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    for (const field of ["date", "amountCents", "currency", "comment"] as const)
+      if (previous[field] !== updated[field])
+        changes[field] = { from: previous[field], to: updated[field] };
+    if (!updated) throw new RequestError(404, "Expense not found.");
+    if (previous.receiptFileId !== updated.receiptFileId) {
+      const names = await describeFiles(tx, [previous.receiptFileId]);
+      changes.receipt = {
+        from: names.get(previous.receiptFileId ?? "")?.name ?? null,
+        to: receipt?.name ?? null,
+      };
+    }
+    if (previous.status !== updated.status)
+      changes.status = { from: previous.status, to: updated.status };
+    if (Object.keys(changes).length)
+      await recordAudit(tx, orgId, actorOf(viewer), [
+        {
+          action: "expense.updated",
+          entityType: "expense",
+          entityId: id,
+          summary: `Changed the ${label(updated, name)}`,
+          changes,
+        },
+      ]);
+    return {
+      result: await oneWithExtras(tx, updated),
+      // A replaced or removed receipt's file is deleted once this commits.
+      release:
+        previous.receiptFileId !== updated.receiptFileId
+          ? [previous.receiptFileId]
+          : [],
+    };
+  });
 }
 
 export async function deleteExpense(
@@ -336,7 +285,8 @@ export async function deleteExpense(
   const existing = await findRow(orgId, id);
   assertCanDelete(viewer, existing);
   const name = await memberName(orgId, existing.memberId);
-  const removed = await db.transaction(async (tx) => {
+  let removedKeys: string[] = [];
+  await db.transaction(async (tx) => {
     const locked = await lockRow(tx, orgId, id);
     assertCanDelete(viewer, locked);
     if (await hasRepayments(tx, id))
@@ -344,7 +294,12 @@ export async function deleteExpense(
         409,
         "Money is owed back on this expense, so it stays on record.",
       );
+    const receiptName =
+      (await describeFiles(tx, [locked.receiptFileId])).get(
+        locked.receiptFileId ?? "",
+      )?.name ?? null;
     await tx.delete(expenses).where(inOrg(orgId, id));
+    removedKeys = await releaseFiles(tx, [locked.receiptFileId]);
     await recordAudit(tx, orgId, actorOf(viewer), [
       {
         action: "expense.deleted",
@@ -358,14 +313,13 @@ export async function deleteExpense(
             currency: locked.currency,
             comment: locked.comment,
             status: locked.status,
-            receipt: locked.receiptName,
+            receipt: receiptName,
           },
         },
       },
     ]);
-    return locked;
   });
-  await removeObject(removed.receiptKey);
+  await removeObjects(removedKeys);
 }
 
 const reviewVerbs: Record<ExpenseStatus, string> = {
@@ -459,32 +413,6 @@ export async function reviewExpense(
   return row;
 }
 
-/** The receipt file, for the expense's owner and administrators. */
-export async function openReceipt(
-  orgId: string,
-  viewer: Viewer,
-  id: string,
-): Promise<Response> {
-  const row = await findRow(orgId, id);
-  if (!canSee(viewer, row)) throw new RequestError(404, "Expense not found.");
-  const storage = receiptStorage();
-  if (!row.receiptKey || !row.receiptType || !row.receiptName)
-    throw new RequestError(404, "This expense has no receipt.");
-  if (!storage)
-    throw new RequestError(503, "Receipt storage is not configured.");
-  const file = storage.file(row.receiptKey);
-  // Stream through the API: returning the S3 file itself would redirect the
-  // browser to a presigned storage URL.
-  return new Response(file.stream(), {
-    headers: {
-      "Content-Type": row.receiptType,
-      "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(row.receiptName)}`,
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-}
-
 export interface ReportQuery {
   format: ReportFormat;
   from?: string;
@@ -555,6 +483,10 @@ export async function expenseReport(
       ),
     )
     .orderBy(asc(expenses.date), asc(expenses.createdAt));
+  const receipts = await describeFiles(
+    db,
+    rows.map((row) => row.receiptFileId),
+  );
   const generatedAt = new Date();
   const report = {
     organization: organization?.name ?? "",
@@ -573,7 +505,7 @@ export async function expenseReport(
       amountCents: row.amountCents,
       currency: row.currency,
       status: row.status,
-      receipt: row.receiptName,
+      receipt: receipts.get(row.receiptFileId ?? "")?.name ?? null,
       reviewer: row.reviewedBy ? (members.get(row.reviewedBy) ?? null) : null,
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
       reviewNote: row.reviewNote,

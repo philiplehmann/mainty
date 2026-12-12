@@ -64,6 +64,20 @@
       "when": 1797065750000,
       "tag": "0008_approval-notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797067243372,
+      "tag": "0009_central-files",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797067248592,
+      "tag": "0010_drop-receipt-columns",
+      "breakpoints": true
     }
   ]
 }

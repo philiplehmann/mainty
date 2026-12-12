@@ -58,6 +58,7 @@ export const access = new Elysia({ name: "access" }).macro({
         organizationId: membership.id,
         organizationSlug: membership.slug,
         organizationName: membership.organizationName,
+        organizationLogoFileId: membership.logoFileId,
         organizationCurrency: membership.currency,
         organizationCurrencies: membership.currencies,
         teamMemberId: membership.teamMemberId,

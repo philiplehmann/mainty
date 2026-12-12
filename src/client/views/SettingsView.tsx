@@ -8,6 +8,7 @@ import {
   ExpenseCurrenciesPanel,
   FinanceSettingsPanel,
 } from "../components/finance";
+import { ImagePicker } from "../components/image-picker";
 import { RoleMappingPanel } from "../components/role-mapping";
 import {
   Badge,
@@ -17,9 +18,11 @@ import {
   FormActions,
   FormError,
   Hint,
+  Icon,
   Input,
   Item,
   ItemList,
+  Logo,
   Notice,
   PageHeader,
   Panel,
@@ -28,8 +31,11 @@ import {
 } from "../components/ui";
 import {
   deleteOrganization,
+  fileUrl,
+  removeLogo,
   transferOwnership,
   updateOrganization,
+  uploadLogo,
 } from "../lib/api";
 import { useDirtyForm } from "../lib/unsaved";
 import { type ChangeOptions, useOrg } from "../org/context";
@@ -95,7 +101,7 @@ export function SettingsView() {
       <PageHeader
         eyebrow="Administration"
         title="Organization"
-        subtitle="Name, web address, features, ownership and finance settings of this organization. People and their roles are managed on the member pages."
+        subtitle="Name, logo, web address, features, ownership and finance settings of this organization. People and their roles are managed on the member pages."
       />
       <Columns
         main={
@@ -129,6 +135,7 @@ export function SettingsView() {
                 );
               }}
             />
+            <LogoPanel />
             <OrganizationFeaturesPanel />
             {viewer.role === "owner" && <RoleMappingPanel />}
             {viewer.features.includes("expenses") && (
@@ -178,6 +185,47 @@ export function SettingsView() {
         }
       />
     </>
+  );
+}
+
+/** Uploads or removes the logo shown in the navigation and organization list. */
+function LogoPanel() {
+  const { org, viewer, state, saving, runMembershipChange } = useOrg();
+  const change =
+    (request: () => Promise<unknown>, message: string) =>
+    (onError: (message: string) => void) =>
+      runMembershipChange(
+        async () => {
+          await request();
+          return { state };
+        },
+        message,
+        { onError },
+      );
+  return (
+    <Panel
+      title="Logo"
+      subtitle="Shown in the navigation and the list of organizations, to everyone in this organization."
+    >
+      <ImagePicker
+        label="Upload a logo"
+        hasImage={viewer.organizationLogoFileId !== null}
+        disabled={saving}
+        hint="A square PNG, JPEG, WebP or GIF of up to 2 MB works best. A transparent background suits both the light and the dark parts of the app."
+        preview={
+          <Logo
+            src={fileUrl(org, viewer.organizationLogoFileId)}
+            className="h-20 w-20 rounded-2xl border border-stone-200 bg-emerald-950 text-emerald-100"
+          >
+            <Icon name="tasks" size={30} />
+          </Logo>
+        }
+        onUpload={(file, onError) =>
+          change(() => uploadLogo(org, file), "Logo updated.")(onError)
+        }
+        onRemove={change(() => removeLogo(org), "Logo removed.")}
+      />
+    </Panel>
   );
 }
 

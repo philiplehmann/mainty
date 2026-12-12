@@ -27,12 +27,22 @@ await sql`
 		('cover-member', 'playwright-org', 'Cover Colleague', NULL, 'member', true, 1, NULL),
 		('playwright-admin', 'playwright-org', 'Playwright Admin', 'admin@example.com', 'owner', true, 2, 'seed-admin-user'),
 		('playwright-manager', 'playwright-org', 'Playwright Manager', 'manager@example.com', 'admin', true, 3, NULL),
+		('playwright-colleague', 'playwright-org', 'Playwright Colleague', 'colleague@example.com', 'member', true, 4, NULL),
 		('other-colleague', 'other-org', 'Other Colleague', NULL, 'member', true, 0, NULL),
 		('group-owner', 'groups-org', 'Group Owner', 'groupowner@example.com', 'owner', true, 0, 'seed-group-owner-user'),
 		('group-admin', 'groups-org', 'Group Admin', 'groupadmin@example.com', 'member', true, 1, NULL),
 		('group-member', 'groups-org', 'Group Member', 'groupmember@example.com', 'admin', true, 2, NULL)
 	ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email,
 	role = EXCLUDED.role, active = true, sort_order = EXCLUDED.sort_order
+`;
+// A file in another organization, to check that it can't be reached from
+// Playwright Org. Downloads are refused before storage is read, so no object
+// is needed.
+await sql`
+	INSERT INTO files (id, organization_id, key, name, content_type, size, kind, member_id)
+	VALUES ('other-org-receipt', 'other-org', 'other-org/files/other-org-receipt', 'secret.pdf',
+		'application/pdf', 1, 'receipt', 'other-colleague')
+	ON CONFLICT (id) DO NOTHING
 `;
 // Playwright Member works Mon–Fri; the colleague works every day so they can always cover.
 await sql`

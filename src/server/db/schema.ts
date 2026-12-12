@@ -26,6 +26,7 @@ import {
   expenseRequestKindValues,
   expenseRequestStatusValues,
   expenseStatusValues,
+  fileKindValues,
   issueProviderValues,
   orgRoleValues,
 } from "../../shared/types";
@@ -46,6 +47,7 @@ export const expenseRequestStatus = pgEnum(
   expenseRequestStatusValues,
 );
 export const issueProvider = pgEnum("issue_provider", issueProviderValues);
+export const fileKind = pgEnum("file_kind", fileKindValues);
 
 /** Non-empty, no surrounding whitespace, at most `max` characters. */
 function trimmedText(column: AnyPgColumn, max: number): SQL {
@@ -94,6 +96,9 @@ export const organizations = pgTable(
       .default(
         sql`ARRAY[${sql.raw(featureValues.map((feature) => `'${feature}'`).join(", "))}]::text[]`,
       ),
+    logoFileId: text("logo_file_id").references((): AnyPgColumn => files.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -183,6 +188,11 @@ export const teamMembers = pgTable(
       .array()
       .notNull()
       .default(sql`ARRAY[]::text[]`),
+    /** Uploaded photo; without one, the client shows the Gravatar for the email. */
+    avatarFileId: text("avatar_file_id").references(
+      (): AnyPgColumn => files.id,
+      { onDelete: "set null" },
+    ),
   },
   (table) => [
     uniqueIndex("team_members_org_user_unique").on(
@@ -223,6 +233,41 @@ export const teamMembers = pgTable(
       "team_members_owner_linked",
       sql`${table.role} <> 'owner' OR (${table.userId} IS NOT NULL AND ${table.active})`,
     ),
+  ],
+);
+
+/**
+ * Every uploaded file, whatever links to it (logos, photos, receipts). The
+ * object itself is in S3-compatible storage under `key`; see `src/server/files.ts`.
+ */
+export const files = pgTable(
+  "files",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    /** Object storage key; unique so each object has exactly one record. */
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    contentType: text("content_type").notNull(),
+    size: integer("size").notNull(),
+    /** Its formats, size limit and who may download it; see `src/server/files.ts`. */
+    kind: fileKind("kind").notNull(),
+    /** The member the file belongs to, e.g. the submitter of a receipt. */
+    memberId: text("member_id").references((): AnyPgColumn => teamMembers.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("files_key_unique").on(table.key),
+    index("files_org_idx").on(table.organizationId),
+    check("files_id", trimmedText(table.id, 120)),
+    check("files_key", trimmedText(table.key, 400)),
+    check("files_name", trimmedText(table.name, 200)),
+    check("files_content_type", trimmedText(table.contentType, 100)),
+    check("files_size", sql`${table.size} > 0`),
   ],
 );
 
@@ -683,7 +728,7 @@ export const timeEntries = pgTable(
   ],
 );
 
-/** Out-of-pocket expenses with an optional receipt in object storage. */
+/** Out-of-pocket expenses with an optional receipt file. */
 export const expenses = pgTable(
   "expenses",
   {
@@ -702,10 +747,10 @@ export const expenses = pgTable(
       onDelete: "set null",
     }),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
-    receiptKey: text("receipt_key"),
-    receiptName: text("receipt_name"),
-    receiptType: text("receipt_type"),
-    receiptSize: integer("receipt_size"),
+    receiptFileId: text("receipt_file_id").references(
+      (): AnyPgColumn => files.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -725,10 +770,6 @@ export const expenses = pgTable(
     check(
       "expenses_review_note",
       sql`${table.reviewNote} = btrim(${table.reviewNote}) AND char_length(${table.reviewNote}) <= 500`,
-    ),
-    check(
-      "expenses_receipt",
-      sql`(${table.receiptKey} IS NULL AND ${table.receiptName} IS NULL AND ${table.receiptType} IS NULL AND ${table.receiptSize} IS NULL) OR (${table.receiptKey} IS NOT NULL AND ${table.receiptName} IS NOT NULL AND ${table.receiptType} IS NOT NULL AND ${table.receiptSize} > 0)`,
     ),
   ],
 );

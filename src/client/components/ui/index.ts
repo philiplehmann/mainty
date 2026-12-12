@@ -8,16 +8,17 @@
  *   ChipCheckbox, Radio, CheckboxList, FileInput, FieldWithAction,
  *   PrefixedInput, StaticValue, FormActions, FormError, Hint; Modal, Popover.
  * - Actions: Button, IconButton, ButtonGroup, TextLink, ExternalLink.
- * - Status: Badge, CountBadge, Notice, Toast, Avatar.
+ * - Status: Badge, CountBadge, Notice, Toast.
+ * - Identity: Avatar (photo, Gravatar or initials), Logo.
  * - Conversations: MessageList, MessageBubble.
  * - Calendars: PeriodSwitcher, CalendarGrid.
  * - Navigation: NavItem, Tabs/TabLink, FilterTabs, Breadcrumbs.
  */
+export { Avatar, Logo } from "./Avatar";
 export { Button, ButtonGroup, IconButton } from "./Button";
 export { CalendarGrid, PeriodSwitcher } from "./calendar";
 export { Cell, Row, Table } from "./data";
 export {
-  Avatar,
   Badge,
   CountBadge,
   Legend,
