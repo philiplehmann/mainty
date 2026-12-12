@@ -1,5 +1,5 @@
 {
-  "id": "7bc70458-ef6f-4604-bc55-3769188f7e00",
+  "id": "adc11823-6b07-4f5d-a16e-b50f904deb65",
   "prevId": "7f5f2ddc-6fc5-4f05-8e16-da73c061ffc6",
   "version": "7",
   "dialect": "postgresql",
@@ -577,6 +577,431 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.expense_change_requests": {
+      "name": "expense_change_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expense_id": {
+          "name": "expense_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "expense_request_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "expense_request_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "decision_note": {
+          "name": "decision_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expense_date": {
+          "name": "expense_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expense_amount_cents": {
+          "name": "expense_amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "comment": {
+          "name": "comment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "expense_change_requests_org_status_idx": {
+          "name": "expense_change_requests_org_status_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "expense_change_requests_one_pending": {
+          "name": "expense_change_requests_one_pending",
+          "columns": [
+            {
+              "expression": "expense_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"expense_change_requests\".\"status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "expense_change_requests_organization_id_organizations_id_fk": {
+          "name": "expense_change_requests_organization_id_organizations_id_fk",
+          "tableFrom": "expense_change_requests",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "expense_change_requests_expense_id_expenses_id_fk": {
+          "name": "expense_change_requests_expense_id_expenses_id_fk",
+          "tableFrom": "expense_change_requests",
+          "tableTo": "expenses",
+          "columnsFrom": [
+            "expense_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "expense_change_requests_member_id_team_members_id_fk": {
+          "name": "expense_change_requests_member_id_team_members_id_fk",
+          "tableFrom": "expense_change_requests",
+          "tableTo": "team_members",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "expense_change_requests_decided_by_team_members_id_fk": {
+          "name": "expense_change_requests_decided_by_team_members_id_fk",
+          "tableFrom": "expense_change_requests",
+          "tableTo": "team_members",
+          "columnsFrom": [
+            "decided_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "expense_change_requests_id": {
+          "name": "expense_change_requests_id",
+          "value": "\"expense_change_requests\".\"id\" = btrim(\"expense_change_requests\".\"id\") AND char_length(\"expense_change_requests\".\"id\") BETWEEN 1 AND 120"
+        },
+        "expense_change_requests_reason": {
+          "name": "expense_change_requests_reason",
+          "value": "\"expense_change_requests\".\"reason\" = btrim(\"expense_change_requests\".\"reason\") AND char_length(\"expense_change_requests\".\"reason\") BETWEEN 1 AND 500"
+        },
+        "expense_change_requests_amount": {
+          "name": "expense_change_requests_amount",
+          "value": "(\"expense_change_requests\".\"kind\" = 'remove' AND \"expense_change_requests\".\"amount_cents\" IS NULL) OR (\"expense_change_requests\".\"kind\" = 'reduce' AND \"expense_change_requests\".\"amount_cents\" BETWEEN 0 AND 100000000)"
+        },
+        "expense_change_requests_decision_note": {
+          "name": "expense_change_requests_decision_note",
+          "value": "\"expense_change_requests\".\"decision_note\" = btrim(\"expense_change_requests\".\"decision_note\") AND char_length(\"expense_change_requests\".\"decision_note\") <= 500"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.expense_repayments": {
+      "name": "expense_repayments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expense_id": {
+          "name": "expense_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "settled_cents": {
+          "name": "settled_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "repaid_by": {
+          "name": "repaid_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "repaid_at": {
+          "name": "repaid_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "expense_repayments_org_member_idx": {
+          "name": "expense_repayments_org_member_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "member_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "expense_repayments_expense_idx": {
+          "name": "expense_repayments_expense_idx",
+          "columns": [
+            {
+              "expression": "expense_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "expense_repayments_organization_id_organizations_id_fk": {
+          "name": "expense_repayments_organization_id_organizations_id_fk",
+          "tableFrom": "expense_repayments",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "expense_repayments_expense_id_expenses_id_fk": {
+          "name": "expense_repayments_expense_id_expenses_id_fk",
+          "tableFrom": "expense_repayments",
+          "tableTo": "expenses",
+          "columnsFrom": [
+            "expense_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "expense_repayments_member_id_team_members_id_fk": {
+          "name": "expense_repayments_member_id_team_members_id_fk",
+          "tableFrom": "expense_repayments",
+          "tableTo": "team_members",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "expense_repayments_request_id_expense_change_requests_id_fk": {
+          "name": "expense_repayments_request_id_expense_change_requests_id_fk",
+          "tableFrom": "expense_repayments",
+          "tableTo": "expense_change_requests",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "expense_repayments_repaid_by_team_members_id_fk": {
+          "name": "expense_repayments_repaid_by_team_members_id_fk",
+          "tableFrom": "expense_repayments",
+          "tableTo": "team_members",
+          "columnsFrom": [
+            "repaid_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "expense_repayments_amount": {
+          "name": "expense_repayments_amount",
+          "value": "\"expense_repayments\".\"amount_cents\" BETWEEN 1 AND 100000000"
+        },
+        "expense_repayments_settled": {
+          "name": "expense_repayments_settled",
+          "value": "\"expense_repayments\".\"settled_cents\" BETWEEN 0 AND \"expense_repayments\".\"amount_cents\""
+        },
+        "expense_repayments_currency": {
+          "name": "expense_repayments_currency",
+          "value": "\"expense_repayments\".\"currency\" ~ '^[A-Z]{3}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.expenses": {
@@ -3603,6 +4028,23 @@
       "values": [
         "fixed",
         "rotation"
+      ]
+    },
+    "public.expense_request_kind": {
+      "name": "expense_request_kind",
+      "schema": "public",
+      "values": [
+        "remove",
+        "reduce"
+      ]
+    },
+    "public.expense_request_status": {
+      "name": "expense_request_status",
+      "schema": "public",
+      "values": [
+        "pending",
+        "accepted",
+        "declined"
       ]
     },
     "public.expense_status": {

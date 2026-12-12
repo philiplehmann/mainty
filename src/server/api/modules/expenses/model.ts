@@ -1,5 +1,8 @@
 import { t } from "elysia";
-import { expenseStatusValues } from "../../../../shared/types";
+import {
+  expenseRequestKindValues,
+  expenseStatusValues,
+} from "../../../../shared/types";
 import { reportFormats } from "../../../reports/expense-report";
 import { id, isoDate, oneOf } from "../../utils/schema";
 
@@ -20,6 +23,17 @@ export const ExpenseModel = {
     note: t.String({ maxLength: 500 }),
   }),
   query: t.Object({ memberId: t.Optional(id) }),
+  /** A request to remove an approved expense or lower a reimbursed one. */
+  changeRequest: t.Object({
+    kind: oneOf(expenseRequestKindValues),
+    /** The lower amount, for `reduce`. */
+    amount: t.Optional(t.String({ pattern: "^\\d{1,7}(?:[.,]\\d{1,2})?$" })),
+    reason: t.String({ minLength: 1, maxLength: 500 }),
+  }),
+  decision: t.Object({
+    accept: t.Boolean(),
+    note: t.String({ maxLength: 500 }),
+  }),
   report: t.Object({
     format: oneOf(reportFormats),
     from: t.Optional(isoDate),

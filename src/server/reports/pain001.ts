@@ -24,6 +24,8 @@ interface Transfer {
   payee: PaymentDetails;
   cents: number;
   lines: ReportLine[];
+  /** Owed back by the payee and subtracted from this transfer, in cents. */
+  offsetCents: number;
 }
 
 function isAllowed(code: number): boolean {
@@ -87,11 +89,14 @@ function postalAddress(payee: PaymentDetails): string {
   ].join("");
 }
 
-function remittance(lines: ReportLine[]): string {
-  const dates = lines.map((line) => line.date).sort();
+function remittance(transfer: Transfer): string {
+  const dates = transfer.lines.map((line) => line.date).sort();
   const period =
     dates[0] === dates.at(-1) ? dates[0] : `${dates[0]} to ${dates.at(-1)}`;
-  return `Expenses ${period} (${lines.length})`;
+  const offset = transfer.offsetCents
+    ? ` less ${amount(transfer.offsetCents)} owed back`
+    : "";
+  return `Expenses ${period} (${transfer.lines.length})${offset}`;
 }
 
 export function pain001(
@@ -135,6 +140,7 @@ export function pain001(
       payee,
       cents: 0,
       lines: [],
+      offsetCents: 0,
     };
     transfer.cents += line.amountCents;
     transfer.lines.push(line);
@@ -147,6 +153,18 @@ export function pain001(
   if (needBic.size)
     throw new ReportError(
       `Add the BIC of the bank of ${[...needBic].join(", ")}: it is needed for transfers abroad in this currency.`,
+    );
+  // What someone owes back on earlier reimbursements is kept from their
+  // transfer in the same currency; nothing is sent when it covers it all.
+  for (const [key, transfer] of transfers) {
+    const owed = finance.owedBack?.get(key) ?? 0;
+    transfer.offsetCents = Math.min(owed, transfer.cents);
+    transfer.cents -= transfer.offsetCents;
+    if (transfer.cents <= 0) transfers.delete(key);
+  }
+  if (!transfers.size)
+    throw new ReportError(
+      "There is nothing to pay: what people owe back covers their approved expenses.",
     );
 
   // One payment group per payment type and currency (SPS requires a separate
@@ -190,7 +208,7 @@ export function pain001(
         creditorAgent,
         `<Cdtr>${element("Nm", name)}${postalAddress(transfer.payee)}</Cdtr>`,
         `<CdtrAcct><Id><IBAN>${transfer.payee.iban}</IBAN></Id></CdtrAcct>`,
-        `<RmtInf>${element("Ustrd", spsText(remittance(transfer.lines), 140))}</RmtInf>`,
+        `<RmtInf>${element("Ustrd", spsText(remittance(transfer), 140))}</RmtInf>`,
         "</CdtTrfTxInf>",
       ].join("");
     });

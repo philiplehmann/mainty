@@ -23,6 +23,8 @@ import { featureValues } from "../../shared/features";
 import {
   absenceStatusValues,
   absenceTypeValues,
+  expenseRequestKindValues,
+  expenseRequestStatusValues,
   expenseStatusValues,
   issueProviderValues,
   orgRoleValues,
@@ -35,6 +37,14 @@ export const assignmentMode = pgEnum("assignment_mode", ["fixed", "rotation"]);
 export const rotationCycle = pgEnum("rotation_cycle", ["week", "occurrence"]);
 export const orgRole = pgEnum("org_role", orgRoleValues);
 export const expenseStatus = pgEnum("expense_status", expenseStatusValues);
+export const expenseRequestKind = pgEnum(
+  "expense_request_kind",
+  expenseRequestKindValues,
+);
+export const expenseRequestStatus = pgEnum(
+  "expense_request_status",
+  expenseRequestStatusValues,
+);
 export const issueProvider = pgEnum("issue_provider", issueProviderValues);
 
 /** Non-empty, no surrounding whitespace, at most `max` characters. */
@@ -720,6 +730,108 @@ export const expenses = pgTable(
       "expenses_receipt",
       sql`(${table.receiptKey} IS NULL AND ${table.receiptName} IS NULL AND ${table.receiptType} IS NULL AND ${table.receiptSize} IS NULL) OR (${table.receiptKey} IS NOT NULL AND ${table.receiptName} IS NOT NULL AND ${table.receiptType} IS NOT NULL AND ${table.receiptSize} > 0)`,
     ),
+  ],
+);
+
+/**
+ * A team member's request to remove an approved expense or lower a reimbursed
+ * one. It keeps what the expense looked like, since accepting a removal of an
+ * unpaid expense deletes it.
+ */
+export const expenseChangeRequests = pgTable(
+  "expense_change_requests",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    expenseId: text("expense_id").references(() => expenses.id, {
+      onDelete: "set null",
+    }),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => teamMembers.id, { onDelete: "cascade" }),
+    kind: expenseRequestKind("kind").notNull(),
+    /** The amount asked for, for `reduce`. */
+    amountCents: integer("amount_cents"),
+    reason: text("reason").notNull(),
+    status: expenseRequestStatus("status").notNull().default("pending"),
+    decisionNote: text("decision_note").notNull().default(""),
+    decidedBy: text("decided_by").references(() => teamMembers.id, {
+      onDelete: "set null",
+    }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expenseDate: date("expense_date", { mode: "string" }).notNull(),
+    expenseAmountCents: integer("expense_amount_cents").notNull(),
+    currency: text("currency").notNull(),
+    comment: text("comment").notNull(),
+  },
+  (table) => [
+    index("expense_change_requests_org_status_idx").on(
+      table.organizationId,
+      table.status,
+    ),
+    uniqueIndex("expense_change_requests_one_pending")
+      .on(table.expenseId)
+      .where(sql`${table.status} = 'pending'`),
+    check("expense_change_requests_id", trimmedText(table.id, 120)),
+    check("expense_change_requests_reason", trimmedText(table.reason, 500)),
+    check(
+      "expense_change_requests_amount",
+      sql`(${table.kind} = 'remove' AND ${table.amountCents} IS NULL) OR (${table.kind} = 'reduce' AND ${table.amountCents} BETWEEN 0 AND 100000000)`,
+    ),
+    check(
+      "expense_change_requests_decision_note",
+      sql`${table.decisionNote} = btrim(${table.decisionNote}) AND char_length(${table.decisionNote}) <= 500`,
+    ),
+  ],
+);
+
+/** Money owed back on a reimbursed expense; see `ExpenseRepayment`. */
+export const expenseRepayments = pgTable(
+  "expense_repayments",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    // Checked at the end of the statement, so deleting the organization
+    // removes these together with the expense and the person.
+    expenseId: text("expense_id")
+      .notNull()
+      .references(() => expenses.id, { onDelete: "no action" }),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => teamMembers.id, { onDelete: "no action" }),
+    requestId: text("request_id").references(() => expenseChangeRequests.id, {
+      onDelete: "set null",
+    }),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull(),
+    reason: text("reason").notNull(),
+    settledCents: integer("settled_cents").notNull().default(0),
+    repaidBy: text("repaid_by").references(() => teamMembers.id, {
+      onDelete: "set null",
+    }),
+    repaidAt: timestamp("repaid_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("expense_repayments_org_member_idx").on(
+      table.organizationId,
+      table.memberId,
+    ),
+    index("expense_repayments_expense_idx").on(table.expenseId),
+    check(
+      "expense_repayments_amount",
+      sql`${table.amountCents} BETWEEN 1 AND 100000000`,
+    ),
+    check(
+      "expense_repayments_settled",
+      sql`${table.settledCents} BETWEEN 0 AND ${table.amountCents}`,
+    ),
+    check("expense_repayments_currency", sql`${table.currency} ~ '^[A-Z]{3}$'`),
   ],
 );
 

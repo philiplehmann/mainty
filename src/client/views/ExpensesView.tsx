@@ -4,10 +4,18 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { type ExchangeRates, previewInBase } from "../../shared/currency";
 import type {
   Expense,
+  ExpenseRequestKind,
   ExpenseStatus,
   MaintenanceState,
 } from "../../shared/types";
 import { CurrencySelect } from "../components/CurrencySelect";
+import {
+  ChangeRequestDialog,
+  claimedCents,
+  DeclineRequestDialog,
+  PendingRequest,
+  Repayments,
+} from "../components/expense-requests";
 import {
   Badge,
   Button,
@@ -38,14 +46,18 @@ import {
   type Tone,
 } from "../components/ui";
 import {
+  decideExpenseRequest,
   deleteExpense,
   type ExpenseReportFormat,
   fetchExchangeRates,
   fetchExpenseReport,
   fetchExpenses,
+  markRepaymentRepaid,
   receiptUrl,
+  requestExpenseChange,
   reviewExpense,
   saveExpense,
+  withdrawExpenseRequest,
 } from "../lib/api";
 import { downloadBlob } from "../lib/csv";
 import { useDirtyForm } from "../lib/unsaved";
@@ -491,6 +503,8 @@ function ExpenseCard({
   onEdit,
   onRemove,
   onReview,
+  details,
+  requestActions,
 }: {
   expense: Expense;
   /** "≈ CHF 10.00" for an expense in another currency. */
@@ -505,6 +519,10 @@ function ExpenseCard({
   onEdit: () => void;
   onRemove: () => void;
   onReview: (status: ExpenseStatus) => void;
+  /** A pending request and amounts owed back. */
+  details?: ReactNode;
+  /** Buttons for asking to remove or lower the expense. */
+  requestActions?: ReactNode;
 }) {
   const { status } = expense;
   return (
@@ -566,15 +584,17 @@ function ExpenseCard({
         ) : (
           <span className="text-[11px] text-amber-700">No receipt</span>
         )}
+        {details}
       </CardHeader>
-      {canReview && (
+      {(canReview || requestActions) && (
         <CardFooter>
-          {status !== "approved" && status !== "reimbursed" && (
+          {requestActions}
+          {canReview && status !== "approved" && status !== "reimbursed" && (
             <Button size="sm" icon="check" onClick={() => onReview("approved")}>
               Approve
             </Button>
           )}
-          {status === "approved" && (
+          {canReview && status === "approved" && (
             <Button
               size="sm"
               variant="primary"
@@ -583,7 +603,7 @@ function ExpenseCard({
               Mark reimbursed
             </Button>
           )}
-          {status !== "rejected" && status !== "reimbursed" && (
+          {canReview && status !== "rejected" && status !== "reimbursed" && (
             <Button
               size="sm"
               variant="danger"
@@ -592,7 +612,7 @@ function ExpenseCard({
               Reject…
             </Button>
           )}
-          {status !== "pending" && (
+          {canReview && status !== "pending" && (
             <Button
               size="sm"
               variant="ghost"
@@ -622,6 +642,11 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
   const [reporting, setReporting] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [rejecting, setRejecting] = useState<Expense | null>(null);
+  const [asking, setAsking] = useState<{
+    expense: Expense;
+    kind: ExpenseRequestKind;
+  } | null>(null);
+  const [declining, setDeclining] = useState<Expense | null>(null);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [editError, setEditError] = useState("");
@@ -673,6 +698,18 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
       (expense.memberId === viewer.teamMemberId &&
         expense.status !== "reimbursed")
     );
+  }
+
+  /** What the viewer may ask for: approved ones removed, paid ones also lowered. */
+  function requestKinds(expense: Expense): ExpenseRequestKind[] {
+    if (expense.changeRequest || claimedCents(expense) <= 0) return [];
+    const own = expense.memberId === viewer.teamMemberId;
+    if (expense.status === "reimbursed" && (own || viewer.isAdmin))
+      return ["remove", "reduce"];
+    // Administrators remove an unpaid expense directly.
+    if (expense.status === "approved" && own && !viewer.isAdmin)
+      return ["remove"];
+    return [];
   }
 
   function canRemove(expense: Expense): boolean {
@@ -805,6 +842,76 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                         "Expense removed.",
                       );
                     }}
+                    details={
+                      <>
+                        <PendingRequest
+                          expense={expense}
+                          canDecide={viewer.isAdmin}
+                          canWithdraw={
+                            expense.memberId === viewer.teamMemberId ||
+                            viewer.isAdmin
+                          }
+                          onAccept={() => {
+                            const request = expense.changeRequest;
+                            if (!request) return;
+                            void act(
+                              () =>
+                                decideExpenseRequest(
+                                  org,
+                                  expense.id,
+                                  request.id,
+                                  {
+                                    accept: true,
+                                    note: "",
+                                  },
+                                ),
+                              "Request accepted.",
+                            );
+                          }}
+                          onDecline={() => setDeclining(expense)}
+                          onWithdraw={() => {
+                            const request = expense.changeRequest;
+                            if (!request) return;
+                            void act(
+                              () =>
+                                withdrawExpenseRequest(
+                                  org,
+                                  expense.id,
+                                  request.id,
+                                ),
+                              "Request withdrawn.",
+                            );
+                          }}
+                        />
+                        <Repayments
+                          expense={expense}
+                          canSettle={viewer.isAdmin}
+                          onRepaid={(repayment) =>
+                            void act(
+                              () =>
+                                markRepaymentRepaid(
+                                  org,
+                                  expense.id,
+                                  repayment.id,
+                                ),
+                              "Marked as paid back.",
+                            )
+                          }
+                        />
+                      </>
+                    }
+                    requestActions={requestKinds(expense).map((kind) => (
+                      <Button
+                        key={kind}
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setAsking({ expense, kind })}
+                      >
+                        {kind === "remove"
+                          ? "Request removal…"
+                          : "Request lower amount…"}
+                      </Button>
+                    ))}
                     onReview={(status) =>
                       status === "rejected"
                         ? setRejecting(expense)
@@ -938,6 +1045,41 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           today={today}
           status={filter}
           onClose={() => setReporting(false)}
+        />
+      )}
+      {asking && (
+        <ChangeRequestDialog
+          expense={asking.expense}
+          kind={asking.kind}
+          saving={busy}
+          onCancel={() => setAsking(null)}
+          onSubmit={(body, onError) =>
+            void act(
+              () => requestExpenseChange(org, asking.expense.id, body),
+              "Request sent.",
+              onError,
+            ).then((saved) => saved && setAsking(null))
+          }
+        />
+      )}
+      {declining?.changeRequest && (
+        <DeclineRequestDialog
+          expense={declining}
+          saving={busy}
+          onCancel={() => setDeclining(null)}
+          onDecline={(note, onError) => {
+            const request = declining.changeRequest;
+            if (!request) return;
+            void act(
+              () =>
+                decideExpenseRequest(org, declining.id, request.id, {
+                  accept: false,
+                  note,
+                }),
+              "Request declined.",
+              onError,
+            ).then((saved) => saved && setDeclining(null));
+          }}
         />
       )}
       {rejecting && (

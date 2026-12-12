@@ -3,6 +3,12 @@ import { latestRates } from "../../../exchange-rates";
 import { access } from "../../plugins/access";
 import { ExpenseModel } from "./model";
 import {
+  decideRequest,
+  markRepaid,
+  requestChange,
+  withdrawRequest,
+} from "./requests";
+import {
   createExpense,
   deleteExpense,
   expenseReport,
@@ -81,6 +87,57 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
       org: { admin: "review expenses", feature: "expenses" },
       body: ExpenseModel.review,
     },
+  )
+  .post(
+    "/:expenseId/requests",
+    async ({ body, params, viewer }) => ({
+      expense: await requestChange(
+        viewer.organizationId,
+        viewer,
+        params.expenseId,
+        body,
+      ),
+    }),
+    { org: feature, body: ExpenseModel.changeRequest },
+  )
+  .delete(
+    "/:expenseId/requests/:requestId",
+    async ({ params, viewer }) => ({
+      expense: await withdrawRequest(
+        viewer.organizationId,
+        viewer,
+        params.expenseId,
+        params.requestId,
+      ),
+    }),
+    { org: feature },
+  )
+  .post(
+    "/:expenseId/requests/:requestId/decision",
+    ({ body, params, viewer }) =>
+      decideRequest(
+        viewer.organizationId,
+        viewer,
+        params.expenseId,
+        params.requestId,
+        body,
+      ),
+    {
+      org: { admin: "decide on expense requests", feature: "expenses" },
+      body: ExpenseModel.decision,
+    },
+  )
+  .post(
+    "/:expenseId/repayments/:repaymentId/repaid",
+    async ({ params, viewer }) => ({
+      expense: await markRepaid(
+        viewer.organizationId,
+        viewer,
+        params.expenseId,
+        params.repaymentId,
+      ),
+    }),
+    { org: { admin: "record repayments", feature: "expenses" } },
   )
   .get(
     "/:expenseId/receipt",

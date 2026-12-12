@@ -291,3 +291,93 @@ describe("XBRL GL and journal", () => {
     ).toContain("expense and payable accounts");
   });
 });
+
+describe("amounts owed back", () => {
+  const repayment = {
+    id: "repayment-r1",
+    expenseId: "expense-old",
+    date: "2026-03-20",
+    memberId: "ada",
+    member: "Ada Lovelace",
+    reason: "Bought twice",
+    amountCents: 300,
+    currency: "CHF",
+  };
+  const withRepayments = (lines: ReportLine[]): ExpenseReport => ({
+    ...report(lines),
+    repayments: [repayment],
+  });
+  const owing = (cents: number) => ({
+    ...finance(),
+    owedBack: new Map([["ada|CHF", cents]]),
+  });
+
+  test("the payment file keeps what is owed back from the transfer", () => {
+    const xml = text(
+      renderReport(
+        report([line({}), line({ id: "expense-a2", amountCents: 4000 })]),
+        "pain001",
+        owing(300),
+      ).body,
+    );
+    expect(xml).toContain('<InstdAmt Ccy="CHF">49.50</InstdAmt>');
+    expect(xml).toContain("<CtrlSum>49.50</CtrlSum>");
+    expect(xml).toContain(
+      "<Ustrd>Expenses 2026-03-02 (2) less 3.00 owed back</Ustrd>",
+    );
+  });
+
+  test("a transfer that is owed back entirely is left out", () => {
+    const lines = [
+      line({}),
+      line({
+        id: "expense-g1",
+        memberId: "grace",
+        member: "Grace",
+        currency: "EUR",
+      }),
+    ];
+    const xml = text(renderReport(report(lines), "pain001", owing(5000)).body);
+    expect(xml).toContain("<NbOfTxs>1</NbOfTxs>");
+    expect(xml).not.toContain('Ccy="CHF"');
+    expect(
+      failure(() => renderReport(report([line({})]), "pain001", owing(1250))),
+    ).toContain("nothing to pay");
+  });
+
+  test("the journal reverses the posting", () => {
+    const rows = text(
+      renderReport(withRepayments([line({})]), "journal", finance()).body,
+    );
+    expect(rows).toContain(
+      '"2026-03-20","repayment-r1","Owed back by Ada Lovelace: Bought twice","2030","6500","3.00","CHF","Ada Lovelace","ada","expense-old"',
+    );
+    // A period with only a correction still exports it.
+    const only = text(
+      renderReport(withRepayments([]), "journal", finance()).body,
+    );
+    expect(only).toContain('"repayment-r1"');
+  });
+
+  test("DATEV credits the expense account", () => {
+    const rows = text(
+      renderReport(withRepayments([line({})]), "datev", finance()).body,
+    ).split("\r\n");
+    expect(rows[3]).toStartWith(
+      '3,00;"H";"CHF";;;;6500;2030;;2003;"repayment-r1";;;"Owed back Ada Lovelace: Bought twice";',
+    );
+  });
+
+  test("XBRL GL books it as its own balanced entry", () => {
+    const xml = text(
+      renderReport(withRepayments([line({})]), "xbrl-gl", finance()).body,
+    );
+    expect(xml.match(/<gl-cor:entryHeader>/g)).toHaveLength(2);
+    const entry = xml.slice(xml.lastIndexOf("<gl-cor:entryHeader>"));
+    expect(entry).toContain("repayment-r1");
+    expect(entry.indexOf(">2030<")).toBeLessThan(entry.indexOf(">6500<"));
+    expect(entry).toContain(
+      '<gl-cor:amount contextRef="now" unitRef="CHF" decimals="2">3.00</gl-cor:amount>',
+    );
+  });
+});

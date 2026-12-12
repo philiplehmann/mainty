@@ -129,8 +129,8 @@ In the UI, *Members* lists the roster and each member has a page with their deta
 
 The bell in the header lists what needs someone's attention, newest first (`GET /api/orgs/:org/notifications`):
 
-- **Administrators** see every absence request and expense waiting for a decision from someone else. A request counts as new when it's submitted, reopened, resubmitted after a rejection or a change to an approved one, or asks for different dates, hours or reason (`absences.requested_at`, `expenses.submitted_at`). Choosing one opens the absence requests or pending expenses.
-- **Everyone** sees decisions on their own requests from the last 14 days: absences approved or rejected, expenses approved, rejected (with the reason) or reimbursed, and by whom. Choosing one opens their absences or expenses.
+- **Administrators** see every absence request, expense and request to remove or lower an expense waiting for a decision from someone else. A request counts as new when it's submitted, reopened, resubmitted after a rejection or a change to an approved one, or asks for different dates, hours or reason (`absences.requested_at`, `expenses.submitted_at`). Choosing one opens the absence requests or pending expenses.
+- **Everyone** sees decisions on their own requests from the last 14 days: absences approved or rejected, expenses approved, rejected (with the reason) or reimbursed, requests to remove or lower an expense accepted or declined, and by whom. Choosing one opens their absences or expenses.
 
 Items newer than the last time the person opened the bell count as unread; opening it marks them read (`POST /api/orgs/:org/notifications/seen`, stored per roster entry in `notification_reads`).
 
@@ -164,6 +164,13 @@ Overtime is measured against the contract: the member's weekly hours are spread 
 ## Expenses
 
 Members submit an expense with date, amount, currency, a comment and an optional receipt (PDF, JPEG, PNG, WebP or HEIC, up to 10 MB; the type is checked from the file's content). Expenses go from *pending* to *approved* or *rejected* (with a reason) and then *reimbursed*. Only approved expenses can be marked reimbursed; a rejection can be reconsidered, and any decision can be reset to pending. Other steps answer 409. Editing a rejected expense sends it back for review. Members can also change an approved expense until it is reimbursed; any change to it sends it back for approval.
+
+Once an expense is approved, its owner can no longer remove it directly. Instead they **request** a change (`POST /api/orgs/:org/expenses/:id/requests`, withdrawn with `DELETE …/requests/:requestId`), and an administrator accepts or declines it with a reason (`POST …/requests/:requestId/decision`). One request at a time per expense:
+
+- **Approved, not yet paid**: a request to remove it. The expense stays payable until the request is accepted, which deletes it.
+- **Reimbursed**: a request to remove it or lower its amount. Accepting records what the person **owes back** (the whole amount still claimed, or the difference). The expense stays reimbursed, with the amount it was paid out, and can't be reset, deleted or have its amount or currency changed while money is owed back on it.
+
+What someone owes back is subtracted from their next transfer in the same currency in the payment file (a transfer that would drop to zero is left out), and settled oldest first when the expenses in it are marked reimbursed. If it can't be offset, an administrator marks it repaid once the money comes back (`POST …/repayments/:repaymentId/repaid`). DATEV, XBRL GL and journal exports book each amount owed back as a reversing posting (debit the payable account, credit the expense account) on the day the request was accepted. Requests and their decisions appear in the [notifications](#notifications).
 
 Administrators choose the currencies members can pick under *Settings* (`PUT /api/orgs/:org/finance/currencies`): CHF, EUR, USD and GBP to start with, plus any other ISO 4217 currency they add. One of them is the default, pre-selected for new expenses. Expenses keep their currency when it's later removed from the list.
 

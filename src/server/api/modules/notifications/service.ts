@@ -8,6 +8,7 @@ import type {
 import { db } from "../../../db/connection";
 import {
   absences,
+  expenseChangeRequests,
   expenses,
   notificationReads,
   teamMembers,
@@ -74,6 +75,105 @@ function expenseItem(
       reviewNote: expense.reviewNote,
     },
   };
+}
+
+type ChangeRow = typeof expenseChangeRequests.$inferSelect;
+
+/** A request to remove or lower an expense, or the decision on it. */
+function changeItem(
+  request: ChangeRow,
+  memberName: string,
+  reviewerName: string | null,
+): AppNotification {
+  const event =
+    request.status === "pending"
+      ? "requested"
+      : request.status === "accepted"
+        ? "approved"
+        : "rejected";
+  return {
+    kind: "expense",
+    key: `expense-request:${request.id}:${event}`,
+    id: request.expenseId ?? request.id,
+    event,
+    memberId: request.memberId,
+    memberName,
+    reviewerName,
+    at: (request.decidedAt ?? request.createdAt).toISOString(),
+    expense: {
+      date: request.expenseDate,
+      amountCents: request.expenseAmountCents,
+      currency: request.currency,
+      comment: request.comment,
+      reviewNote: "",
+    },
+    change: {
+      requestId: request.id,
+      kind: request.kind,
+      amountCents: request.amountCents,
+      reason: request.reason,
+      decisionNote: request.decisionNote,
+    },
+  };
+}
+
+/** Requests to remove or lower expenses, waiting for an administrator. */
+async function pendingChanges(
+  orgId: string,
+  viewer: Viewer,
+): Promise<AppNotification[]> {
+  if (!viewer.features.includes("expenses")) return [];
+  const rows = await db
+    .select({ request: expenseChangeRequests, memberName: teamMembers.name })
+    .from(expenseChangeRequests)
+    .innerJoin(teamMembers, eq(teamMembers.id, expenseChangeRequests.memberId))
+    .where(
+      and(
+        eq(expenseChangeRequests.organizationId, orgId),
+        eq(expenseChangeRequests.status, "pending"),
+        ne(expenseChangeRequests.memberId, viewer.teamMemberId),
+      ),
+    )
+    .orderBy(desc(expenseChangeRequests.createdAt))
+    .limit(LIMIT);
+  return rows.map(({ request, memberName }) =>
+    changeItem(request, memberName, null),
+  );
+}
+
+/** Recent decisions on the viewer's own requests to remove or lower expenses. */
+async function changeDecisions(
+  orgId: string,
+  viewer: Viewer,
+): Promise<AppNotification[]> {
+  if (!viewer.features.includes("expenses")) return [];
+  const since = new Date(Date.now() - DECISION_DAYS * 86_400_000);
+  const rows = await db
+    .select({
+      request: expenseChangeRequests,
+      memberName: teamMembers.name,
+      reviewerName: reviewers.name,
+    })
+    .from(expenseChangeRequests)
+    .innerJoin(teamMembers, eq(teamMembers.id, expenseChangeRequests.memberId))
+    .leftJoin(reviewers, eq(reviewers.id, expenseChangeRequests.decidedBy))
+    .where(
+      and(
+        eq(expenseChangeRequests.organizationId, orgId),
+        eq(expenseChangeRequests.memberId, viewer.teamMemberId),
+        inArray(expenseChangeRequests.status, ["accepted", "declined"]),
+        or(
+          isNull(expenseChangeRequests.decidedBy),
+          ne(expenseChangeRequests.decidedBy, viewer.teamMemberId),
+        ),
+        gte(expenseChangeRequests.decidedAt, since),
+      ),
+    )
+    .orderBy(desc(expenseChangeRequests.decidedAt))
+    .limit(LIMIT);
+  return rows.map(({ request, memberName, reviewerName }) =>
+    changeItem(request, memberName, reviewerName),
+  );
 }
 
 /** Absence requests and expenses from other people waiting for a decision. */
@@ -230,16 +330,19 @@ export async function listNotifications(
   orgId: string,
   viewer: Viewer,
 ): Promise<NotificationFeed> {
-  const [requests, decisions, [read]] = await Promise.all([
-    viewer.isAdmin ? pendingRequests(orgId, viewer) : [],
-    ownDecisions(orgId, viewer),
-    db
-      .select({ seenAt: notificationReads.seenAt })
-      .from(notificationReads)
-      .where(eq(notificationReads.memberId, viewer.teamMemberId)),
-  ]);
-  const items = [...requests, ...decisions].sort((left, right) =>
-    right.at.localeCompare(left.at),
+  const [requests, changes, decisions, changeOutcomes, [read]] =
+    await Promise.all([
+      viewer.isAdmin ? pendingRequests(orgId, viewer) : [],
+      viewer.isAdmin ? pendingChanges(orgId, viewer) : [],
+      ownDecisions(orgId, viewer),
+      changeDecisions(orgId, viewer),
+      db
+        .select({ seenAt: notificationReads.seenAt })
+        .from(notificationReads)
+        .where(eq(notificationReads.memberId, viewer.teamMemberId)),
+    ]);
+  const items = [...requests, ...changes, ...decisions, ...changeOutcomes].sort(
+    (left, right) => right.at.localeCompare(left.at),
   );
   return { items, seenAt: read?.seenAt.toISOString() ?? null };
 }
