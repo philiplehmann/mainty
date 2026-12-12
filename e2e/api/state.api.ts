@@ -576,6 +576,7 @@ test.describe("PUT /api/orgs/:org/state", { tag: "@api" }, () => {
         ...extra,
         accountLinked: false,
         role: "member",
+        avatarFileId: null,
       });
       expect(after.groups).toContainEqual(group);
       expect(after.tasks).toContainEqual(task);

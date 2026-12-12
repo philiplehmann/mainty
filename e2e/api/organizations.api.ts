@@ -43,6 +43,7 @@ test.describe("session and configuration", { tag: "@api" }, () => {
       id: org.id,
       name: "Session Org",
       slug: org.slug,
+      logoFileId: null,
       role: "member",
       teamMemberId: org.ids.member,
     });
@@ -173,6 +174,7 @@ test.describe("organizations", { tag: "@api" }, () => {
         id: org.id,
         name: "Organizations Org",
         slug: org.slug,
+        logoFileId: null,
         role: "admin",
         teamMemberId: org.ids.admin,
       });
