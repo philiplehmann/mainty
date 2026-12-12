@@ -23,4 +23,6 @@ COPY --from=build /app/dist/server ./server
 COPY --from=build /app/dist/client ./dist/client
 COPY --from=build /app/drizzle ./drizzle
 EXPOSE 3000
+# The official image ships an unprivileged "bun" user; the server needs no root.
+USER bun
 CMD ["bun", "server/api-listener.js"]

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./auth";
 
 // Regression tests for the findings of the 2026-11-30 security audit.
@@ -170,4 +170,76 @@ test("resetting the calendar link retires the old one", {
   await expect(field).not.toHaveValue(before);
   expect(await feedStatus(before)).toBe(404);
   expect(await feedStatus(await field.inputValue())).toBe(200);
+});
+
+test("absence notes stay private to the person and the administrators", {
+  tag: "@admin",
+}, async ({ browser }) => {
+  const orgApi = "/api/orgs/playwright-org";
+  const id = `private-note-${Date.now()}`;
+  const note = "Specialist appointment";
+  const notesFor = (page: Page) =>
+    page.evaluate(
+      async ({ path, absenceId }) => {
+        const response = await fetch(path);
+        const { state } = (await response.json()) as {
+          state: { absences: { id: string; note: string }[] };
+        };
+        return state.absences.find((absence) => absence.id === absenceId)?.note;
+      },
+      { path: `${orgApi}/state`, absenceId: id },
+    );
+
+  const admin = await browser.newPage();
+  await signIn(admin, "admin");
+  const created = await admin.evaluate(
+    async ({ path, absence }) =>
+      (
+        await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(absence),
+        })
+      ).status,
+    {
+      path: `${orgApi}/absences`,
+      absence: {
+        id,
+        memberId: "cover-member",
+        type: "other",
+        startDate: "2031-03-03",
+        endDate: "2031-03-03",
+        startTime: null,
+        endTime: null,
+        note,
+      },
+    },
+  );
+  expect(created).toBe(200);
+
+  const member = await browser.newPage();
+  await signIn(member, "member");
+  expect({
+    admin: await notesFor(admin),
+    member: await notesFor(member),
+  }).toEqual({ admin: note, member: "" });
+  await member.close();
+
+  await admin.evaluate(
+    (path) => fetch(path, { method: "DELETE" }),
+    `${orgApi}/absences/${id}`,
+  );
+  await admin.close();
+});
+
+test("pages may not be framed by other sites", {
+  tag: "@member",
+}, async ({ request }) => {
+  for (const path of ["/", "/api/config"]) {
+    const response = await request.get(path);
+    expect(response.headers()["x-frame-options"]).toBe("DENY");
+    expect(response.headers()["content-security-policy"]).toContain(
+      "frame-ancestors 'none'",
+    );
+  }
 });

@@ -37,6 +37,37 @@ async function persist(
   }
 }
 
+/**
+ * The plan as the viewer may see it. Absence notes are private to the person
+ * concerned and the administrators; everyone else gets them blanked.
+ */
+export function stateForViewer(
+  state: MaintenanceState,
+  viewer: Pick<Viewer, "isAdmin" | "teamMemberId">,
+): MaintenanceState {
+  if (viewer.isAdmin) return state;
+  return {
+    ...state,
+    absences: state.absences.map((absence) =>
+      absence.memberId === viewer.teamMemberId || !absence.note
+        ? absence
+        : { ...absence, note: "" },
+    ),
+  };
+}
+
+/** A change result with its state limited to what the viewer may see. */
+export function resultForViewer(
+  result: ChangeResult,
+  viewer: Pick<Viewer, "isAdmin" | "teamMemberId">,
+): ChangeResult {
+  if (result.status !== 200 && result.status !== 409) return result;
+  return {
+    ...result,
+    body: { ...result.body, state: stateForViewer(result.body.state, viewer) },
+  };
+}
+
 /** The viewer as the author of a change. */
 export function actorOf(viewer: Pick<Viewer, "userId" | "name">): Actor {
   return { userId: viewer.userId, name: viewer.name };

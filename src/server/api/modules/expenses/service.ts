@@ -165,7 +165,8 @@ async function storeReceipt(
       415,
       "Upload the receipt as a PDF, JPEG, PNG, WebP or HEIC file.",
     );
-  const key = `${orgId}/expenses/${expenseId}/${crypto.randomUUID()}`;
+  // The expense ID may come from the client; encode it so it stays one key segment.
+  const key = `${orgId}/expenses/${encodeURIComponent(expenseId)}/${crypto.randomUUID()}`;
   await storage.write(key, bytes, { type });
   return {
     receiptKey: key,
