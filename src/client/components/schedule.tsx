@@ -44,11 +44,6 @@ import {
   SectionHeading,
 } from "./ui";
 
-/**
- * A date range: type the dates, or click the first and last day in the
- * calendar. Submits as `startDate` and `endDate`.
- */
-
 /** The days a month calendar shows: whole weeks, Monday to Sunday. */
 function monthGrid(month: string): string[] {
   const nextMonth = addMonthsISO(month, 1);
@@ -61,6 +56,11 @@ function monthGrid(month: string): string[] {
     days.push(date);
   return days;
 }
+
+/**
+ * A date range: type the dates, or click the first and last day in the
+ * calendar. Submits as `startDate` and `endDate`.
+ */
 export function DateRangePicker({
   startDate,
   endDate,
