@@ -290,6 +290,8 @@ Pages are built only from the component library in `src/client/components/ui/` (
 - Forms use `FormGrid` with `Field`/`FieldGroup` around `Input`, `Select`, `Textarea`, `Checkbox` and friends, and end in `FormActions`; dialogs are `Modal`s.
 - Screens outside an organization (sign-in, organization picker, not found) use `CenteredCard`.
 
+Forms are [TanStack Form](https://tanstack.com/form) forms built with `useAppForm` from `src/client/lib/app-form.tsx`, whose field components (`TextField`, `SelectField`, `CheckboxField`, …) bind the library's controls to the form. Values live in typed form state; a pure `xFromForm(values)` builds the request body, and `schemaValidator` checks that body against the route's shared schema (see "API contract") plus the form's own rules (`check`), so each field shows the server's rules under it once the user left it or tried to submit. Use `<form noValidate onSubmit={submitForm(form)}>` rather than HTML `required`/`maxLength`; `submitForm` re-checks before submitting and ignores double submits. Custom controls (pickers, ranges) are wired with `form.Field` and show errors with `shownError`.
+
 Add a component to the library when a pattern repeats instead of styling raw elements in a page; only purpose-built widgets such as the calendar day cells and the plan's day columns style their own markup.
 
 ## Routing

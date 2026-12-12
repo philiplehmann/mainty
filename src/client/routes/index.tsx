@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useState } from "react";
 import type { OrganizationSummary } from "../../shared/types";
 import {
   Badge,
@@ -8,7 +7,6 @@ import {
   CardLink,
   CenteredCard,
   FieldWithAction,
-  FormError,
   FormGrid,
   Hint,
   Icon,
@@ -17,6 +15,7 @@ import {
   PageMessage,
 } from "../components/ui";
 import { createOrganization, fileUrl } from "../lib/api";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { sessionQuery } from "../lib/queries";
 import { roleLabels } from "../org/format";
 import { SignInPage } from "../SignInPage";
@@ -64,6 +63,10 @@ function IndexPage() {
   );
 }
 
+function organizationFromForm(values: { name: string }) {
+  return { name: values.name.trim() };
+}
+
 function OrganizationPicker({
   email,
   organizations,
@@ -73,7 +76,6 @@ function OrganizationPicker({
 }) {
   const queryClient = useQueryClient();
   const navigate = Route.useNavigate();
-  const [name, setName] = useState("");
   const create = useMutation({
     mutationFn: createOrganization,
     onSuccess: async ({ organization }) => {
@@ -83,6 +85,19 @@ function OrganizationPicker({
         params: { slug: organization.slug },
       });
     },
+  });
+  const form = useAppForm({
+    defaultValues: { name: "" },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.OrganizationModel.name,
+        organizationFromForm,
+        // The field has no room for an error; show it on the form's line.
+        { fields: { name: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => create.mutate(organizationFromForm(value).name),
   });
   return (
     <CenteredCard title="Choose an organization" width="md">
@@ -117,41 +132,46 @@ function OrganizationPicker({
       )}
       <form
         className="border-t border-stone-100 pt-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const trimmed = name.trim();
-          if (trimmed) create.mutate(trimmed);
-        }}
+        noValidate
+        onSubmit={submitForm(form)}
       >
         <FormGrid>
-          <FieldWithAction
-            label="New organization"
-            hint="You become its owner and can invite others by adding their email to the team."
-            action={
-              <Button
-                variant="primary"
-                type="submit"
-                disabled={create.isPending}
+          <form.Field name="name">
+            {(field) => (
+              <FieldWithAction
+                label="New organization"
+                hint="You become its owner and can invite others by adding their email to the team."
+                action={
+                  <form.AppForm>
+                    <form.SubmitButton disabled={create.isPending}>
+                      Create
+                    </form.SubmitButton>
+                  </form.AppForm>
+                }
               >
-                Create
-              </Button>
-            }
-          >
-            <Input
-              required
-              maxLength={100}
-              value={name}
-              onChange={(event) => setName(event.currentTarget.value)}
-              placeholder="e.g. Facilities Zurich"
+                <Input
+                  name="name"
+                  value={field.state.value}
+                  onChange={(event) =>
+                    field.handleChange(event.currentTarget.value)
+                  }
+                  onBlur={field.handleBlur}
+                  placeholder="e.g. Facilities Zurich"
+                />
+              </FieldWithAction>
+            )}
+          </form.Field>
+          <form.AppForm>
+            <form.FormErrors
+              error={
+                create.error
+                  ? create.error instanceof Error
+                    ? create.error.message
+                    : "The organization could not be created."
+                  : undefined
+              }
             />
-          </FieldWithAction>
-          {create.error && (
-            <FormError>
-              {create.error instanceof Error
-                ? create.error.message
-                : "The organization could not be created."}
-            </FormError>
-          )}
+          </form.AppForm>
         </FormGrid>
       </form>
       <div>

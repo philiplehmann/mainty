@@ -1,7 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
+import type { CurrencyChange } from "../../shared/api/finance";
 import { currencyCodes } from "../../shared/currency";
-import { formatIban } from "../../shared/iban";
+import {
+  BIC_PATTERN,
+  formatIban,
+  isQrIban,
+  isValidIban,
+  normalizeIban,
+} from "../../shared/iban";
 import type { FinanceSettings, PaymentDetails } from "../../shared/types";
 import {
   deletePaymentDetails,
@@ -11,7 +18,7 @@ import {
   saveFinanceSettings,
   savePaymentDetails,
 } from "../lib/api";
-import { optionalNumber, optionalText } from "../lib/form";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { keys } from "../lib/queries";
 import { useDirtyForm } from "../lib/unsaved";
 import { useOrg } from "../org/context";
@@ -21,18 +28,14 @@ import {
   Badge,
   Button,
   EmptyState,
-  Field,
   FieldWithAction,
   FormActions,
-  FormError,
   FormGrid,
   Hint,
   IconButton,
-  Input,
   Item,
   ItemList,
   Panel,
-  Select,
 } from "./ui";
 
 const months = Array.from({ length: 12 }, (_, index) =>
@@ -40,6 +43,33 @@ const months = Array.from({ length: 12 }, (_, index) =>
     new Date(Date.UTC(2026, index, 1)),
   ),
 );
+
+/** Text where empty means "not set". */
+function optional(value: string): string | null {
+  return value.trim() || null;
+}
+
+/** A number field where empty means "not set". */
+function optionalNumber(value: string): number | null {
+  return value.trim() ? Number(value) : null;
+}
+
+/** `owner` names whose account it is, as the server's message does. */
+function ibanError(value: string, owner: string): string | undefined {
+  const iban = normalizeIban(value);
+  if (!iban) return undefined;
+  if (!isValidIban(iban)) return `Enter a valid IBAN for ${owner}.`;
+  if (isQrIban(iban))
+    return "A QR-IBAN only takes QR-bill payments; enter the ordinary IBAN of the account.";
+  return undefined;
+}
+
+function bicError(value: string): string | undefined {
+  const bic = value.trim().toUpperCase();
+  return bic && !BIC_PATTERN.test(bic)
+    ? "Enter a valid BIC with 8 or 11 characters."
+    : undefined;
+}
 
 /**
  * Runs a form's save with a busy flag: a confirmation on success, the error
@@ -77,47 +107,24 @@ export function ExpenseCurrenciesPanel() {
   const enabled = viewer.organizationCurrencies;
   const addable = currencyCodes.filter((code) => !enabled.includes(code));
   // Reloads the viewer, which carries the currencies for every page.
-  const change = (
-    next: { currency?: string; currencies?: string[] },
-    message: string,
-  ) =>
+  const change = (next: CurrencyChange, message: string) =>
     void runMembershipChange(async () => {
       await saveCurrencySettings(org, next);
       return { state };
     }, message);
-  const formValue = (form: HTMLFormElement, name: string) =>
-    String(new FormData(form).get(name) ?? "");
   return (
     <Panel
       title="Expense currencies"
       subtitle="Members choose from these when they submit an expense. Existing expenses keep their currency."
     >
       <div className="grid gap-5">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const currency = formValue(event.currentTarget, "currency");
-            if (currency && currency !== viewer.organizationCurrency)
-              change({ currency }, `New expenses now default to ${currency}.`);
-          }}
-        >
-          <FieldWithAction
-            label="Default currency"
-            hint="Pre-selected for new expenses. Other amounts are previewed in it."
-            action={
-              <Button type="submit" disabled={saving}>
-                Change default
-              </Button>
-            }
-          >
-            <CurrencySelect
-              name="currency"
-              codes={enabled}
-              defaultValue={viewer.organizationCurrency}
-              key={viewer.organizationCurrency}
-            />
-          </FieldWithAction>
-        </form>
+        <DefaultCurrencyForm
+          key={viewer.organizationCurrency}
+          codes={enabled}
+          current={viewer.organizationCurrency}
+          saving={saving}
+          onChange={change}
+        />
         <ItemList label="Expense currencies">
           {enabled.map((code) => (
             <Item
@@ -149,14 +156,114 @@ export function ExpenseCurrenciesPanel() {
             </Item>
           ))}
         </ItemList>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const code = formValue(event.currentTarget, "add");
-            if (code && !enabled.includes(code))
-              change({ currencies: [...enabled, code] }, `${code} added.`);
-          }}
-        >
+        <AddCurrencyForm
+          key={enabled.join()}
+          enabled={enabled}
+          codes={addable}
+          saving={saving}
+          onChange={change}
+        />
+      </div>
+    </Panel>
+  );
+}
+
+interface CurrencyFormProps {
+  codes: readonly string[];
+  saving: boolean;
+  onChange: (next: CurrencyChange, message: string) => void;
+}
+
+function defaultCurrencyFromForm(values: { currency: string }): CurrencyChange {
+  return { currency: values.currency };
+}
+
+function DefaultCurrencyForm({
+  codes,
+  current,
+  saving,
+  onChange,
+}: CurrencyFormProps & { current: string }) {
+  const form = useAppForm({
+    defaultValues: { currency: current },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.FinanceModel.currencies,
+        defaultCurrencyFromForm,
+        { fields: { currency: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      if (value.currency !== current)
+        onChange(
+          defaultCurrencyFromForm(value),
+          `New expenses now default to ${value.currency}.`,
+        );
+    },
+  });
+  return (
+    <form noValidate onSubmit={submitForm(form)}>
+      <form.Field name="currency">
+        {(field) => (
+          <FieldWithAction
+            label="Default currency"
+            hint="Pre-selected for new expenses. Other amounts are previewed in it."
+            action={
+              <Button type="submit" disabled={saving}>
+                Change default
+              </Button>
+            }
+          >
+            <CurrencySelect
+              name={field.name}
+              codes={codes}
+              value={field.state.value}
+              onChange={(event) =>
+                field.handleChange(event.currentTarget.value)
+              }
+              onBlur={field.handleBlur}
+            />
+          </FieldWithAction>
+        )}
+      </form.Field>
+      <div className="mt-2 empty:hidden">
+        <form.AppForm>
+          <form.FormErrors />
+        </form.AppForm>
+      </div>
+    </form>
+  );
+}
+
+function AddCurrencyForm({
+  enabled,
+  codes,
+  saving,
+  onChange,
+}: CurrencyFormProps & { enabled: readonly string[] }) {
+  const addFromForm = (values: { add: string }): CurrencyChange => ({
+    currencies: values.add ? [...enabled, values.add] : [...enabled],
+  });
+  const form = useAppForm({
+    defaultValues: { add: codes[0] ?? "" },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.FinanceModel.currencies,
+        addFromForm,
+        { fields: { currencies: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      if (value.add && !enabled.includes(value.add))
+        onChange(addFromForm(value), `${value.add} added.`);
+    },
+  });
+  return (
+    <form noValidate onSubmit={submitForm(form)}>
+      <form.Field name="add">
+        {(field) => (
           <FieldWithAction
             label="Add a currency"
             action={
@@ -165,45 +272,72 @@ export function ExpenseCurrenciesPanel() {
               </Button>
             }
           >
-            <CurrencySelect name="add" codes={addable} key={enabled.join()} />
+            <CurrencySelect
+              name={field.name}
+              codes={codes}
+              value={field.state.value}
+              onChange={(event) =>
+                field.handleChange(event.currentTarget.value)
+              }
+              onBlur={field.handleBlur}
+            />
           </FieldWithAction>
-        </form>
+        )}
+      </form.Field>
+      <div className="mt-2 empty:hidden">
+        <form.AppForm>
+          <form.FormErrors />
+        </form.AppForm>
       </div>
-    </Panel>
+    </form>
   );
+}
+
+interface FinanceFormValues {
+  iban: string;
+  bic: string;
+  expenseAccount: string;
+  payableAccount: string;
+  fiscalYearStartMonth: string;
+  accountLength: string;
+  datevConsultant: string;
+  datevClient: string;
+}
+
+function financeValues(settings: FinanceSettings): FinanceFormValues {
+  return {
+    iban: settings.iban ? formatIban(settings.iban) : "",
+    bic: settings.bic ?? "",
+    expenseAccount: settings.expenseAccount ?? "",
+    payableAccount: settings.payableAccount ?? "",
+    fiscalYearStartMonth: String(settings.fiscalYearStartMonth),
+    accountLength: String(settings.accountLength),
+    datevConsultant: settings.datevConsultant?.toString() ?? "",
+    datevClient: settings.datevClient?.toString() ?? "",
+  };
+}
+
+function financeFromForm(values: FinanceFormValues): FinanceSettings {
+  return {
+    iban: optional(values.iban),
+    bic: optional(values.bic),
+    expenseAccount: optional(values.expenseAccount),
+    payableAccount: optional(values.payableAccount),
+    datevConsultant: optionalNumber(values.datevConsultant),
+    datevClient: optionalNumber(values.datevClient),
+    fiscalYearStartMonth: Number(values.fiscalYearStartMonth),
+    accountLength: Number(values.accountLength),
+  };
 }
 
 /** The organization's paying account and bookkeeping settings; administrators only. */
 export function FinanceSettingsPanel() {
   const { org } = useOrg();
-  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["finance", org],
     queryFn: () => fetchFinanceSettings(org),
   });
-  const { busy, error, dirty, formProps, save } = useSaving();
   const settings = query.data?.settings;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const next: FinanceSettings = {
-      iban: optionalText(data, "iban"),
-      bic: optionalText(data, "bic"),
-      expenseAccount: optionalText(data, "expenseAccount"),
-      payableAccount: optionalText(data, "payableAccount"),
-      datevConsultant: optionalNumber(data, "datevConsultant"),
-      datevClient: optionalNumber(data, "datevClient"),
-      fiscalYearStartMonth: Number(data.get("fiscalYearStartMonth")),
-      accountLength: Number(data.get("accountLength")),
-    };
-    void save(async () => {
-      const saved = await saveFinanceSettings(org, next);
-      queryClient.setQueryData(["finance", org], saved);
-      await queryClient.invalidateQueries({ queryKey: keys.audit(org) });
-    }, "Finance settings saved.");
-  }
-
   return (
     <Panel
       title="Finance"
@@ -212,107 +346,172 @@ export function FinanceSettingsPanel() {
       {!settings ? (
         <EmptyState>Loading finance settings…</EmptyState>
       ) : (
-        <form aria-label="Finance settings" onSubmit={submit} {...formProps}>
-          <FormGrid columns={2}>
-            <Field
-              label="Organization IBAN"
-              hint="The account reimbursements are paid from."
-            >
-              <Input
-                name="iban"
-                defaultValue={settings.iban ? formatIban(settings.iban) : ""}
-                placeholder="CH93 0076 2011 6238 5295 7"
-                autoComplete="off"
-              />
-            </Field>
-            <Field
-              label="Bank BIC"
-              hint="Recommended. Required for accounts outside Switzerland and Liechtenstein."
-            >
-              <Input
-                name="bic"
-                defaultValue={settings.bic ?? ""}
-                placeholder="UBSWCHZH80A"
-                maxLength={11}
-                autoComplete="off"
-              />
-            </Field>
-            <Field
-              label="Expense account"
-              hint="Debited with each expense, e.g. 6500 (Swiss KMU) or 4660 (SKR03)."
-            >
-              <Input
-                name="expenseAccount"
-                defaultValue={settings.expenseAccount ?? ""}
-                maxLength={20}
-              />
-            </Field>
-            <Field
-              label="Payable account"
-              hint="Credited: what the organization owes its people, e.g. 2030 or 1755."
-            >
-              <Input
-                name="payableAccount"
-                defaultValue={settings.payableAccount ?? ""}
-                maxLength={20}
-              />
-            </Field>
-            <Field label="Fiscal year starts in">
-              <Select
-                name="fiscalYearStartMonth"
-                defaultValue={settings.fiscalYearStartMonth}
-              >
-                {months.map((month, index) => (
-                  <option key={month} value={index + 1}>
-                    {month}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Account number length" hint="DATEV Sachkontenlänge.">
-              <Select
-                name="accountLength"
-                defaultValue={settings.accountLength}
-              >
-                {[4, 5, 6, 7, 8].map((length) => (
-                  <option key={length} value={length}>
-                    {length} digits
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="DATEV consultant number" hint="Beraternummer.">
-              <Input
-                name="datevConsultant"
-                type="number"
-                min={1001}
-                max={9999999}
-                defaultValue={settings.datevConsultant ?? ""}
-              />
-            </Field>
-            <Field label="DATEV client number" hint="Mandantennummer.">
-              <Input
-                name="datevClient"
-                type="number"
-                min={1}
-                max={99999}
-                defaultValue={settings.datevClient ?? ""}
-              />
-            </Field>
-            {error && <FormError>{error}</FormError>}
-            <FormActions>
-              {dirty && (
-                <Hint className="mr-auto self-center">Unsaved changes</Hint>
-              )}
-              <Button variant="primary" type="submit" disabled={busy}>
-                Save finance settings
-              </Button>
-            </FormActions>
-          </FormGrid>
-        </form>
+        <FinanceSettingsForm settings={settings} />
       )}
     </Panel>
   );
+}
+
+function FinanceSettingsForm({ settings }: { settings: FinanceSettings }) {
+  const { org } = useOrg();
+  const queryClient = useQueryClient();
+  const { busy, error, dirty, formProps, save } = useSaving();
+  const form = useAppForm({
+    defaultValues: financeValues(settings),
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.FinanceModel.settings,
+        financeFromForm,
+        {
+          check: (values) => ({
+            iban: ibanError(values.iban, "the organization's account"),
+            bic: bicError(values.bic),
+          }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) =>
+      save(async () => {
+        const saved = await saveFinanceSettings(org, financeFromForm(value));
+        queryClient.setQueryData(["finance", org], saved);
+        form.reset(financeValues(saved.settings));
+        await queryClient.invalidateQueries({ queryKey: keys.audit(org) });
+      }, "Finance settings saved."),
+  });
+
+  return (
+    <form
+      aria-label="Finance settings"
+      noValidate
+      onSubmit={submitForm(form)}
+      {...formProps}
+    >
+      <FormGrid columns={2}>
+        <form.AppField name="iban">
+          {(field) => (
+            <field.TextField
+              label="Organization IBAN"
+              hint="The account reimbursements are paid from."
+              placeholder="CH93 0076 2011 6238 5295 7"
+              autoComplete="off"
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="bic">
+          {(field) => (
+            <field.TextField
+              label="Bank BIC"
+              hint="Recommended. Required for accounts outside Switzerland and Liechtenstein."
+              placeholder="UBSWCHZH80A"
+              autoComplete="off"
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="expenseAccount">
+          {(field) => (
+            <field.TextField
+              label="Expense account"
+              hint="Debited with each expense, e.g. 6500 (Swiss KMU) or 4660 (SKR03)."
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="payableAccount">
+          {(field) => (
+            <field.TextField
+              label="Payable account"
+              hint="Credited: what the organization owes its people, e.g. 2030 or 1755."
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="fiscalYearStartMonth">
+          {(field) => (
+            <field.SelectField label="Fiscal year starts in">
+              {months.map((month, index) => (
+                <option key={month} value={index + 1}>
+                  {month}
+                </option>
+              ))}
+            </field.SelectField>
+          )}
+        </form.AppField>
+        <form.AppField name="accountLength">
+          {(field) => (
+            <field.SelectField
+              label="Account number length"
+              hint="DATEV Sachkontenlänge."
+            >
+              {[4, 5, 6, 7, 8].map((length) => (
+                <option key={length} value={length}>
+                  {length} digits
+                </option>
+              ))}
+            </field.SelectField>
+          )}
+        </form.AppField>
+        <form.AppField name="datevConsultant">
+          {(field) => (
+            <field.TextField
+              label="DATEV consultant number"
+              hint="Beraternummer."
+              type="number"
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="datevClient">
+          {(field) => (
+            <field.TextField
+              label="DATEV client number"
+              hint="Mandantennummer."
+              type="number"
+            />
+          )}
+        </form.AppField>
+        <form.AppForm>
+          <form.FormErrors error={error} />
+          <FormActions>
+            {dirty && (
+              <Hint className="mr-auto self-center">Unsaved changes</Hint>
+            )}
+            <form.SubmitButton disabled={busy}>
+              Save finance settings
+            </form.SubmitButton>
+          </FormActions>
+        </form.AppForm>
+      </FormGrid>
+    </form>
+  );
+}
+
+interface PaymentFormValues {
+  iban: string;
+  street: string;
+  postalCode: string;
+  town: string;
+  country: string;
+  bic: string;
+}
+
+function paymentValues(details: PaymentDetails | null): PaymentFormValues {
+  return {
+    iban: details ? formatIban(details.iban) : "",
+    street: details?.street ?? "",
+    postalCode: details?.postalCode ?? "",
+    town: details?.town ?? "",
+    country: details?.country ?? "CH",
+    bic: details?.bic ?? "",
+  };
+}
+
+function paymentFromForm(values: PaymentFormValues): PaymentDetails {
+  return {
+    iban: values.iban.trim(),
+    bic: optional(values.bic),
+    street: optional(values.street),
+    postalCode: optional(values.postalCode),
+    town: values.town.trim(),
+    country: values.country.trim().toUpperCase(),
+  };
 }
 
 /** Where a member's reimbursements go; the member and administrators only. */
@@ -324,34 +523,11 @@ export function PaymentDetailsPanel({
   name: string;
 }) {
   const { org, viewer } = useOrg();
-  const queryClient = useQueryClient();
-  const key = ["payment-details", org, memberId];
   const query = useQuery({
-    queryKey: key,
+    queryKey: ["payment-details", org, memberId],
     queryFn: () => fetchPaymentDetails(org, memberId),
   });
-  const { busy, error, formProps, save } = useSaving();
-  const details = query.data?.details;
   const own = memberId === viewer.teamMemberId;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const next: PaymentDetails = {
-      iban: optionalText(data, "iban") ?? "",
-      bic: optionalText(data, "bic"),
-      street: optionalText(data, "street"),
-      postalCode: optionalText(data, "postalCode"),
-      town: optionalText(data, "town") ?? "",
-      country: (optionalText(data, "country") ?? "").toUpperCase(),
-    };
-    void save(async () => {
-      const saved = await savePaymentDetails(org, memberId, next);
-      queryClient.setQueryData(key, saved);
-      await queryClient.invalidateQueries({ queryKey: keys.audit(org) });
-    }, "Bank details saved.");
-  }
-
   return (
     <Panel
       title="Bank details"
@@ -360,96 +536,144 @@ export function PaymentDetailsPanel({
       {query.isLoading ? (
         <EmptyState>Loading bank details…</EmptyState>
       ) : (
-        <form
-          aria-label="Bank details"
-          onSubmit={submit}
-          {...formProps}
-          key={details?.iban ?? "new"}
-        >
-          <FormGrid columns={2}>
-            <Field label="IBAN" wide>
-              <Input
-                name="iban"
-                required
-                defaultValue={details ? formatIban(details.iban) : ""}
-                autoComplete="off"
-              />
-            </Field>
-            <Field label="Street and number" wide>
-              <Input
-                name="street"
-                maxLength={70}
-                defaultValue={details?.street ?? ""}
-                autoComplete="street-address"
-              />
-            </Field>
-            <Field label="Postal code">
-              <Input
-                name="postalCode"
-                maxLength={16}
-                defaultValue={details?.postalCode ?? ""}
-                autoComplete="postal-code"
-              />
-            </Field>
-            <Field label="Town">
-              <Input
-                name="town"
-                required
-                maxLength={35}
-                defaultValue={details?.town ?? ""}
-                autoComplete="address-level2"
-              />
-            </Field>
-            <Field label="Country code" hint="Two letters, e.g. CH or DE.">
-              <Input
-                name="country"
-                required
-                pattern="[A-Za-z]{2}"
-                maxLength={2}
-                defaultValue={details?.country ?? "CH"}
-                autoComplete="country"
-              />
-            </Field>
-            <Field
-              label="BIC"
-              hint="Only for accounts abroad in other currencies."
-            >
-              <Input
-                name="bic"
-                maxLength={11}
-                defaultValue={details?.bic ?? ""}
-                autoComplete="off"
-              />
-            </Field>
-            {error && <FormError>{error}</FormError>}
-            <FormActions>
-              <Hint className="mr-auto self-center">
-                Swiss payment files need at least the town and country.
-              </Hint>
-              {details && (
-                <Button
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() =>
-                    window.confirm(
-                      `Remove ${own ? "your" : `${name}'s`} bank details?`,
-                    ) &&
-                    void save(async () => {
-                      await deletePaymentDetails(org, memberId);
-                      queryClient.setQueryData(key, { details: null });
-                    }, "Bank details removed.")
-                  }
-                >
-                  Remove
-                </Button>
-              )}
-              <Button variant="primary" type="submit" disabled={busy}>
-                Save bank details
-              </Button>
-            </FormActions>
-          </FormGrid>
-        </form>
+        <PaymentDetailsForm
+          key={memberId}
+          memberId={memberId}
+          name={name}
+          own={own}
+          details={query.data?.details ?? null}
+        />
       )}
     </Panel>
+  );
+}
+
+function PaymentDetailsForm({
+  memberId,
+  name,
+  own,
+  details,
+}: {
+  memberId: string;
+  name: string;
+  own: boolean;
+  details: PaymentDetails | null;
+}) {
+  const { org } = useOrg();
+  const queryClient = useQueryClient();
+  const key = ["payment-details", org, memberId];
+  const { busy, error, formProps, save } = useSaving();
+  const form = useAppForm({
+    defaultValues: paymentValues(details),
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.FinanceModel.paymentDetails,
+        paymentFromForm,
+        {
+          check: (values) => ({
+            iban: values.iban.trim()
+              ? ibanError(values.iban, name)
+              : "The IBAN is required.",
+            town: values.town.trim()
+              ? undefined
+              : "Enter the town: Swiss payment files require it from November 2026.",
+            bic: bicError(values.bic),
+          }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) =>
+      save(async () => {
+        const saved = await savePaymentDetails(
+          org,
+          memberId,
+          paymentFromForm(value),
+        );
+        queryClient.setQueryData(key, saved);
+        form.reset(paymentValues(saved.details));
+        await queryClient.invalidateQueries({ queryKey: keys.audit(org) });
+      }, "Bank details saved."),
+  });
+
+  return (
+    <form
+      aria-label="Bank details"
+      noValidate
+      onSubmit={submitForm(form)}
+      {...formProps}
+    >
+      <FormGrid columns={2}>
+        <form.AppField name="iban">
+          {(field) => <field.TextField label="IBAN" wide autoComplete="off" />}
+        </form.AppField>
+        <form.AppField name="street">
+          {(field) => (
+            <field.TextField
+              label="Street and number"
+              wide
+              autoComplete="street-address"
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="postalCode">
+          {(field) => (
+            <field.TextField label="Postal code" autoComplete="postal-code" />
+          )}
+        </form.AppField>
+        <form.AppField name="town">
+          {(field) => (
+            <field.TextField label="Town" autoComplete="address-level2" />
+          )}
+        </form.AppField>
+        <form.AppField name="country">
+          {(field) => (
+            <field.TextField
+              label="Country code"
+              hint="Two letters, e.g. CH or DE."
+              autoComplete="country"
+            />
+          )}
+        </form.AppField>
+        <form.AppField name="bic">
+          {(field) => (
+            <field.TextField
+              label="BIC"
+              hint="Only for accounts abroad in other currencies."
+              autoComplete="off"
+            />
+          )}
+        </form.AppField>
+        <form.AppForm>
+          <form.FormErrors error={error} />
+          <FormActions>
+            <Hint className="mr-auto self-center">
+              Swiss payment files need at least the town and country.
+            </Hint>
+            {details && (
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() =>
+                  window.confirm(
+                    `Remove ${own ? "your" : `${name}'s`} bank details?`,
+                  ) &&
+                  void save(async () => {
+                    await deletePaymentDetails(org, memberId);
+                    queryClient.setQueryData(key, { details: null });
+                    form.reset(paymentValues(null));
+                  }, "Bank details removed.")
+                }
+              >
+                Remove
+              </Button>
+            )}
+            <form.SubmitButton disabled={busy}>
+              Save bank details
+            </form.SubmitButton>
+          </FormActions>
+        </form.AppForm>
+      </FormGrid>
+    </form>
   );
 }

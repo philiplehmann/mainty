@@ -31,6 +31,22 @@ const { fieldContext, formContext, useFieldContext, useFormContext } =
   createFormHookContexts();
 
 /**
+ * A field's first error, once the user changed or left it, or tried to
+ * submit. Custom controls wired with `form.Field` use it to show errors like
+ * the built-in field components.
+ */
+export function shownError(
+  meta: { isTouched: boolean; isBlurred: boolean; errors: unknown[] },
+  submitted: boolean,
+): string | undefined {
+  const [first] = meta.errors;
+  return (meta.isTouched || meta.isBlurred || submitted) &&
+    typeof first === "string"
+    ? first
+    : undefined;
+}
+
+/**
  * The field's first error, once the user left it or tried to submit, and the
  * props that tie it to the control.
  */
@@ -42,9 +58,8 @@ function useVisibleError() {
   );
   const errorId = `${useId()}-error`;
   const { isBlurred, errors } = field.state.meta;
-  const [first] = errors;
-  const error =
-    (isBlurred || submitted) && typeof first === "string" ? first : undefined;
+  // Typed text shows its error only after leaving the field, not mid-word.
+  const error = shownError({ isTouched: false, isBlurred, errors }, submitted);
   return {
     error,
     errorId,
@@ -173,21 +188,23 @@ function CheckboxField(
   );
 }
 
-/** The primary button; disabled while the form submits. */
+/** The submit button (primary unless `variant` says otherwise); disabled while the form submits. */
 function SubmitButton({
   children,
   disabled,
   icon,
+  variant = "primary",
 }: {
   children: ReactNode;
   disabled?: boolean;
   icon?: ComponentProps<typeof Button>["icon"];
+  variant?: ComponentProps<typeof Button>["variant"];
 }) {
   const form = useFormContext();
   const submitting = useStore(form.store, (state) => state.isSubmitting);
   return (
     <Button
-      variant="primary"
+      variant={variant}
       type="submit"
       icon={icon}
       disabled={disabled || submitting}
@@ -225,12 +242,22 @@ export function submitForm(form: {
   return (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    // The check waits out the debounce before the form counts as submitting,
+    // so a double-click would otherwise submit twice.
+    if (pendingSubmits.has(form)) return;
+    pendingSubmits.add(form);
     void (async () => {
-      await form.validate("change");
-      await form.handleSubmit();
+      try {
+        await form.validate("change");
+        await form.handleSubmit();
+      } finally {
+        pendingSubmits.delete(form);
+      }
     })();
   };
 }
+
+const pendingSubmits = new WeakSet<object>();
 
 export const { useAppForm } = createFormHook({
   fieldContext,
@@ -256,20 +283,40 @@ export function schemaValidator<V>(
     check?: (values: V) => Errors;
   } = {},
 ) {
-  return async ({ value }: { value: V }) => {
-    let schemaErrors: Errors = {};
+  return async ({
+    value,
+    formApi,
+  }: {
+    value: V;
+    formApi?: { fieldInfo: Partial<Record<string, { instance: unknown }>> };
+  }): Promise<
+    { form: string | undefined; fields: Record<string, string> } | undefined
+  > => {
+    let schemaErrors: Record<string, string> = {};
     try {
       const { fieldErrors, models } = await import("./validation");
       schemaErrors = fieldErrors(pick(models), toBody(value), options.fields);
     } catch {
       // The chunk can't load after a deploy; the server still validates.
     }
-    const errors = { ...schemaErrors, ...options.check?.(value) };
-    const { "": form, ...fields } = Object.fromEntries(
-      Object.entries(errors).filter((entry): entry is [string, string] =>
-        Boolean(entry[1]),
-      ),
+    // A check that finds nothing wrong (undefined) keeps the schema's error.
+    const checked = Object.entries(options.check?.(value) ?? {}).filter(
+      (entry): entry is [string, string] => Boolean(entry[1]),
     );
+    const merged: Record<string, string> = {
+      ...schemaErrors,
+      ...Object.fromEntries(checked),
+    };
+    // An error on a property the form doesn't render (like a member's
+    // schedule on the details form) would block saving with nothing shown;
+    // it goes on the form's error line instead.
+    const fields: Record<string, string> = {};
+    let form: string | undefined = merged[""];
+    for (const [name, error] of Object.entries(merged)) {
+      if (!name) continue;
+      if (!formApi || formApi.fieldInfo[name]?.instance) fields[name] = error;
+      else form ??= error;
+    }
     if (!form && Object.keys(fields).length === 0) return undefined;
     return { form, fields };
   };

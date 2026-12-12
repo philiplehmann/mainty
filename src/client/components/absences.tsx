@@ -1,3 +1,4 @@
+import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -7,6 +8,7 @@ import {
   absenceTypeLabel,
   absenceTypes,
   vacationDaysUsed,
+  validateWindow,
 } from "../../shared/availability";
 import { canManageMember } from "../../shared/permissions";
 import {
@@ -16,7 +18,6 @@ import {
   type AbsenceType,
   absenceStatusValues,
   type MaintenanceState,
-  type Viewer,
 } from "../../shared/types";
 import {
   fetchAbsenceMessages,
@@ -25,6 +26,12 @@ import {
   reviewAbsence,
   sendChange,
 } from "../lib/api";
+import {
+  schemaValidator,
+  shownError,
+  submitForm,
+  useAppForm,
+} from "../lib/app-form";
 import { useUnsavedChangesGuard } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
@@ -48,18 +55,15 @@ import {
   EmptyState,
   Field,
   FormActions,
-  FormError,
   FormGrid,
   formatDate,
   Hint,
   IconButton,
-  Input,
   ListSection,
   MessageBubble,
   MessageList,
   Modal,
   Notice,
-  Select,
   Stack,
   StaticValue,
   Textarea,
@@ -148,6 +152,57 @@ function confirmVacationLimit(
   return true;
 }
 
+interface AbsenceFormValues {
+  memberId: string;
+  type: AbsenceType;
+  startDate: string;
+  endDate: string;
+  startTime: string | null;
+  endTime: string | null;
+  note: string;
+}
+
+function absenceFromForm(id: string, values: AbsenceFormValues): AbsenceInput {
+  return { id, ...values, note: values.note.trim() };
+}
+
+function absenceFormErrors(values: AbsenceFormValues) {
+  const errors: Record<string, string> = {};
+  // Hours, when set, apply to every date in the range.
+  const hours = validateWindow(values, "The absence");
+  if (hours) errors.endTime = hours;
+  if (values.endDate < values.startDate)
+    errors.endDate = "The absence end date must be on or after its start date.";
+  if (!values.memberId)
+    errors[""] = "Link a team member account before recording an absence.";
+  return errors;
+}
+
+/** The first error of `fields`, once one was changed or the form submitted. */
+function FieldsError({
+  fields,
+  submitted,
+}: {
+  fields: {
+    state: {
+      meta: { isTouched: boolean; isBlurred: boolean; errors: unknown[] };
+    };
+  }[];
+  submitted: boolean;
+}) {
+  const error = fields
+    .map((field) => shownError(field.state.meta, submitted))
+    .find(Boolean);
+  return error ? (
+    <span
+      role="alert"
+      className="mt-1.5 block text-[11px] font-semibold leading-5 text-red-700"
+    >
+      {error}
+    </span>
+  ) : null;
+}
+
 /**
  * Records a new absence or edits one. Without `absence` and `memberId`,
  * administrators choose the person.
@@ -166,6 +221,68 @@ export function AbsenceEditor({
   const fixedId = absence?.memberId ?? memberId;
   const ownRequest = !viewer.isAdmin;
   const members = activeMembers(state);
+  const options =
+    absence && !members.some((person) => person.id === absence.memberId)
+      ? [...members, { id: absence.memberId, name: "Inactive member" }]
+      : members;
+  const [id] = useState(() => absence?.id ?? idFor("absence"));
+  const form = useAppForm({
+    defaultValues: {
+      memberId: viewer.isAdmin
+        ? (fixedId ?? options[0]?.id ?? "")
+        : viewer.teamMemberId,
+      type: absence?.type ?? "vacation",
+      startDate: absence?.startDate ?? today,
+      endDate: absence?.endDate ?? today,
+      startTime: absence?.startTime ?? null,
+      endTime: absence?.endTime ?? null,
+      note: absence?.note ?? "",
+    } as AbsenceFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.AbsenceModel.absence,
+        (values: AbsenceFormValues) => absenceFromForm(id, values),
+        { check: absenceFormErrors },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: async ({ value }) => {
+      setError("");
+      const input = absenceFromForm(id, value);
+      if (!confirmVacationLimit(state, input)) return;
+      const saved = await run(
+        () =>
+          absence
+            ? sendChange(
+                orgPath(org, `/absences/${encodeURIComponent(absence.id)}`),
+                "PUT",
+                input,
+                (m) => m.AbsenceModel.absence,
+              )
+            : sendChange(
+                orgPath(org, "/absences"),
+                "POST",
+                input,
+                (m) => m.AbsenceModel.absence,
+              ),
+        absence
+          ? "Absence updated."
+          : ownRequest
+            ? "Absence requested; an administrator will review it."
+            : "Absence recorded.",
+        { onError: setError },
+      );
+      if (saved) onClose();
+    },
+  });
+  const submitted = useStore(
+    form.store,
+    (formState) => formState.submissionAttempts > 0,
+  );
+  const spansDays = useStore(
+    form.store,
+    (formState) => formState.values.endDate > formState.values.startDate,
+  );
   if (!members.length && !absence)
     return (
       <Modal
@@ -194,74 +311,119 @@ export function AbsenceEditor({
       }
       onClose={onClose}
     >
-      <form
-        className="absence-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const input = readAbsenceForm(
-            new FormData(event.currentTarget),
-            absence?.id ?? idFor("absence"),
-            viewer,
-          );
-          setError("");
-          if (typeof input === "string") {
-            setError(input);
-            return;
-          }
-          if (!confirmVacationLimit(state, input)) return;
-          void run(
-            () =>
-              absence
-                ? sendChange(
-                    orgPath(org, `/absences/${encodeURIComponent(absence.id)}`),
-                    "PUT",
-                    input,
-                    (m) => m.AbsenceModel.absence,
-                  )
-                : sendChange(
-                    orgPath(org, "/absences"),
-                    "POST",
-                    input,
-                    (m) => m.AbsenceModel.absence,
-                  ),
-            absence
-              ? "Absence updated."
-              : ownRequest
-                ? "Absence requested; an administrator will review it."
-                : "Absence recorded.",
-            { onError: setError },
-          ).then((saved) => saved && onClose());
-        }}
-      >
+      <form className="absence-form" noValidate onSubmit={submitForm(form)}>
         <FormGrid columns={2}>
-          <AbsenceFields
-            members={members}
-            viewer={viewer}
-            today={today}
-            absence={absence}
-            fixedMember={
-              fixedId
-                ? { id: fixedId, name: plainName(state, fixedId) }
-                : undefined
-            }
-          />
+          {fixedId || !viewer.isAdmin ? (
+            <Field label="Person">
+              <StaticValue>
+                {fixedId ? plainName(state, fixedId) : viewer.name}
+                <input
+                  type="hidden"
+                  name="memberId"
+                  value={fixedId ?? viewer.teamMemberId}
+                />
+              </StaticValue>
+            </Field>
+          ) : (
+            <form.AppField name="memberId">
+              {(field) => (
+                <field.SelectField label="Person">
+                  {options.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name}
+                    </option>
+                  ))}
+                </field.SelectField>
+              )}
+            </form.AppField>
+          )}
+          <form.AppField name="type">
+            {(field) => (
+              <field.SelectField label="Reason">
+                {absenceTypes.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </field.SelectField>
+            )}
+          </form.AppField>
+          <form.Field name="startDate">
+            {(start) => (
+              <form.Field name="endDate">
+                {(end) => (
+                  <div className="col-span-2">
+                    <DateRangePicker
+                      startDate={start.state.value}
+                      endDate={end.state.value}
+                      today={today}
+                      onChange={(range) => {
+                        start.handleChange(range.startDate);
+                        end.handleChange(range.endDate);
+                      }}
+                    />
+                    <FieldsError fields={[start, end]} submitted={submitted} />
+                  </div>
+                )}
+              </form.Field>
+            )}
+          </form.Field>
+          <form.Field name="startTime">
+            {(start) => (
+              <form.Field name="endTime">
+                {(end) => (
+                  <div className="col-span-2">
+                    <TimeRangeFields
+                      startTime={start.state.value}
+                      endTime={end.state.value}
+                      startLabel="Away from"
+                      endLabel="Back at"
+                      allDayLabel="All day"
+                      onChange={(range) => {
+                        start.handleChange(range.startTime);
+                        end.handleChange(range.endTime);
+                      }}
+                    />
+                    <FieldsError fields={[start, end]} submitted={submitted} />
+                    {(start.state.value !== null || end.state.value !== null) &&
+                      spansDays && (
+                        <Hint className="mt-1.5">
+                          These hours apply to each day in the range.
+                        </Hint>
+                      )}
+                  </div>
+                )}
+              </form.Field>
+            )}
+          </form.Field>
+          <form.AppField name="note">
+            {(field) => (
+              <field.TextField
+                label="Note (optional)"
+                wide
+                placeholder="Destination, doctor's note received…"
+              />
+            )}
+          </form.AppField>
           {absence && ownRequest && absence.status !== "pending" && (
             <Notice tone="warning">
               Changing the dates, hours or reason sends this absence back for
               approval.
             </Notice>
           )}
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              {absence
-                ? "Save absence"
-                : ownRequest
-                  ? "Send request"
-                  : "Add absence"}
-            </Button>
-          </FormActions>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onClose}>Cancel</Button>
+              <form.SubmitButton disabled={saving}>
+                {absence
+                  ? "Save absence"
+                  : ownRequest
+                    ? "Send request"
+                    : "Add absence"}
+              </form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>
@@ -277,11 +439,8 @@ function MessageThread({
 }) {
   const { org, viewer, state, saving, run } = useOrg();
   const queryClient = useQueryClient();
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const owner = memberName(state, absence.memberId);
-  useUnsavedChangesGuard(() => text.trim() !== "");
 
   async function refresh() {
     await queryClient.invalidateQueries({
@@ -289,23 +448,34 @@ function MessageThread({
     });
   }
 
-  async function send() {
-    const body = text.trim();
-    if (!body) return;
-    setSending(true);
-    setError("");
-    try {
-      await postAbsenceMessage(org, absence.id, body);
-      setText("");
-      await refresh();
-    } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "The message wasn't sent.",
-      );
-    } finally {
-      setSending(false);
-    }
-  }
+  const form = useAppForm({
+    defaultValues: { body: "" },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.AbsenceModel.message,
+        ({ body }: { body: string }) => ({ body: body.trim() }),
+        { fields: { body: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: async ({ value, formApi }) => {
+      setError("");
+      try {
+        await postAbsenceMessage(org, absence.id, value.body.trim());
+        formApi.reset();
+        await refresh();
+      } catch (failure) {
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "The message wasn't sent.",
+        );
+      }
+    },
+  });
+  const text = useStore(form.store, (formState) => formState.values.body);
+  const sending = useStore(form.store, (formState) => formState.isSubmitting);
+  useUnsavedChangesGuard(() => form.state.values.body.trim() !== "");
 
   async function decide(status: AbsenceStatus) {
     const message = text.trim();
@@ -320,7 +490,7 @@ function MessageThread({
       { onError: setError },
     );
     if (saved) {
-      setText("");
+      form.reset();
       if (message) await refresh();
     }
   }
@@ -348,27 +518,31 @@ function MessageThread({
             : "Ask the administrators a question about this absence."}
         </Hint>
       )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
-      >
+      <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
-          <Textarea
-            value={text}
-            onChange={(event) => setText(event.currentTarget.value)}
-            maxLength={1000}
-            rows={2}
-            aria-label="Message"
-            placeholder={
-              viewer.isAdmin
-                ? `Message to ${owner} (sent with a decision, too)`
-                : "Message to the administrators"
-            }
-            className="text-xs"
-          />
-          {error && <FormError>{error}</FormError>}
+          <form.Field name="body">
+            {(field) => (
+              <Textarea
+                name={field.name}
+                value={field.state.value}
+                onChange={(event) =>
+                  field.handleChange(event.currentTarget.value)
+                }
+                onBlur={field.handleBlur}
+                rows={2}
+                aria-label="Message"
+                placeholder={
+                  viewer.isAdmin
+                    ? `Message to ${owner} (sent with a decision, too)`
+                    : "Message to the administrators"
+                }
+                className="text-xs"
+              />
+            )}
+          </form.Field>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+          </form.AppForm>
           <FormActions divider={false}>
             <Button
               type="submit"
@@ -632,139 +806,6 @@ export function AbsenceList({
           onClose={() => setEditing(null)}
         />
       )}
-    </>
-  );
-}
-
-function readAbsenceForm(
-  data: FormData,
-  id: string,
-  viewer: Viewer,
-): AbsenceInput | string {
-  const startDate = String(data.get("startDate") ?? "");
-  const startTime = String(data.get("startTime") ?? "") || null;
-  const endTime = String(data.get("endTime") ?? "") || null;
-  // Hours, when set, apply to every date in the range.
-  const endDate = String(data.get("endDate") ?? "");
-  if (startTime && endTime && endTime <= startTime)
-    return "The absence must end after it starts.";
-  if (endDate < startDate)
-    return "The absence end date must be on or after its start date.";
-  const memberId = viewer.isAdmin
-    ? String(data.get("memberId") ?? "")
-    : viewer.teamMemberId;
-  if (!memberId)
-    return "Link a team member account before recording an absence.";
-  return {
-    id,
-    memberId,
-    type: String(data.get("type") ?? "other") as AbsenceType,
-    startDate,
-    endDate,
-    startTime,
-    endTime,
-    note: String(data.get("note") ?? "").trim(),
-  };
-}
-
-function AbsenceFields({
-  members,
-  viewer,
-  today,
-  absence,
-  fixedMember,
-}: {
-  members: MaintenanceState["team"];
-  viewer: Viewer;
-  today: string;
-  absence?: Absence;
-  /** Records the absence for this person, without a choice. */
-  fixedMember?: { id: string; name: string };
-}) {
-  const [hours, setHours] = useState({
-    startTime: absence?.startTime ?? null,
-    endTime: absence?.endTime ?? null,
-  });
-  const partial = hours.startTime !== null || hours.endTime !== null;
-  const [dates, setDates] = useState({
-    startDate: absence?.startDate ?? today,
-    endDate: absence?.endDate ?? today,
-  });
-  const options =
-    absence && !members.some((person) => person.id === absence.memberId)
-      ? [
-          ...members,
-          {
-            id: absence.memberId,
-            name: "Inactive member",
-          } as (typeof members)[number],
-        ]
-      : members;
-  return (
-    <>
-      <Field label="Person">
-        {fixedMember ? (
-          <StaticValue>
-            {fixedMember.name}
-            <input type="hidden" name="memberId" value={fixedMember.id} />
-          </StaticValue>
-        ) : viewer.isAdmin ? (
-          <Select name="memberId" required defaultValue={absence?.memberId}>
-            {options.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}
-              </option>
-            ))}
-          </Select>
-        ) : (
-          <StaticValue>
-            {viewer.name}
-            <input type="hidden" name="memberId" value={viewer.teamMemberId} />
-          </StaticValue>
-        )}
-      </Field>
-      <Field label="Reason">
-        <Select name="type" required defaultValue={absence?.type ?? "vacation"}>
-          {absenceTypes.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <div className="col-span-2">
-        <DateRangePicker
-          startDate={dates.startDate}
-          endDate={dates.endDate}
-          today={today}
-          onChange={setDates}
-        />
-      </div>
-      <div className="col-span-2">
-        <TimeRangeFields
-          startTime={hours.startTime}
-          endTime={hours.endTime}
-          startLabel="Away from"
-          endLabel="Back at"
-          allDayLabel="All day"
-          onChange={setHours}
-        />
-        {partial && dates.endDate > dates.startDate && (
-          <Hint className="mt-1.5">
-            These hours apply to each day in the range.
-          </Hint>
-        )}
-        <input type="hidden" name="startTime" value={hours.startTime ?? ""} />
-        <input type="hidden" name="endTime" value={hours.endTime ?? ""} />
-      </div>
-      <Field label="Note (optional)" wide>
-        <Input
-          name="note"
-          maxLength={180}
-          defaultValue={absence?.note ?? ""}
-          placeholder="Destination, doctor's note received…"
-        />
-      </Field>
     </>
   );
 }

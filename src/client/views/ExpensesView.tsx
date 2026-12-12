@@ -1,8 +1,12 @@
+import { useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
+import type {
+  ExpenseReportQuery,
+  ExpenseReview,
+} from "../../shared/api/expenses";
 import {
-  AMOUNT_PATTERN,
   claimedCents,
   type ExchangeRates,
   previewInBase,
@@ -38,27 +42,22 @@ import {
   Card,
   CardFooter,
   CardHeader,
-  Checkbox,
   Columns,
   EmptyState,
   Field,
   FileInput,
   FilterTabs,
   FormActions,
-  FormError,
   FormGrid,
   formatDate,
   Hint,
   IconButton,
-  Input,
   Modal,
   PageHeader,
   Panel,
-  Select,
   Stack,
   Stat,
   StatGrid,
-  Textarea,
   type Tone,
 } from "../components/ui";
 import {
@@ -74,6 +73,12 @@ import {
   saveExpense,
   withdrawExpenseRequest,
 } from "../lib/api";
+import {
+  schemaValidator,
+  shownError,
+  submitForm,
+  useAppForm,
+} from "../lib/app-form";
 import { downloadBlob } from "../lib/csv";
 import { keys } from "../lib/queries";
 import { useDirtyForm } from "../lib/unsaved";
@@ -94,15 +99,40 @@ function formatBytes(bytes: number): string {
     : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** Drops an empty file input so the server doesn't see an empty upload. */
-function formDataWithoutEmptyFile(form: HTMLFormElement): FormData {
-  const data = new FormData(form);
-  const file = data.get("receipt");
-  if (!(file instanceof File) || file.size === 0) data.delete("receipt");
+interface ExpenseFormValues {
+  memberId: string;
+  date: string;
+  amount: string;
+  currency: string;
+  comment: string;
+  receipt: File | null;
+  removeReceipt: boolean;
+}
+
+/** The form's text fields, which the shared form schema checks. */
+function expenseFromForm(values: ExpenseFormValues): Record<string, string> {
+  return {
+    ...(values.memberId ? { memberId: values.memberId } : {}),
+    date: values.date,
+    amount: values.amount.trim(),
+    currency: values.currency,
+    comment: values.comment.trim(),
+    ...(values.removeReceipt ? { removeReceipt: "true" } : {}),
+  };
+}
+
+/** The multipart body: the text fields plus the receipt, unless it's empty. */
+function expenseData(values: ExpenseFormValues): FormData {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(expenseFromForm(values)))
+    data.set(key, value);
+  if (values.receipt && values.receipt.size > 0)
+    data.set("receipt", values.receipt);
   return data;
 }
 
-function ExpenseFields({
+function ExpenseForm({
+  label,
   expense,
   members,
   viewerIsAdmin,
@@ -110,7 +140,15 @@ function ExpenseFields({
   defaultCurrency,
   currencies,
   today,
+  saving,
+  formProps,
+  divider,
+  actions,
+  submitLabel,
+  onSave,
+  onSaved,
 }: {
+  label: string;
   expense?: Expense;
   members: MaintenanceState["team"];
   viewerIsAdmin: boolean;
@@ -119,84 +157,176 @@ function ExpenseFields({
   /** The organization's expense currencies. */
   currencies: readonly string[];
   today: string;
+  saving: boolean;
+  formProps?: ReturnType<typeof useDirtyForm>["formProps"];
+  divider?: boolean;
+  /** Shown before the submit button. */
+  actions?: ReactNode;
+  submitLabel: string;
+  /** Resolves to whether the expense was saved. */
+  onSave: (
+    data: FormData,
+    onError: (message: string) => void,
+  ) => Promise<boolean>;
+  onSaved?: () => void;
 }) {
+  const receipt = expense?.receipt;
+  const [error, setError] = useState("");
+  /** A new key clears the file input, which React can't control. */
+  const [receiptInput, setReceiptInput] = useState(0);
+  const form = useAppForm({
+    defaultValues: {
+      memberId: viewerIsAdmin && !expense ? viewerMemberId : "",
+      date: expense?.date ?? today,
+      amount: expense ? (expense.amountCents / 100).toFixed(2) : "",
+      currency: expense?.currency ?? defaultCurrency,
+      comment: expense?.comment ?? "",
+      receipt: null,
+      removeReceipt: false,
+    } as ExpenseFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.ExpenseModel.form,
+        expenseFromForm,
+        {
+          check: (values) => ({
+            amount: values.amount.trim()
+              ? undefined
+              : "Enter an amount between 0.01 and 1,000,000.",
+          }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: async ({ value, formApi }) => {
+      setError("");
+      if (!(await onSave(expenseData(value), setError))) return;
+      formApi.reset();
+      setReceiptInput((key) => key + 1);
+      onSaved?.();
+    },
+  });
+  const submitted = useStore(
+    form.store,
+    (state) => state.submissionAttempts > 0,
+  );
   // The default first; an expense keeps a currency the organization dropped.
   const codes = [
     ...new Set([defaultCurrency, ...currencies, expense?.currency ?? ""]),
   ].filter(Boolean);
   return (
-    <>
-      {viewerIsAdmin && !expense && (
-        <Field label="Person" wide>
-          <Select name="memberId" defaultValue={viewerMemberId}>
-            {members.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      )}
-      <Field label="Date">
-        <Input
-          name="date"
-          type="date"
-          required
-          defaultValue={expense?.date ?? today}
-        />
-      </Field>
-      <div className="grid grid-cols-[1fr_auto] gap-2">
-        <Field label="Amount">
-          <Input
-            name="amount"
-            required
-            inputMode="decimal"
-            pattern={AMOUNT_PATTERN}
-            placeholder="0.00"
-            defaultValue={
-              expense ? (expense.amountCents / 100).toFixed(2) : undefined
-            }
-          />
-        </Field>
-        <Field label="Currency">
-          <CurrencySelect
-            name="currency"
-            className="max-w-48"
-            codes={codes}
-            defaultValue={expense?.currency ?? defaultCurrency}
-          />
-        </Field>
-      </div>
-      <Field label="Comment" wide>
-        <Textarea
-          name="comment"
-          required
-          maxLength={500}
-          rows={2}
-          defaultValue={expense?.comment}
-          placeholder="What was it for?"
-        />
-      </Field>
-      <Field
-        wide
-        label={expense?.receipt ? "Replace receipt" : "Receipt"}
-        hint="PDF, JPEG, PNG, WebP or HEIC, up to 10 MB."
-      >
-        <FileInput
-          name="receipt"
-          accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,.heic"
-        />
-      </Field>
-      {expense?.receipt && (
-        <Checkbox
-          name="removeReceipt"
-          value="true"
-          label={`Remove ${expense.receipt.name}`}
-          className="col-span-full"
-        />
-      )}
-    </>
+    <form
+      aria-label={label}
+      {...formProps}
+      noValidate
+      onSubmit={submitForm(form)}
+    >
+      <FormGrid columns={2}>
+        {viewerIsAdmin && !expense && (
+          <form.AppField name="memberId">
+            {(field) => (
+              <field.SelectField label="Person" wide>
+                {members.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name}
+                  </option>
+                ))}
+              </field.SelectField>
+            )}
+          </form.AppField>
+        )}
+        <form.AppField name="date">
+          {(field) => <field.TextField label="Date" type="date" />}
+        </form.AppField>
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <form.AppField name="amount">
+            {(field) => (
+              <field.TextField
+                label="Amount"
+                inputMode="decimal"
+                placeholder="0.00"
+              />
+            )}
+          </form.AppField>
+          <form.Field name="currency">
+            {(field) => (
+              <Field
+                label="Currency"
+                error={shownError(field.state.meta, submitted)}
+              >
+                <CurrencySelect
+                  name="currency"
+                  className="max-w-48"
+                  codes={codes}
+                  value={field.state.value}
+                  onChange={(event) =>
+                    field.handleChange(event.currentTarget.value)
+                  }
+                  onBlur={field.handleBlur}
+                />
+              </Field>
+            )}
+          </form.Field>
+        </div>
+        <form.AppField name="comment">
+          {(field) => (
+            <field.TextareaField
+              label="Comment"
+              wide
+              rows={2}
+              placeholder="What was it for?"
+            />
+          )}
+        </form.AppField>
+        <form.Field name="receipt">
+          {(field) => (
+            <Field
+              wide
+              label={receipt ? "Replace receipt" : "Receipt"}
+              hint="PDF, JPEG, PNG, WebP or HEIC, up to 10 MB."
+            >
+              <FileInput
+                key={receiptInput}
+                name="receipt"
+                accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,.heic"
+                onChange={(event) =>
+                  field.handleChange(event.currentTarget.files?.[0] ?? null)
+                }
+                onBlur={field.handleBlur}
+              />
+            </Field>
+          )}
+        </form.Field>
+        {receipt && (
+          <form.AppField name="removeReceipt">
+            {(field) => (
+              <field.CheckboxField
+                label={`Remove ${receipt.name}`}
+                className="col-span-full"
+              />
+            )}
+          </form.AppField>
+        )}
+        <form.AppForm>
+          <form.FormErrors error={error} />
+          <FormActions divider={divider}>
+            {actions}
+            <form.SubmitButton disabled={saving}>
+              {submitLabel}
+            </form.SubmitButton>
+          </FormActions>
+        </form.AppForm>
+      </FormGrid>
+    </form>
   );
+}
+
+interface RejectFormValues {
+  note: string;
+}
+
+function rejectionFromForm(values: RejectFormValues): ExpenseReview {
+  return { status: "rejected", note: values.note.trim() };
 }
 
 function ReviewDialog({
@@ -210,14 +340,30 @@ function ReviewDialog({
   state: MaintenanceState;
   saving: boolean;
   onCancel: () => void;
-  onReview: (
-    status: ExpenseStatus,
-    note: string,
-    onError: (message: string) => void,
-  ) => void;
+  onReview: (review: ExpenseReview, onError: (message: string) => void) => void;
 }) {
-  const [note, setNote] = useState(expense.reviewNote);
   const [error, setError] = useState("");
+  const form = useAppForm({
+    defaultValues: { note: expense.reviewNote } as RejectFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.ExpenseModel.review,
+        rejectionFromForm,
+        {
+          check: (values) => ({
+            note: values.note.trim()
+              ? undefined
+              : "Say why the expense is rejected.",
+          }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onReview(rejectionFromForm(value), setError);
+    },
+  });
   return (
     <Modal
       title="Reject expense"
@@ -225,30 +371,20 @@ function ReviewDialog({
       description={`${plainName(state, expense.memberId)} · ${formatMoney(expense.amountCents, expense.currency)} · ${expense.comment}`}
       onClose={onCancel}
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          setError("");
-          onReview("rejected", note.trim(), setError);
-        }}
-      >
+      <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
-          <Field label="Reason">
-            <Textarea
-              required
-              maxLength={500}
-              rows={3}
-              value={note}
-              onChange={(event) => setNote(event.currentTarget.value)}
-            />
-          </Field>
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="danger" type="submit" disabled={saving}>
-              Reject expense
-            </Button>
-          </FormActions>
+          <form.AppField name="note">
+            {(field) => <field.TextareaField label="Reason" rows={3} />}
+          </form.AppField>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <Button variant="danger" type="submit" disabled={saving}>
+                Reject expense
+              </Button>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>
@@ -287,6 +423,29 @@ const reportOptions: Record<ReportFormat, { label: string; hint: string }> = {
   },
 };
 
+interface ReportFormValues {
+  from: string;
+  to: string;
+  status: ExpenseStatus | "";
+  memberId: string;
+  format: ReportFormat;
+  executionDate: string;
+}
+
+function reportFromForm(values: ReportFormValues): ExpenseReportQuery {
+  return {
+    format: values.format,
+    executionDate:
+      values.format === "pain001"
+        ? values.executionDate || undefined
+        : undefined,
+    from: values.from || undefined,
+    to: values.to || undefined,
+    status: values.status || undefined,
+    memberId: values.memberId || undefined,
+  };
+}
+
 function ReportDialog({
   org,
   members,
@@ -302,11 +461,52 @@ function ReportDialog({
   status: ExpenseStatus | "all";
   onClose: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [format, setFormat] = useState<ReportFormat>("xlsx");
   const month = monthBounds(today);
-  const chosen = reportOptions[format];
+  const form = useAppForm({
+    defaultValues: {
+      from: month.from,
+      to: month.to,
+      status: status === "all" ? "" : status,
+      memberId: "",
+      format: "xlsx",
+      executionDate: today,
+    } as ReportFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.ExpenseModel.report,
+        reportFromForm,
+        {
+          check: (values) => ({
+            to:
+              values.from && values.to && values.from > values.to
+                ? "The start date must not be after the end date."
+                : undefined,
+            executionDate:
+              values.format !== "pain001"
+                ? undefined
+                : !values.executionDate
+                  ? "Choose the day the bank should pay."
+                  : values.executionDate < today
+                    ? "The payment date must not be in the past."
+                    : undefined,
+          }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      return fetchExpenseReport(org, reportFromForm(value))
+        .then(({ blob, name }) => {
+          downloadBlob(name, blob);
+          onClose();
+        })
+        .catch((failure: unknown) => setError(errorMessage(failure)));
+    },
+  });
+  const format = useStore(form.store, (state) => state.values.format);
+  const busy = useStore(form.store, (state) => state.isSubmitting);
   return (
     <Modal
       title="Create expense report"
@@ -320,116 +520,95 @@ function ReportDialog({
     >
       <form
         aria-label="Create expense report"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setError("");
-          const data = new FormData(event.currentTarget);
-          const value = (key: string) =>
-            String(data.get(key) ?? "") || undefined;
-          const from = value("from");
-          const to = value("to");
-          if (from && to && from > to) {
-            setError("The start date must not be after the end date.");
-            return;
-          }
-          setBusy(true);
-          fetchExpenseReport(org, {
-            format,
-            executionDate:
-              format === "pain001" ? value("executionDate") : undefined,
-            from,
-            to,
-            status: value("status") as ExpenseStatus | undefined,
-            memberId: value("memberId"),
-          })
-            .then(({ blob, name }) => {
-              downloadBlob(name, blob);
-              onClose();
-            })
-            .catch((failure: unknown) => setError(errorMessage(failure)))
-            .finally(() => setBusy(false));
-        }}
+        noValidate
+        onSubmit={submitForm(form)}
       >
         <FormGrid columns={2}>
-          <Field label="From">
-            <Input name="from" type="date" defaultValue={month.from} />
-          </Field>
-          <Field label="To">
-            <Input name="to" type="date" defaultValue={month.to} />
-          </Field>
-          <Field label="Status">
-            <Select name="status" defaultValue={status === "all" ? "" : status}>
-              <option value="">All statuses</option>
-              {(Object.keys(expenseStatusLabels) as ExpenseStatus[]).map(
-                (value) => (
-                  <option key={value} value={value}>
-                    {expenseStatusLabels[value]}
-                  </option>
-                ),
-              )}
-            </Select>
-          </Field>
-          {viewerIsAdmin && (
-            <Field label="Person">
-              <Select name="memberId" defaultValue="">
-                <option value="">Everyone</option>
-                {members.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name}
-                    {member.active ? "" : " (inactive)"}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          )}
-          <Field label="Format" wide hint={chosen?.hint}>
-            <Select
-              name="format"
-              value={format}
-              onChange={(event) =>
-                setFormat(event.currentTarget.value as ReportFormat)
-              }
-            >
-              <optgroup label="Reports">
-                {reportFormats
-                  .filter((value) => !financeFormats.has(value))
-                  .map((value) => (
+          <form.AppField name="from">
+            {(field) => <field.TextField label="From" type="date" />}
+          </form.AppField>
+          <form.AppField name="to">
+            {(field) => <field.TextField label="To" type="date" />}
+          </form.AppField>
+          <form.AppField name="status">
+            {(field) => (
+              <field.SelectField label="Status">
+                <option value="">All statuses</option>
+                {(Object.keys(expenseStatusLabels) as ExpenseStatus[]).map(
+                  (value) => (
                     <option key={value} value={value}>
-                      {reportOptions[value].label}
+                      {expenseStatusLabels[value]}
+                    </option>
+                  ),
+                )}
+              </field.SelectField>
+            )}
+          </form.AppField>
+          {viewerIsAdmin && (
+            <form.AppField name="memberId">
+              {(field) => (
+                <field.SelectField label="Person">
+                  <option value="">Everyone</option>
+                  {members.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.name}
+                      {member.active ? "" : " (inactive)"}
                     </option>
                   ))}
-              </optgroup>
-              {viewerIsAdmin && (
-                <optgroup label="Payment and accounting">
+                </field.SelectField>
+              )}
+            </form.AppField>
+          )}
+          <form.AppField name="format">
+            {(field) => (
+              <field.SelectField
+                label="Format"
+                wide
+                hint={reportOptions[format]?.hint}
+              >
+                <optgroup label="Reports">
                   {reportFormats
-                    .filter((value) => financeFormats.has(value))
+                    .filter((value) => !financeFormats.has(value))
                     .map((value) => (
                       <option key={value} value={value}>
                         {reportOptions[value].label}
                       </option>
                     ))}
                 </optgroup>
-              )}
-            </Select>
-          </Field>
+                {viewerIsAdmin && (
+                  <optgroup label="Payment and accounting">
+                    {reportFormats
+                      .filter((value) => financeFormats.has(value))
+                      .map((value) => (
+                        <option key={value} value={value}>
+                          {reportOptions[value].label}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+              </field.SelectField>
+            )}
+          </form.AppField>
           {format === "pain001" && (
-            <Field label="Pay on" hint="The requested execution date.">
-              <Input
-                name="executionDate"
-                type="date"
-                required
-                min={today}
-                defaultValue={today}
-              />
-            </Field>
+            <form.AppField name="executionDate">
+              {(field) => (
+                <field.TextField
+                  label="Pay on"
+                  hint="The requested execution date."
+                  type="date"
+                />
+              )}
+            </form.AppField>
           )}
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={busy}>
-              {busy ? "Creating…" : "Download report"}
-            </Button>
-          </FormActions>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onClose}>Cancel</Button>
+              <form.SubmitButton>
+                {busy ? "Creating…" : "Download report"}
+              </form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>
@@ -640,9 +819,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
     kind: ExpenseRequestKind;
   } | null>(null);
   const [declining, setDeclining] = useState<Expense | null>(null);
-  const [submitError, setSubmitError] = useState("");
-  const [editError, setEditError] = useState("");
-  const submitForm = useDirtyForm();
+  const dirtyForm = useDirtyForm();
   const query = useQuery({
     queryKey: keys.expenses(org),
     queryFn: () => fetchExpenses(org),
@@ -904,46 +1081,28 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
             title="Submit an expense"
             subtitle="Receipts are stored privately."
           >
-            <form
-              aria-label="Submit an expense"
-              {...submitForm.formProps}
-              onSubmit={(event: FormEvent<HTMLFormElement>) => {
-                event.preventDefault();
-                const form = event.currentTarget;
-                setSubmitError("");
-                void act(
-                  () => saveExpense(org, formDataWithoutEmptyFile(form)),
-                  "Expense submitted.",
-                  setSubmitError,
-                ).then((saved) => {
-                  if (!saved) return;
-                  form.reset();
-                  submitForm.reset();
-                });
-              }}
-            >
-              <FormGrid columns={2}>
-                <ExpenseFields
-                  members={members}
-                  viewerIsAdmin={viewer.isAdmin}
-                  viewerMemberId={viewer.teamMemberId}
-                  defaultCurrency={viewer.organizationCurrency}
-                  currencies={viewer.organizationCurrencies}
-                  today={today}
-                />
-                {submitError && <FormError>{submitError}</FormError>}
-                <FormActions divider={false}>
-                  {submitForm.dirty && (
-                    <Hint className="mr-auto self-center">
-                      Not submitted yet
-                    </Hint>
-                  )}
-                  <Button variant="primary" type="submit" disabled={busy}>
-                    Submit expense
-                  </Button>
-                </FormActions>
-              </FormGrid>
-            </form>
+            <ExpenseForm
+              label="Submit an expense"
+              members={members}
+              viewerIsAdmin={viewer.isAdmin}
+              viewerMemberId={viewer.teamMemberId}
+              defaultCurrency={viewer.organizationCurrency}
+              currencies={viewer.organizationCurrencies}
+              today={today}
+              saving={busy}
+              formProps={dirtyForm.formProps}
+              divider={false}
+              actions={
+                dirtyForm.dirty && (
+                  <Hint className="mr-auto self-center">Not submitted yet</Hint>
+                )
+              }
+              submitLabel="Submit expense"
+              onSave={(data, onError) =>
+                act(() => saveExpense(org, data), "Expense submitted.", onError)
+              }
+              onSaved={dirtyForm.reset}
+            />
           </Panel>
         }
       />
@@ -958,50 +1117,29 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                 ? "This expense is approved. Changing it sends it back for approval."
                 : "Update the details or the receipt."
           }
-          onClose={() => {
-            setEditing(null);
-            setEditError("");
-          }}
+          onClose={() => setEditing(null)}
         >
-          <form
-            aria-label="Edit expense"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setEditError("");
-              const data = formDataWithoutEmptyFile(event.currentTarget);
-              void act(
+          <ExpenseForm
+            label="Edit expense"
+            expense={editing}
+            members={members}
+            viewerIsAdmin={viewer.isAdmin}
+            viewerMemberId={viewer.teamMemberId}
+            defaultCurrency={viewer.organizationCurrency}
+            currencies={viewer.organizationCurrencies}
+            today={today}
+            saving={busy}
+            actions={<Button onClick={() => setEditing(null)}>Cancel</Button>}
+            submitLabel="Save expense"
+            onSave={(data, onError) =>
+              act(
                 () => saveExpense(org, data, editing.id),
                 "Expense updated.",
-                setEditError,
-              ).then((saved) => saved && setEditing(null));
-            }}
-          >
-            <FormGrid columns={2}>
-              <ExpenseFields
-                expense={editing}
-                members={members}
-                viewerIsAdmin={viewer.isAdmin}
-                viewerMemberId={viewer.teamMemberId}
-                defaultCurrency={viewer.organizationCurrency}
-                currencies={viewer.organizationCurrencies}
-                today={today}
-              />
-              {editError && <FormError>{editError}</FormError>}
-              <FormActions>
-                <Button
-                  onClick={() => {
-                    setEditing(null);
-                    setEditError("");
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button variant="primary" type="submit" disabled={busy}>
-                  Save expense
-                </Button>
-              </FormActions>
-            </FormGrid>
-          </form>
+                onError,
+              )
+            }
+            onSaved={() => setEditing(null)}
+          />
         </Modal>
       )}
       {reporting && (
@@ -1034,15 +1172,12 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           expense={declining}
           saving={busy}
           onCancel={() => setDeclining(null)}
-          onDecline={(note, onError) => {
+          onDecline={(decision, onError) => {
             const request = declining.changeRequest;
             if (!request) return;
             void act(
               () =>
-                decideExpenseRequest(org, declining.id, request.id, {
-                  accept: false,
-                  note,
-                }),
+                decideExpenseRequest(org, declining.id, request.id, decision),
               "Request declined.",
               onError,
             ).then((saved) => saved && setDeclining(null));
@@ -1055,9 +1190,9 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           state={state}
           saving={busy}
           onCancel={() => setRejecting(null)}
-          onReview={(status, note, onError) =>
+          onReview={(review, onError) =>
             void act(
-              () => reviewExpense(org, rejecting.id, { status, note }),
+              () => reviewExpense(org, rejecting.id, review),
               "Expense rejected.",
               onError,
             ).then((saved) => saved && setRejecting(null))

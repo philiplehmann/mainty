@@ -1,3 +1,4 @@
+import { useStore } from "@tanstack/react-form";
 import { useState } from "react";
 import {
   absenceTypeLabel,
@@ -23,6 +24,7 @@ import type {
   WorkRule,
   WorkSchedule,
 } from "../../shared/types";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { absenceHours, idFor, longDate } from "../org/format";
 import {
   Button,
@@ -33,7 +35,6 @@ import {
   Field,
   FieldGroup,
   FormActions,
-  FormError,
   FormGrid,
   formatDate,
   Hint,
@@ -492,30 +493,30 @@ export function ScheduleEditor({
   onCancel: () => void;
   onSave: (schedule: WorkSchedule, onError: (message: string) => void) => void;
 }) {
-  const [draft, setDraft] = useState<WorkSchedule>(() =>
-    structuredClone(person.schedule),
-  );
-  const dirty = JSON.stringify(draft) !== JSON.stringify(person.schedule);
   const [error, setError] = useState("");
-
-  function updateRule(id: string, patch: Partial<WorkRule>) {
-    setDraft((current) => ({
-      ...current,
-      rules: current.rules.map((rule) =>
-        rule.id === id ? { ...rule, ...patch } : rule,
+  const form = useAppForm({
+    defaultValues: person.schedule,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.TeamModel.schedule,
+        (values: WorkSchedule) => values,
+        {
+          fields: { rules: "", exceptions: "" },
+          check: (values) => {
+            const message = validateWorkSchedule(values, person.name);
+            return message ? { "": message } : {};
+          },
+        },
       ),
-    }));
-  }
-
-  function setException(date: string, exception: WorkException | null) {
-    setDraft((current) => ({
-      ...current,
-      exceptions: [
-        ...current.exceptions.filter((entry) => entry.date !== date),
-        ...(exception ? [exception] : []),
-      ].sort((left, right) => left.date.localeCompare(right.date)),
-    }));
-  }
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onSave(value, setError);
+    },
+  });
+  const draft = useStore(form.store, (state) => state.values);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(person.schedule);
 
   return (
     <Modal
@@ -526,28 +527,18 @@ export function ScheduleEditor({
       dirty={dirty}
       wide
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const validationError = validateWorkSchedule(draft, person.name);
-          setError(validationError ?? "");
-          if (!validationError) onSave(draft, setError);
-        }}
-        className="grid gap-5"
-      >
-        <section aria-label="Repeating patterns" className="grid gap-3">
-          <SectionHeading
-            title="Repeating patterns"
-            subtitle="For alternating weeks, add two patterns that repeat every 2 weeks and start one week apart."
-            actions={
-              <Button
-                icon="plus"
-                onClick={() =>
-                  setDraft((current) => ({
-                    ...current,
-                    rules: [
-                      ...current.rules,
-                      {
+      <form noValidate onSubmit={submitForm(form)} className="grid gap-5">
+        <form.Field name="rules">
+          {(field) => (
+            <section aria-label="Repeating patterns" className="grid gap-3">
+              <SectionHeading
+                title="Repeating patterns"
+                subtitle="For alternating weeks, add two patterns that repeat every 2 weeks and start one week apart."
+                actions={
+                  <Button
+                    icon="plus"
+                    onClick={() =>
+                      field.pushValue({
                         id: idFor("rule"),
                         weekdays: [0, 1, 2, 3, 4],
                         startTime: null,
@@ -555,52 +546,60 @@ export function ScheduleEditor({
                         intervalWeeks: 1,
                         startDate: getMondayISO(today),
                         endDate: null,
-                      },
-                    ],
-                  }))
-                }
-              >
-                Add pattern
-              </Button>
-            }
-          />
-          {draft.rules.length ? (
-            draft.rules.map((rule, index) => (
-              <RuleFields
-                key={rule.id}
-                rule={rule}
-                index={index}
-                onChange={(patch) => updateRule(rule.id, patch)}
-                onRemove={() =>
-                  setDraft((current) => ({
-                    ...current,
-                    rules: current.rules.filter(
-                      (candidate) => candidate.id !== rule.id,
-                    ),
-                  }))
+                      })
+                    }
+                  >
+                    Add pattern
+                  </Button>
                 }
               />
-            ))
-          ) : (
-            <EmptyState>
-              No repeating pattern. Only working days added in the calendar
-              count.
-            </EmptyState>
+              {field.state.value.length ? (
+                field.state.value.map((rule, index) => (
+                  <RuleFields
+                    key={rule.id}
+                    rule={rule}
+                    index={index}
+                    onChange={(patch) =>
+                      field.replaceValue(index, { ...rule, ...patch })
+                    }
+                    onRemove={() => field.removeValue(index)}
+                  />
+                ))
+              ) : (
+                <EmptyState>
+                  No repeating pattern. Only working days added in the calendar
+                  count.
+                </EmptyState>
+              )}
+            </section>
           )}
-        </section>
-        <ScheduleCalendar
-          schedule={draft}
-          absences={absences}
-          today={today}
-          onChange={setException}
-        />
-        {error && <FormError>{error}</FormError>}
-        <FormActions>
-          <Button onClick={onCancel}>Cancel</Button>
-          <Button variant="primary" type="submit" disabled={saving}>
-            Save schedule
-          </Button>
-        </FormActions>
+        </form.Field>
+        <form.Field name="exceptions">
+          {(field) => (
+            <ScheduleCalendar
+              schedule={draft}
+              absences={absences}
+              today={today}
+              onChange={(date, exception) =>
+                field.handleChange((current) =>
+                  [
+                    ...current.filter((entry) => entry.date !== date),
+                    ...(exception ? [exception] : []),
+                  ].sort((left, right) => left.date.localeCompare(right.date)),
+                )
+              }
+            />
+          )}
+        </form.Field>
+        <form.AppForm>
+          <form.FormErrors error={error} />
+          <FormActions>
+            <Button onClick={onCancel}>Cancel</Button>
+            <form.SubmitButton disabled={saving}>
+              Save schedule
+            </form.SubmitButton>
+          </FormActions>
+        </form.AppForm>
       </form>
     </Modal>
   );

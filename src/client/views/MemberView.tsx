@@ -6,6 +6,7 @@ import {
   describeRule,
   describeSchedule,
 } from "../../shared/availability";
+import { isEmail } from "../../shared/email";
 import type { Feature } from "../../shared/features";
 import { canManageMember } from "../../shared/permissions";
 import type { MaintenanceState } from "../../shared/types";
@@ -20,18 +21,14 @@ import {
   Badge,
   Breadcrumbs,
   Button,
-  Checkbox,
   Columns,
   CountBadge,
   DetailList,
   EmptyState,
-  Field,
   FormActions,
-  FormError,
   FormGrid,
   formatDate,
   Hint,
-  Input,
   Item,
   ItemList,
   Notice,
@@ -52,7 +49,7 @@ import {
   setAvatar,
   setMemberRole,
 } from "../lib/api";
-import { formText, optionalNumber, optionalText } from "../lib/form";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { useDirtyForm } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
@@ -211,120 +208,163 @@ function HolidaySummary({ person }: { person: Member }) {
   );
 }
 
+interface DetailsFormValues {
+  name: string;
+  email: string;
+  weeklyHours: string;
+  vacationDays: string;
+  active: boolean;
+}
+
+/** A number field where empty means "not set". */
+function optionalNumber(value: string): number | null {
+  return value.trim() ? Number(value) : null;
+}
+
+function memberFromForm(person: Member, values: DetailsFormValues): Member {
+  return {
+    ...person,
+    name: values.name.trim(),
+    email: values.email.trim() || null,
+    // The owner is always active.
+    active: person.role === "owner" || values.active,
+    weeklyHours: optionalNumber(values.weeklyHours),
+    vacationDays: optionalNumber(values.vacationDays),
+  };
+}
+
 function DetailsPanel({ person }: { person: Member }) {
+  const { viewer } = useOrg();
+  return (
+    <Panel
+      title="Details"
+      subtitle={
+        viewer.isAdmin
+          ? "The email links this entry to a sign-in. Inactive people are left out of rotations and cover."
+          : "Administrators manage names, emails and contracts."
+      }
+    >
+      <DetailsForm
+        key={`${person.name}|${person.email}|${person.active}|${person.weeklyHours}|${person.vacationDays}`}
+        person={person}
+      />
+    </Panel>
+  );
+}
+
+function DetailsForm({ person }: { person: Member }) {
   const { state, viewer, saving, save } = useOrg();
   const readOnly = !viewer.isAdmin;
   const isOwner = person.role === "owner";
   const emailLocked = person.accountLinked && !isOwner;
   const { dirty, reset, formProps } = useDirtyForm();
   const [error, setError] = useState("");
+  const form = useAppForm({
+    defaultValues: {
+      name: person.name,
+      email: person.email ?? "",
+      weeklyHours: person.weeklyHours?.toString() ?? "",
+      vacationDays: person.vacationDays?.toString() ?? "",
+      active: person.active,
+    } as DetailsFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.StateModel.state.properties.team.items,
+        (values: DetailsFormValues) => memberFromForm(person, values),
+        {
+          check: ({ email }) =>
+            email.trim() && !isEmail(email.trim())
+              ? { email: "The email is invalid." }
+              : {},
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: async ({ value }) => {
+      if (readOnly) return;
+      setError("");
+      const updated = memberFromForm(person, value);
+      const draft = structuredClone(state);
+      draft.team = draft.team.map((candidate) =>
+        candidate.id === person.id ? updated : candidate,
+      );
+      const saved = await save(draft, "Team member updated.", {
+        onError: setError,
+      });
+      if (saved) reset();
+    },
+  });
   return (
-    <Panel
-      title="Details"
-      subtitle={
-        readOnly
-          ? "Administrators manage names, emails and contracts."
-          : "The email links this entry to a sign-in. Inactive people are left out of rotations and cover."
-      }
+    <form
+      aria-label={`Details for ${person.name}`}
+      {...formProps}
+      noValidate
+      onSubmit={submitForm(form)}
     >
-      <form
-        key={`${person.name}|${person.email}|${person.active}|${person.weeklyHours}|${person.vacationDays}`}
-        aria-label={`Details for ${person.name}`}
-        {...formProps}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (readOnly) return;
-          setError("");
-          const data = new FormData(event.currentTarget);
-          const draft = structuredClone(state);
-          const target = draft.team.find(
-            (candidate) => candidate.id === person.id,
-          );
-          if (!target) return;
-          target.name = formText(data, "name");
-          target.email = optionalText(data, "email");
-          // The owner's checkbox is disabled and so missing from the form data.
-          target.active = isOwner || data.has("active");
-          target.weeklyHours = optionalNumber(data, "weeklyHours");
-          target.vacationDays = optionalNumber(data, "vacationDays");
-          void save(draft, "Team member updated.", { onError: setError }).then(
-            (saved) => saved && reset(),
-          );
-        }}
-      >
-        <FormGrid columns={2}>
-          <Field label="Name">
-            <Input
-              name="name"
-              required
-              maxLength={80}
-              defaultValue={person.name}
-              disabled={readOnly}
-            />
-          </Field>
-          <Field
-            label="Email"
-            hint={
-              emailLocked
-                ? "Locked to the linked account. Unlink to change it."
-                : undefined
-            }
-          >
-            <Input
-              name={emailLocked ? undefined : "email"}
+      <FormGrid columns={2}>
+        <form.AppField name="name">
+          {(field) => <field.TextField label="Name" disabled={readOnly} />}
+        </form.AppField>
+        <form.AppField name="email">
+          {(field) => (
+            <field.TextField
+              label="Email"
+              hint={
+                emailLocked
+                  ? "Locked to the linked account. Unlink to change it."
+                  : undefined
+              }
               type="email"
-              defaultValue={person.email ?? ""}
               placeholder="Email for account link"
               disabled={readOnly || emailLocked}
             />
-          </Field>
-          {emailLocked && (
-            <input type="hidden" name="email" value={person.email ?? ""} />
           )}
-          <Field label="Contract hours per week">
-            <Input
-              name="weeklyHours"
+        </form.AppField>
+        <form.AppField name="weeklyHours">
+          {(field) => (
+            <field.TextField
+              label="Contract hours per week"
               type="number"
-              min={0}
-              max={100}
               step={0.25}
-              defaultValue={person.weeklyHours ?? ""}
               disabled={readOnly}
             />
-          </Field>
-          <Field label="Holiday days per year">
-            <Input
-              name="vacationDays"
+          )}
+        </form.AppField>
+        <form.AppField name="vacationDays">
+          {(field) => (
+            <field.TextField
+              label="Holiday days per year"
               type="number"
-              min={0}
-              max={365}
               step={0.5}
-              defaultValue={person.vacationDays ?? ""}
               disabled={readOnly}
             />
-          </Field>
-          <Checkbox
-            name="active"
-            label="Active"
-            hint={isOwner ? "The owner is always active." : undefined}
-            defaultChecked={person.active}
-            disabled={readOnly || isOwner}
-            className="col-span-2"
-          />
-          {error && <FormError>{error}</FormError>}
+          )}
+        </form.AppField>
+        <form.AppField name="active">
+          {(field) => (
+            <field.CheckboxField
+              label="Active"
+              hint={isOwner ? "The owner is always active." : undefined}
+              disabled={readOnly || isOwner}
+              className="col-span-2"
+            />
+          )}
+        </form.AppField>
+        <form.AppForm>
+          <form.FormErrors error={error} />
           {!readOnly && (
             <FormActions>
               {dirty && (
                 <Hint className="mr-auto self-center">Unsaved changes</Hint>
               )}
-              <Button variant="primary" type="submit" disabled={saving}>
+              <form.SubmitButton disabled={saving}>
                 Save details
-              </Button>
+              </form.SubmitButton>
             </FormActions>
           )}
-        </FormGrid>
-      </form>
-    </Panel>
+        </form.AppForm>
+      </FormGrid>
+    </form>
   );
 }
 

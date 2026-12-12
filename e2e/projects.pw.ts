@@ -130,7 +130,7 @@ test("the project form explains bad input next to each field", async ({
   ).toBeVisible();
 
   // Fixing a field clears its error; the dialog saves once all are valid.
-  await name.fill("Validated project");
+  await name.fill("Checked project");
   await expect(dialog.getByText("The name is required.")).toBeHidden();
   await expect(name).not.toHaveAttribute("aria-invalid");
   await dialog.getByLabel("Jira site").fill("https://acme.atlassian.net");
@@ -138,6 +138,6 @@ test("the project form explains bad input next to each field", async ({
   await dialog.getByRole("button", { name: "Save project" }).click();
   await expect(dialog).toBeHidden();
   await expect(
-    page.getByRole("article", { name: "Validated project" }),
+    page.getByRole("article", { name: "Checked project" }),
   ).toContainText("Jira VAL");
 });
