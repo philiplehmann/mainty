@@ -157,7 +157,7 @@ test("a team member submits an expense with a receipt and an administrator reimb
     "true",
   );
 
-  // Once approved, the owner can no longer change or remove it.
+  // Once reimbursed, the owner can no longer change or remove it.
   await member.reload();
   await openPage(member, "Expenses");
   await expect(row).toContainText("Reimbursed");
@@ -219,9 +219,9 @@ test("administrators read the audit log; team members cannot", {
     "by Playwright Manager",
   );
   await expect(log).not.toContainText("Started the timer");
-  const approval = log
-    .getByRole("listitem")
-    .filter({ hasText: "Approved the expense" });
+  const approval = log.getByRole("listitem").filter({
+    hasText: `Approved the expense of CHF 12.50 for Playwright Member on ${today}`,
+  });
   await approval.getByText("Details").click();
   await expect(approval.getByRole("table")).toContainText("pending");
   await expect(approval.getByRole("table")).toContainText("approved");

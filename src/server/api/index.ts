@@ -9,6 +9,7 @@ import { calendar } from "./modules/calendar";
 import { expenses } from "./modules/expenses";
 import { finance } from "./modules/finance";
 import { integrations } from "./modules/integrations";
+import { notifications } from "./modules/notifications";
 import { organizations } from "./modules/organizations";
 import { projects } from "./modules/projects";
 import { session } from "./modules/session";
@@ -85,4 +86,5 @@ export const app = new Elysia()
   .use(webhooks)
   .use(expenses)
   .use(finance)
-  .use(audit);
+  .use(audit)
+  .use(notifications);

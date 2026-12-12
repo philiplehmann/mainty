@@ -22,6 +22,7 @@ export type IconName =
   | "away"
   | "settings"
   | "message"
+  | "bell"
   | "link";
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -284,6 +285,18 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
             stroke="currentColor"
             strokeWidth="1.7"
             strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "bell":
+      return (
+        <svg {...common}>
+          <path
+            d="M5.5 8.5a4.5 4.5 0 0 1 9 0v3l1.5 2.5H4l1.5-2.5v-3ZM8.2 16.2a2 2 0 0 0 3.6 0"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
         </svg>
       );

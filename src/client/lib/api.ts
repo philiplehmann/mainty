@@ -15,6 +15,7 @@ import type {
   IssueLink,
   IssueProvider,
   MaintenanceState,
+  NotificationFeed,
   OrganizationSummary,
   OrgRole,
   PaymentDetails,
@@ -537,6 +538,18 @@ export function fetchAudit(
     if (query[key]) params.set(key, query[key]);
   }
   return request(orgPath(org, `/audit?${params}`));
+}
+
+/** Requests waiting for the administrator's decision. */
+export function fetchNotifications(org: string): Promise<NotificationFeed> {
+  return request(orgPath(org, "/notifications"));
+}
+
+/** Marks every notification so far as read. */
+export function markNotificationsSeen(
+  org: string,
+): Promise<{ seenAt: string }> {
+  return jsonRequest(orgPath(org, "/notifications/seen"), "POST");
 }
 
 /** Messages on absences: all for administrators, own absences for members. */

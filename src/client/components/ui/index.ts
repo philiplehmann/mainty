@@ -6,7 +6,7 @@
  * - Records: CardGrid, Card, CardHeader, CardFooter, CardLink, DetailList, Table.
  * - Forms: FormGrid, Field, FieldGroup, Input, Select, Textarea, Checkbox,
  *   ChipCheckbox, Radio, CheckboxList, FileInput, FieldWithAction,
- *   PrefixedInput, StaticValue, FormActions, FormError, Hint; Modal.
+ *   PrefixedInput, StaticValue, FormActions, FormError, Hint; Modal, Popover.
  * - Actions: Button, IconButton, ButtonGroup, TextLink, ExternalLink.
  * - Status: Badge, CountBadge, Notice, Toast, Avatar.
  * - Conversations: MessageList, MessageBubble.
@@ -82,3 +82,4 @@ export {
   Tabs,
   TextLink,
 } from "./navigation";
+export { Popover } from "./Popover";

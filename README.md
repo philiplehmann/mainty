@@ -75,7 +75,7 @@ Roles are per organization and stored on the person's roster entry (`team_member
 
 - **Owner** (one per organization unless groups grant ownership, always active and linked to an account) has every administrator right and can also transfer ownership to another active, signed-in member (the previous owner stays on as administrator) and delete the organization with everything in it. The creator of an organization is its first owner. A linked member's email is locked to their account (unlink to change it), except the owner's: it can be edited while the owner stays linked to the same account.
 - **Administrators** can read and configure the plan, choose the organization's [features](#features) (and override them per member), see and correct everyone's time, approve, reject and mark expenses reimbursed, read the audit log, manage the roster and account emails, change individual assignments, rename the organization, manage its expense currencies, and switch other members between administrator and team member.
-- **Team members** can read the plan, mark occurrences complete, edit their own working schedule, add, edit, or remove their own absences, track and correct their own time, and submit their own expenses (editable until approved). They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
+- **Team members** can read the plan, mark occurrences complete, edit their own working schedule, add, edit, or remove their own absences, track and correct their own time, and submit their own expenses (editable until reimbursed; changing an approved one asks for approval again). They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
 
 All plan routes live under `/api/orgs/:org/…`, where `:org` is the organization's slug (the same one as in the browser URL `/o/:org`), and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:org/members/:memberId/role`, `POST /api/orgs/:org/transfer-ownership`, group-to-role mappings, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
 - `/api/state` reads and writes require an authorized session. The API independently enforces role restrictions and ignores any submitted user-link state.
@@ -125,6 +125,17 @@ Each absence has a message thread between its owner and the administrators (`GET
 
 In the UI, *Members* lists the roster and each member has a page with their details, role, sign-in, working schedule, teams and holiday balance, plus an *Absences* tab with every absence, its status and its messages. Administrators see all requests, with the number waiting for a decision, under *Absence requests*.
 
+### Notifications
+
+The bell in the header lists what needs someone's attention, newest first (`GET /api/orgs/:org/notifications`):
+
+- **Administrators** see every absence request and expense waiting for a decision from someone else. A request counts as new when it's submitted, reopened, resubmitted after a rejection or a change to an approved one, or asks for different dates, hours or reason (`absences.requested_at`, `expenses.submitted_at`). Choosing one opens the absence requests or pending expenses.
+- **Everyone** sees decisions on their own requests from the last 14 days: absences approved or rejected, expenses approved, rejected (with the reason) or reimbursed, and by whom. Choosing one opens their absences or expenses.
+
+Items newer than the last time the person opened the bell count as unread; opening it marks them read (`POST /api/orgs/:org/notifications/seen`, stored per roster entry in `notification_reads`).
+
+The app checks every 30 seconds, also in background tabs, and announces new items in the page. Under the bell, *System notifications in this browser* asks for the browser's permission and then shows them as operating-system notifications while the planner is open in a tab; the choice is stored per browser. Each item is announced once per browser, even with several tabs open.
+
 ## Time tracking
 
 Members start and stop a timer or add time blocks by hand, each with an optional comment. Entries use the browser's local date and time; a timer that runs past midnight is split at 24:00 (or stopped at midnight if it ran for several days). Entries for one person may not overlap, and each person has at most one running timer.
@@ -152,7 +163,7 @@ Overtime is measured against the contract: the member's weekly hours are spread 
 
 ## Expenses
 
-Members submit an expense with date, amount, currency, a comment and an optional receipt (PDF, JPEG, PNG, WebP or HEIC, up to 10 MB; the type is checked from the file's content). Expenses go from *pending* to *approved* or *rejected* (with a reason) and then *reimbursed*. Only approved expenses can be marked reimbursed; a rejection can be reconsidered, and any decision can be reset to pending. Other steps answer 409. Editing a rejected expense sends it back for review.
+Members submit an expense with date, amount, currency, a comment and an optional receipt (PDF, JPEG, PNG, WebP or HEIC, up to 10 MB; the type is checked from the file's content). Expenses go from *pending* to *approved* or *rejected* (with a reason) and then *reimbursed*. Only approved expenses can be marked reimbursed; a rejection can be reconsidered, and any decision can be reset to pending. Other steps answer 409. Editing a rejected expense sends it back for review. Members can also change an approved expense until it is reimbursed; any change to it sends it back for approval.
 
 Administrators choose the currencies members can pick under *Settings* (`PUT /api/orgs/:org/finance/currencies`): CHF, EUR, USD and GBP to start with, plus any other ISO 4217 currency they add. One of them is the default, pre-selected for new expenses. Expenses keep their currency when it's later removed from the list.
 
