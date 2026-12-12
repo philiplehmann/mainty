@@ -402,10 +402,18 @@ test("a team member completes a task while a colleague is away", {
   const member = await browser.newPage();
   await signIn(member, "member");
   await member.goto("/o/playwright-org");
-  await member.getByRole("button", { name: "Mark complete" }).first().click();
-  await expect(member.getByText("Task marked complete.")).toBeVisible();
-  await member.getByRole("button", { name: "Mark incomplete" }).first().click();
-  await expect(member.getByText("Task marked incomplete.")).toBeVisible();
+  const toggle = async (name: string) => {
+    const saved = member.waitForResponse(
+      (response) =>
+        response.url().endsWith(`${orgApi}/state`) &&
+        response.request().method() === "PUT",
+    );
+    await member.getByRole("button", { name }).first().click();
+    const response = await saved;
+    expect(response.status(), await response.text()).toBe(200);
+  };
+  await toggle("Mark complete");
+  await toggle("Mark incomplete");
   await member.close();
 
   await call(admin, `${orgApi}/absences/${absenceId}`, "DELETE");
