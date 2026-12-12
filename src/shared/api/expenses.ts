@@ -1,6 +1,11 @@
 import { type Static, Type } from "@sinclair/typebox";
+import type { ExchangeRates } from "../currency";
 import { reportFormats } from "../expenses";
-import { expenseRequestKindValues, expenseStatusValues } from "../types";
+import {
+  type Expense,
+  expenseRequestKindValues,
+  expenseStatusValues,
+} from "../types";
 import { amountText, currencyCode, id, isoDate, oneOf } from "./primitives";
 
 /** Request schemas of `/api/orgs/:org/expenses`. */
@@ -46,3 +51,26 @@ export const ExpenseModel = {
 } as const;
 
 export type ExpenseReportQuery = Static<typeof ExpenseModel.report>;
+export type ExpenseReview = Static<typeof ExpenseModel.review>;
+export type ExpenseChangeRequest = Static<typeof ExpenseModel.changeRequest>;
+export type ExpenseDecision = Static<typeof ExpenseModel.decision>;
+
+/** `GET /expenses` */
+export interface ExpensesResponse {
+  expenses: Expense[];
+}
+
+/** Every change to one expense answers with it. */
+export interface ExpenseResponse {
+  expense: Expense;
+}
+
+/** A decided request; the expense is null once removed. */
+export interface ExpenseDecisionResponse {
+  expense: Expense | null;
+}
+
+/** Reference rates into the organization's currency; null when unavailable. */
+export interface ExchangeRatesResponse {
+  exchangeRates: ExchangeRates | null;
+}

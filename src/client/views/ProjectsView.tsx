@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import type { ProjectTaskInput } from "../../shared/api/projects";
 import { parseIssueReference, providerLabels } from "../../shared/issues";
 import { formatMinutes } from "../../shared/timesheet";
 import type {
@@ -45,7 +46,6 @@ import {
   fetchTrackerIssues,
   importTrackerIssues,
   lookupIssue,
-  type ProjectTaskForm,
   saveProject,
   saveProjectTask,
   syncProject,
@@ -234,7 +234,7 @@ function TaskEditor({
   task?: ProjectTask;
   saving: boolean;
   onCancel: () => void;
-  onSave: (task: ProjectTaskForm, onError: (message: string) => void) => void;
+  onSave: (task: ProjectTaskInput, onError: (message: string) => void) => void;
 }) {
   const [error, setError] = useState("");
   const [name, setName] = useState(task?.name ?? "");

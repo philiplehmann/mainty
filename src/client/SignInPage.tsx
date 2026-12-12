@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ConfigResponse } from "../shared/api/session";
 import { Button, CenteredCard, FormError } from "./components/ui";
 
 export function SignInPage({ error }: { error?: string }) {
@@ -14,10 +15,7 @@ export function SignInPage({ error }: { error?: string }) {
           setSignInError(undefined);
           try {
             const configResponse = await fetch("/api/config");
-            const config = (await configResponse.json()) as {
-              oidcConfigured: boolean;
-              oidcDomain: string | null;
-            };
+            const config = (await configResponse.json()) as ConfigResponse;
             if (!config.oidcConfigured || !config.oidcDomain)
               throw new Error("OIDC sign-in is not configured yet.");
             const result = (await fetch("/api/auth/sign-in/sso", {

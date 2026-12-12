@@ -1,5 +1,12 @@
 import { Elysia } from "elysia";
-import { ProjectModel } from "../../../../shared/api/projects";
+import type { DeletedResponse } from "../../../../shared/api/common";
+import {
+  type ImportedTasksResponse,
+  ProjectModel,
+  type ProjectResponse,
+  type ProjectTaskResponse,
+  type TrackerIssuesResponse,
+} from "../../../../shared/api/projects";
 import { access } from "../../plugins/access";
 import {
   deleteProject,
@@ -32,7 +39,7 @@ export const projects = new Elysia({ prefix: "/api/orgs/:org/projects" })
   })
   .post(
     "",
-    async ({ body, viewer }) => ({
+    async ({ body, viewer }): Promise<ProjectResponse> => ({
       project: await saveProject(
         viewer.organizationId,
         viewer,
@@ -44,7 +51,7 @@ export const projects = new Elysia({ prefix: "/api/orgs/:org/projects" })
   )
   .put(
     "/:projectId",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<ProjectResponse> => ({
       project: await saveProject(
         viewer.organizationId,
         viewer,
@@ -56,7 +63,7 @@ export const projects = new Elysia({ prefix: "/api/orgs/:org/projects" })
   )
   .delete(
     "/:projectId",
-    async ({ params, viewer }) => {
+    async ({ params, viewer }): Promise<DeletedResponse> => {
       await deleteProject(viewer.organizationId, viewer, params.projectId);
       return { deleted: true };
     },
@@ -64,7 +71,7 @@ export const projects = new Elysia({ prefix: "/api/orgs/:org/projects" })
   )
   .post(
     "/:projectId/tasks",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<ProjectTaskResponse> => ({
       task: await saveTask(
         viewer.organizationId,
         viewer,
@@ -77,7 +84,7 @@ export const projects = new Elysia({ prefix: "/api/orgs/:org/projects" })
   )
   .put(
     "/:projectId/tasks/:taskId",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<ProjectTaskResponse> => ({
       task: await saveTask(
         viewer.organizationId,
         viewer,
@@ -90,7 +97,7 @@ export const projects = new Elysia({ prefix: "/api/orgs/:org/projects" })
   )
   .delete(
     "/:projectId/tasks/:taskId",
-    async ({ params, viewer }) => {
+    async ({ params, viewer }): Promise<DeletedResponse> => {
       await deleteTask(
         viewer.organizationId,
         viewer,
@@ -103,14 +110,14 @@ export const projects = new Elysia({ prefix: "/api/orgs/:org/projects" })
   )
   .get(
     "/:projectId/issues",
-    async ({ params, viewer }) => ({
+    async ({ params, viewer }): Promise<TrackerIssuesResponse> => ({
       issues: await projectIssues(viewer.organizationId, params.projectId),
     }),
     { org: manage },
   )
   .post(
     "/:projectId/import",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<ImportedTasksResponse> => ({
       tasks: await importProjectIssues(
         viewer.organizationId,
         viewer,

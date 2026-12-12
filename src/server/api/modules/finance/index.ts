@@ -1,5 +1,11 @@
 import { Elysia } from "elysia";
-import { FinanceModel } from "../../../../shared/api/finance";
+import type { DeletedResponse } from "../../../../shared/api/common";
+import {
+  FinanceModel,
+  type FinanceSettingsResponse,
+  type PaymentDetailsResponse,
+  type SavedPaymentDetailsResponse,
+} from "../../../../shared/api/finance";
 import { access } from "../../plugins/access";
 import {
   deletePaymentDetails,
@@ -23,7 +29,7 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
   .use(access)
   .get(
     "/finance",
-    async ({ viewer }) => ({
+    async ({ viewer }): Promise<FinanceSettingsResponse> => ({
       settings: await getFinanceSettings(viewer.organizationId),
     }),
     {
@@ -35,7 +41,7 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
   )
   .put(
     "/finance",
-    async ({ body, viewer }) => ({
+    async ({ body, viewer }): Promise<FinanceSettingsResponse> => ({
       settings: await saveFinanceSettings(viewer.organizationId, viewer, body),
     }),
     {
@@ -57,14 +63,14 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
   )
   .get(
     "/members/:memberId/payment-details",
-    async ({ params, viewer }) => ({
+    async ({ params, viewer }): Promise<PaymentDetailsResponse> => ({
       details: await getPaymentDetails(viewer.organizationId, params.memberId),
     }),
     { org: ownDetails },
   )
   .put(
     "/members/:memberId/payment-details",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<SavedPaymentDetailsResponse> => ({
       details: await savePaymentDetails(
         viewer.organizationId,
         viewer,
@@ -76,7 +82,7 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
   )
   .delete(
     "/members/:memberId/payment-details",
-    async ({ params, viewer }) => {
+    async ({ params, viewer }): Promise<DeletedResponse> => {
       await deletePaymentDetails(
         viewer.organizationId,
         viewer,

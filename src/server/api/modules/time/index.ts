@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
-import { TimeModel } from "../../../../shared/api/time";
+import type { DeletedResponse } from "../../../../shared/api/common";
+import { type TimeEntryResponse, TimeModel } from "../../../../shared/api/time";
 import { access } from "../../plugins/access";
 import {
   createEntry,
@@ -29,7 +30,7 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
   )
   .post(
     "",
-    async ({ body, viewer }) => ({
+    async ({ body, viewer }): Promise<TimeEntryResponse> => ({
       entry: await createEntry(
         viewer.organizationId,
         viewer,
@@ -43,7 +44,7 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
   )
   .put(
     "/:entryId",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<TimeEntryResponse> => ({
       entry: await updateEntry(
         viewer.organizationId,
         viewer,
@@ -58,7 +59,7 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
   )
   .delete(
     "/:entryId",
-    async ({ params, viewer }) => {
+    async ({ params, viewer }): Promise<DeletedResponse> => {
       await deleteEntry(viewer.organizationId, viewer, params.entryId);
       return { deleted: true };
     },
@@ -66,7 +67,7 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
   )
   .post(
     "/start",
-    async ({ body, viewer }) => ({
+    async ({ body, viewer }): Promise<TimeEntryResponse> => ({
       entry: await startTimer(viewer.organizationId, viewer, body),
     }),
     { org: feature, body: TimeModel.start },

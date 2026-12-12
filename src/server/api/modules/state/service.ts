@@ -1,5 +1,6 @@
 import { withReview } from "../../../../shared/absence-review";
 import type { AbsenceInput } from "../../../../shared/api/absences";
+import type { ChangeResponse } from "../../../../shared/api/state";
 import { splitOccurrenceId } from "../../../../shared/occurrences";
 import { canManageMember } from "../../../../shared/permissions";
 import type { Actor, MaintenanceState, Viewer } from "../../../../shared/types";
@@ -10,7 +11,7 @@ import { taskOccursOn } from "../../../scheduler";
 export type Rejection = { status: 400 | 403 | 404; body: { error: string } };
 
 export type ChangeResult =
-  | { status: 200 | 409; body: { conflict: boolean; state: MaintenanceState } }
+  | { status: 200 | 409; body: ChangeResponse }
   | Rejection;
 
 export function reject(status: Rejection["status"], error: string): Rejection {

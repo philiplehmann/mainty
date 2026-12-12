@@ -1,4 +1,5 @@
 import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import type { ExpenseDecisionResponse } from "../../../../shared/api/expenses";
 import { moneyText, parseAmountCents } from "../../../../shared/currency";
 import { requestableKinds } from "../../../../shared/expenses";
 import type {
@@ -205,7 +206,7 @@ export async function decideRequest(
   expenseId: string,
   requestId: string,
   decision: { accept: boolean; note: string },
-): Promise<{ expense: Expense | null }> {
+): Promise<ExpenseDecisionResponse> {
   const note = decision.note.trim();
   if (note.length > 500)
     throw new RequestError(400, "Keep the note to 500 characters.");
