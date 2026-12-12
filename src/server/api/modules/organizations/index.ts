@@ -1,5 +1,15 @@
 import { Elysia, t } from "elysia";
-import { OrganizationModel } from "../../../../shared/api/organizations";
+import type { DeletedResponse } from "../../../../shared/api/common";
+import {
+  type CreatedOrganizationResponse,
+  type LogoResponse,
+  OrganizationModel,
+  type OrganizationsResponse,
+  type OrganizationUpdateResponse,
+  type RoleMappingResponse,
+  type RoleMappingSettings,
+} from "../../../../shared/api/organizations";
+import type { StateResponse } from "../../../../shared/api/state";
 import { isValidSlug } from "../../../../shared/slug";
 import { getOidcGroupsClaim, isOidcConfigured } from "../../../auth";
 import { actorOf } from "../../../db/audit";
@@ -36,7 +46,7 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
   .use(access)
   .get(
     "",
-    async ({ user }) => ({
+    async ({ user }): Promise<OrganizationsResponse> => ({
       organizations: await listOrganizationsForUser(user.id),
     }),
     { signedIn: true },
@@ -46,7 +56,9 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
     async ({ body, user, status }) => {
       const name = body.name.trim();
       if (!name) return status(400, nameRequired);
-      return { organization: await createOrganization(name, user) };
+      return {
+        organization: await createOrganization(name, user),
+      } satisfies CreatedOrganizationResponse;
     },
     { signedIn: true, body: OrganizationModel.name },
   )
@@ -65,7 +77,11 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
       if (!(await changeOrganizationSlug(viewer.organizationId, actor, slug)))
         return status(409, { error: "That web address is already taken." });
       await renameOrganization(viewer.organizationId, actor, name);
-      return { id: viewer.organizationId, name, slug };
+      return {
+        id: viewer.organizationId,
+        name,
+        slug,
+      } satisfies OrganizationUpdateResponse;
     },
     {
       org: { admin: "change the organization's name or web address" },
@@ -74,7 +90,7 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
   )
   .put(
     "/:org/logo",
-    async ({ body, viewer }) => ({
+    async ({ body, viewer }): Promise<LogoResponse> => ({
       logoFileId: await setLogo(
         viewer.organizationId,
         actorOf(viewer),
@@ -88,14 +104,14 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
   )
   .delete(
     "/:org/logo",
-    async ({ viewer }) => ({
+    async ({ viewer }): Promise<LogoResponse> => ({
       logoFileId: await setLogo(viewer.organizationId, actorOf(viewer), null),
     }),
     { org: { admin: "change the organization's logo" } },
   )
   .delete(
     "/:org",
-    async ({ viewer }) => {
+    async ({ viewer }): Promise<DeletedResponse> => {
       await deleteOrganization(viewer.organizationId);
       return { deleted: true };
     },
@@ -117,7 +133,9 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
           error:
             "Team member not found, or they own the organization. Transfer ownership to change the owner's role.",
         });
-      return { state: await loadState(viewer.organizationId) };
+      return {
+        state: await loadState(viewer.organizationId),
+      } satisfies StateResponse;
     },
     { org: { admin: "change roles" }, body: OrganizationModel.role },
   )
@@ -131,7 +149,9 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
         body.memberId,
       );
       if (failure) return status(failure.status, { error: failure.error });
-      return { state: await loadState(viewer.organizationId) };
+      return {
+        state: await loadState(viewer.organizationId),
+      } satisfies StateResponse;
     },
     {
       org: { owner: "transfer ownership" },
@@ -140,7 +160,7 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
   )
   .get(
     "/:org/role-mapping",
-    async ({ viewer }) => ({
+    async ({ viewer }): Promise<RoleMappingSettings> => ({
       mapping: await getRoleMapping(viewer.organizationId),
       oidcConfigured: isOidcConfigured(),
       groupsClaim: getOidcGroupsClaim(),
@@ -181,7 +201,7 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
       return {
         mapping: await getRoleMapping(viewer.organizationId),
         state: await loadState(viewer.organizationId),
-      };
+      } satisfies RoleMappingResponse;
     },
     {
       org: { owner: "change how identity provider groups map to roles" },

@@ -1,5 +1,10 @@
 import { Elysia } from "elysia";
-import { IntegrationModel } from "../../../../shared/api/integrations";
+import type { DeletedResponse } from "../../../../shared/api/common";
+import {
+  IntegrationModel,
+  type IntegrationResponse,
+  type IntegrationsResponse,
+} from "../../../../shared/api/integrations";
 import { actorOf } from "../../../db/audit";
 import {
   connect,
@@ -20,14 +25,14 @@ export const integrations = new Elysia({
   .use(access)
   .get(
     "",
-    async ({ viewer }) => ({
+    async ({ viewer }): Promise<IntegrationsResponse> => ({
       integrations: await listIntegrations(viewer.organizationId),
     }),
     { org: manage },
   )
   .put(
     "/:provider",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<IntegrationResponse> => ({
       integration: await connect(
         viewer.organizationId,
         actorOf(viewer),
@@ -43,7 +48,7 @@ export const integrations = new Elysia({
   )
   .delete(
     "/:provider",
-    async ({ params, viewer }) => {
+    async ({ params, viewer }): Promise<DeletedResponse> => {
       await disconnect(viewer.organizationId, actorOf(viewer), params.provider);
       return { deleted: true };
     },

@@ -1,4 +1,5 @@
 import { Elysia } from "elysia";
+import type { CalendarLinkResponse } from "../../../../shared/api/calendar";
 import {
   getOrCreateFeedToken,
   rotateFeedToken,
@@ -26,14 +27,14 @@ export const calendar = new Elysia()
   })
   .get(
     "/api/orgs/:org/calendar-link",
-    async ({ viewer }) => ({
+    async ({ viewer }): Promise<CalendarLinkResponse> => ({
       url: calendarUrl(await getOrCreateFeedToken(viewer.teamMemberId)),
     }),
     { org: true },
   )
   .post(
     "/api/orgs/:org/calendar-link/rotate",
-    async ({ viewer }) => ({
+    async ({ viewer }): Promise<CalendarLinkResponse> => ({
       url: calendarUrl(await rotateFeedToken(viewer.teamMemberId)),
     }),
     { org: true },

@@ -36,7 +36,7 @@ export type AbsenceInput = Static<typeof AbsenceModel.absence>;
 
 export type AbsenceReview = Static<typeof AbsenceModel.review>;
 
-/** `GET /absences/messages` */
+/** `GET /absences/messages`: all for administrators, own absences for members. */
 export interface AbsenceMessagesResponse {
   messages: AbsenceMessage[];
 }

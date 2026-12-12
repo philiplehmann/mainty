@@ -1,4 +1,5 @@
 import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
+import type { TimerStopResponse } from "../../../../shared/api/time";
 import { isValidTime } from "../../../../shared/availability";
 import {
   addDaysISO,
@@ -441,7 +442,7 @@ export async function stopTimer(
   orgId: string,
   viewer: Viewer,
   input: { date: string; time: string },
-): Promise<{ entries: TimeEntry[]; notice: string | null }> {
+): Promise<TimerStopResponse> {
   if (!isValidISODate(input.date) || !isValidTime(input.time))
     throw new RequestError(400, "Invalid stop time.");
   const actor: Actor = actorOf(viewer);

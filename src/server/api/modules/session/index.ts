@@ -1,4 +1,8 @@
 import { Elysia } from "elysia";
+import type {
+  ConfigResponse,
+  SessionResponse,
+} from "../../../../shared/api/session";
 import { getAuthSession, getOidcDomain, isOidcConfigured } from "../../../auth";
 import {
   linkRosterEntries,
@@ -14,11 +18,14 @@ const TEST_PNG = Buffer.from(
 );
 
 export const session = new Elysia({ prefix: "/api" })
-  .get("/config", () => ({
-    oidcConfigured: isOidcConfigured(),
-    oidcDomain: getOidcDomain(),
-  }))
-  .get("/session", async ({ request }) => {
+  .get(
+    "/config",
+    (): ConfigResponse => ({
+      oidcConfigured: isOidcConfigured(),
+      oidcDomain: getOidcDomain(),
+    }),
+  )
+  .get("/session", async ({ request }): Promise<SessionResponse> => {
     const current = await getAuthSession(request.headers);
     if (!current) return { user: null, organizations: [] };
     const { user } = current;

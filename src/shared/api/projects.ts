@@ -1,5 +1,12 @@
-import { Type } from "@sinclair/typebox";
-import { issueProviderValues } from "../types";
+import { type Static, Type } from "@sinclair/typebox";
+import {
+  type IssueDetails,
+  type IssueLink,
+  issueProviderValues,
+  type Project,
+  type ProjectTask,
+  type TrackerIssue,
+} from "../types";
 import { id, nullable, oneOf } from "./primitives";
 
 const issueReference = Type.String({ maxLength: 500 });
@@ -34,3 +41,30 @@ export const ProjectModel = {
     issues: Type.Array(issueReference, { minItems: 1, maxItems: 100 }),
   }),
 } as const;
+
+export type ProjectTaskInput = Static<typeof ProjectModel.task>;
+export type IssueLookupInput = Static<typeof ProjectModel.lookup>;
+
+export interface ProjectResponse {
+  project: Project;
+}
+
+export interface ProjectTaskResponse {
+  task: ProjectTask;
+}
+
+/** `GET /projects/:projectId/issues`: the tracker's open issues. */
+export interface TrackerIssuesResponse {
+  issues: TrackerIssue[];
+}
+
+/** `POST /projects/:projectId/import` */
+export interface ImportedTasksResponse {
+  tasks: ProjectTask[];
+}
+
+/** `POST /projects/issue-lookup`; `details` is null when the tracker doesn't answer. */
+export interface IssueLookupResponse {
+  issue: IssueLink;
+  details: IssueDetails | null;
+}

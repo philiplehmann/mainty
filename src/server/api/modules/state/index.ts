@@ -1,5 +1,9 @@
 import { Elysia } from "elysia";
-import { StateModel } from "../../../../shared/api/state";
+import {
+  type OrganizationStateResponse,
+  type PlanResponse,
+  StateModel,
+} from "../../../../shared/api/state";
 import { isValidISODate } from "../../../../shared/dates";
 import type { MaintenanceState } from "../../../../shared/types";
 import { loadState } from "../../../db/repository";
@@ -13,7 +17,7 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
   .use(access)
   .get(
     "/state",
-    async ({ viewer }) => ({
+    async ({ viewer }): Promise<OrganizationStateResponse> => ({
       state: stateForViewer(await loadState(viewer.organizationId), viewer),
       viewer,
     }),
@@ -52,7 +56,7 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
           query.start,
           query.weeks,
         ),
-      };
+      } satisfies PlanResponse;
     },
     {
       org: { feature: "planning" },

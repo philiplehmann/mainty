@@ -1,6 +1,11 @@
 import { Type } from "@sinclair/typebox";
 import { STATE_LIMITS } from "../limits";
-import { orgRoleValues } from "../types";
+import {
+  type MaintenanceState,
+  orgRoleValues,
+  type PlannedOccurrence,
+  type Viewer,
+} from "../types";
 import { AbsenceModel } from "./absences";
 import {
   clock,
@@ -84,3 +89,28 @@ export const StateModel = {
     weeks: queryCount({ minimum: 1, maximum: 52 }),
   }),
 } as const;
+
+/** `GET /state`: the plan as the viewer may see it, and who they are. */
+export interface OrganizationStateResponse {
+  state: MaintenanceState;
+  viewer: Viewer;
+}
+
+/**
+ * Every targeted change to the plan answers with the latest state; with a 409,
+ * `conflict` is true and the change was not applied.
+ */
+export interface ChangeResponse {
+  conflict: boolean;
+  state: MaintenanceState;
+}
+
+/** Changes outside the plan document that still alter it, like roles. */
+export interface StateResponse {
+  state: MaintenanceState;
+}
+
+/** `GET /plan` */
+export interface PlanResponse {
+  plan: PlannedOccurrence[];
+}

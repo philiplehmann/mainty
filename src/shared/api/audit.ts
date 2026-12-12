@@ -1,4 +1,5 @@
-import { Type } from "@sinclair/typebox";
+import { type Static, Type } from "@sinclair/typebox";
+import type { AuditEvent } from "../types";
 import { isoDate, queryCount } from "./primitives";
 
 /** Request schemas of `/api/orgs/:org/audit`. */
@@ -13,3 +14,11 @@ export const AuditModel = {
     entityType: Type.Optional(Type.String({ maxLength: 40 })),
   }),
 } as const;
+
+export type AuditQuery = Static<typeof AuditModel.query>;
+
+/** `GET /audit`: newest first; `hasMore` when older events exist. */
+export interface AuditResponse {
+  events: AuditEvent[];
+  hasMore: boolean;
+}

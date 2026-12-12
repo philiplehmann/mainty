@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, isNull, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import type { NotificationsSeenResponse } from "../../../../shared/api/notifications";
 import { DAY_MS, toClock } from "../../../../shared/dates";
 import type {
   AppNotification,
@@ -351,7 +352,7 @@ export async function listNotifications(
 /** Marks everything up to now as read for the viewer. */
 export async function markNotificationsSeen(
   viewer: Viewer,
-): Promise<{ seenAt: string }> {
+): Promise<NotificationsSeenResponse> {
   const seenAt = new Date();
   await db
     .insert(notificationReads)

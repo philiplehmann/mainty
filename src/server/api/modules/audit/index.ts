@@ -1,5 +1,5 @@
 import { Elysia } from "elysia";
-import { AuditModel } from "../../../../shared/api/audit";
+import { AuditModel, type AuditResponse } from "../../../../shared/api/audit";
 import { isValidISODate } from "../../../../shared/dates";
 import { listAudit } from "../../../db/audit";
 import { access } from "../../plugins/access";
@@ -25,7 +25,7 @@ export const audit = new Elysia({ prefix: "/api/orgs/:org/audit" })
       return {
         events: events.slice(0, limit),
         hasMore: events.length > limit,
-      };
+      } satisfies AuditResponse;
     },
     {
       org: { admin: "read the audit log" },

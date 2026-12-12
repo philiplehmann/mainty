@@ -1,6 +1,8 @@
-import { Type } from "@sinclair/typebox";
+import { type Static, Type } from "@sinclair/typebox";
 import { featureValues } from "../features";
+import type { RoleMapping } from "../role-mapping";
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from "../slug";
+import type { MaintenanceState, OrganizationSummary } from "../types";
 import { id, nullable, oneOf } from "./primitives";
 
 const name = Type.String({ minLength: 1, maxLength: 100 });
@@ -35,3 +37,45 @@ export const OrganizationModel = {
   features: Type.Object({ features }),
   memberFeatures: Type.Object({ enabled: features, disabled: features }),
 } as const;
+
+export type OrganizationUpdate = Static<typeof OrganizationModel.update>;
+export type RoleMappingInput = Static<typeof OrganizationModel.roleMapping>;
+
+/** `GET /api/orgs` */
+export interface OrganizationsResponse {
+  organizations: OrganizationSummary[];
+}
+
+/** `POST /api/orgs` */
+export interface CreatedOrganizationResponse {
+  organization: OrganizationSummary;
+}
+
+/** `PATCH /api/orgs/:org` */
+export interface OrganizationUpdateResponse {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+/** `PUT` and `DELETE /api/orgs/:org/logo` */
+export interface LogoResponse {
+  logoFileId: string | null;
+}
+
+/** `GET /api/orgs/:org/role-mapping` */
+export interface RoleMappingSettings {
+  mapping: RoleMapping | null;
+  /** Group roles need organization sign-in (OIDC). */
+  oidcConfigured: boolean;
+  /** The claim the server reads groups from. */
+  groupsClaim: string;
+  /** The viewer's groups at their latest sign-in; null if none was recorded. */
+  yourGroups: string[] | null;
+}
+
+/** `PUT /api/orgs/:org/role-mapping` */
+export interface RoleMappingResponse {
+  mapping: RoleMapping | null;
+  state: MaintenanceState;
+}

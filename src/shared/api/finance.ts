@@ -1,5 +1,6 @@
-import { Type } from "@sinclair/typebox";
+import { type Static, Type } from "@sinclair/typebox";
 import { MAX_CURRENCIES } from "../currency";
+import type { FinanceSettings, PaymentDetails } from "../types";
 import { currencyCode, nullable } from "./primitives";
 
 const optionalText = (maxLength: number) =>
@@ -37,3 +38,20 @@ export const FinanceModel = {
     country: Type.String({ pattern: "^[A-Za-z]{2}$" }),
   }),
 } as const;
+
+export type CurrencyChange = Static<typeof FinanceModel.currencies>;
+
+/** `GET` and `PUT /finance` */
+export interface FinanceSettingsResponse {
+  settings: FinanceSettings;
+}
+
+/** A member's payment details; null when they have none. */
+export interface PaymentDetailsResponse {
+  details: PaymentDetails | null;
+}
+
+/** `PUT /members/:memberId/payment-details` */
+export interface SavedPaymentDetailsResponse {
+  details: PaymentDetails;
+}

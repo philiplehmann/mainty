@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import type { StateResponse } from "../../../../shared/api/state";
 import { TeamModel } from "../../../../shared/api/team";
 import type { WorkSchedule } from "../../../../shared/types";
 import { actorOf } from "../../../db/audit";
@@ -81,7 +82,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
       );
       return {
         state: stateForViewer(await loadState(viewer.organizationId), viewer),
-      };
+      } satisfies StateResponse;
     },
     { org: ownPhoto, body: t.Object({ file: t.File() }) },
   )
@@ -96,7 +97,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
       );
       return {
         state: stateForViewer(await loadState(viewer.organizationId), viewer),
-      };
+      } satisfies StateResponse;
     },
     { org: ownPhoto },
   )
@@ -109,7 +110,9 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
         params.memberId,
       );
       if (failure) return status(failure.status, { error: failure.error });
-      return { state: await loadState(viewer.organizationId) };
+      return {
+        state: await loadState(viewer.organizationId),
+      } satisfies StateResponse;
     },
     { org: { admin: "unlink team accounts" } },
   );

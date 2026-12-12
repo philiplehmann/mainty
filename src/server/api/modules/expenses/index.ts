@@ -1,5 +1,11 @@
 import { Elysia } from "elysia";
-import { ExpenseModel } from "../../../../shared/api/expenses";
+import type { DeletedResponse } from "../../../../shared/api/common";
+import {
+  type ExchangeRatesResponse,
+  ExpenseModel,
+  type ExpenseResponse,
+  type ExpensesResponse,
+} from "../../../../shared/api/expenses";
 import { latestRates } from "../../../exchange-rates";
 import { access } from "../../plugins/access";
 import { expenseForm } from "./form";
@@ -32,7 +38,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   .use(access)
   .get(
     "",
-    async ({ query, viewer }) => ({
+    async ({ query, viewer }): Promise<ExpensesResponse> => ({
       expenses: await listExpenses(
         viewer.organizationId,
         viewer,
@@ -49,14 +55,14 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   // Reference rates into the organization's currency, for previews only.
   .get(
     "/exchange-rates",
-    async ({ viewer }) => ({
+    async ({ viewer }): Promise<ExchangeRatesResponse> => ({
       exchangeRates: await latestRates(viewer.organizationCurrency),
     }),
     { org: feature },
   )
   .post(
     "",
-    async ({ body, viewer }) => ({
+    async ({ body, viewer }): Promise<ExpenseResponse> => ({
       expense: await createExpense(viewer.organizationId, viewer, body),
     }),
     {
@@ -69,7 +75,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   )
   .put(
     "/:expenseId",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<ExpenseResponse> => ({
       expense: await updateExpense(
         viewer.organizationId,
         viewer,
@@ -81,7 +87,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   )
   .delete(
     "/:expenseId",
-    async ({ params, viewer }) => {
+    async ({ params, viewer }): Promise<DeletedResponse> => {
       await deleteExpense(viewer.organizationId, viewer, params.expenseId);
       return { deleted: true };
     },
@@ -89,7 +95,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   )
   .post(
     "/:expenseId/review",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<ExpenseResponse> => ({
       expense: await reviewExpense(
         viewer.organizationId,
         viewer,
@@ -104,7 +110,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   )
   .post(
     "/:expenseId/requests",
-    async ({ body, params, viewer }) => ({
+    async ({ body, params, viewer }): Promise<ExpenseResponse> => ({
       expense: await requestChange(
         viewer.organizationId,
         viewer,
@@ -116,7 +122,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   )
   .delete(
     "/:expenseId/requests/:requestId",
-    async ({ params, viewer }) => ({
+    async ({ params, viewer }): Promise<ExpenseResponse> => ({
       expense: await withdrawRequest(
         viewer.organizationId,
         viewer,
@@ -143,7 +149,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   )
   .post(
     "/:expenseId/repayments/:repaymentId/repaid",
-    async ({ params, viewer }) => ({
+    async ({ params, viewer }): Promise<ExpenseResponse> => ({
       expense: await markRepaid(
         viewer.organizationId,
         viewer,

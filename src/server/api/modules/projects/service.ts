@@ -1,11 +1,11 @@
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import type { IssueLookupResponse } from "../../../../shared/api/projects";
 import {
   issueSourceError,
   normalizeJiraBaseUrl,
   parseIssueReference,
 } from "../../../../shared/issues";
 import type {
-  IssueDetails,
   IssueLink,
   IssueSource,
   Project,
@@ -406,7 +406,7 @@ export async function deleteTask(
 export async function lookupIssueFor(
   orgId: string,
   input: { projectId?: string; issue: string },
-): Promise<{ issue: IssueLink; details: IssueDetails | null }> {
+): Promise<IssueLookupResponse> {
   const project = input.projectId
     ? await findProject(db, orgId, input.projectId)
     : null;

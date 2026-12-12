@@ -1,4 +1,5 @@
-import { Type } from "@sinclair/typebox";
+import { type Static, Type } from "@sinclair/typebox";
+import type { TimeEntry } from "../types";
 import { clock, endClock, id, isoDate, isoMonth, nullable } from "./primitives";
 
 const comment = Type.String({ maxLength: 500 });
@@ -33,3 +34,18 @@ export const TimeModel = {
   }),
   stop: Type.Object({ date: isoDate, time: clock }),
 } as const;
+
+export type TimeQuery = Static<typeof TimeModel.query>;
+export type TimerStart = Static<typeof TimeModel.start>;
+export type TimerStop = Static<typeof TimeModel.stop>;
+
+/** Creating, changing or starting an entry answers with it. */
+export interface TimeEntryResponse {
+  entry: TimeEntry;
+}
+
+/** `POST /time/stop`: the stopped entry, split at midnight when needed. */
+export interface TimerStopResponse {
+  entries: TimeEntry[];
+  notice: string | null;
+}
