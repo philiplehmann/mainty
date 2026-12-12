@@ -1,4 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { claimedCents, moneyText } from "../../../../shared/currency";
+import { canManageMember } from "../../../../shared/permissions";
 import type {
   Expense,
   ExpenseChangeRequest,
@@ -10,10 +12,10 @@ import {
   expenseChangeRequests,
   expenseRepayments,
   expenses,
-  teamMembers,
 } from "../../../db/schema";
 import { describeFiles, type FileSummary } from "../../../files";
 import { RequestError } from "../../utils/errors";
+import { requireMember } from "../../utils/members";
 
 /** Helpers shared by the expense routes and the change requests on them. */
 
@@ -124,7 +126,7 @@ export async function effectiveCents(
     .select({ amountCents: expenseRepayments.amountCents })
     .from(expenseRepayments)
     .where(eq(expenseRepayments.expenseId, row.id));
-  return repayments.reduce((rest, r) => rest - r.amountCents, row.amountCents);
+  return claimedCents(row.amountCents, repayments);
 }
 
 export async function hasRepayments(
@@ -139,29 +141,18 @@ export async function hasRepayments(
   return Boolean(row);
 }
 
-export function formatMoney(cents: number, currency: string): string {
-  return `${currency} ${(cents / 100).toFixed(2)}`;
-}
-
 export function label(
   expense: Pick<Row, "amountCents" | "currency" | "date">,
   name: string,
 ) {
-  return `expense of ${formatMoney(expense.amountCents, expense.currency)} for ${name} on ${expense.date}`;
+  return `expense of ${moneyText(expense.amountCents, expense.currency)} for ${name} on ${expense.date}`;
 }
 
 export async function memberName(
   orgId: string,
   memberId: string,
 ): Promise<string> {
-  const [member] = await db
-    .select({ name: teamMembers.name })
-    .from(teamMembers)
-    .where(
-      and(eq(teamMembers.id, memberId), eq(teamMembers.organizationId, orgId)),
-    );
-  if (!member) throw new RequestError(404, "Team member not found.");
-  return member.name;
+  return (await requireMember(orgId, memberId)).name;
 }
 
 export async function findRow(orgId: string, id: string): Promise<Row> {
@@ -195,5 +186,5 @@ export const inOrg = (orgId: string, id: string) =>
   and(eq(expenses.id, id), eq(expenses.organizationId, orgId));
 
 export function canSee(viewer: Viewer, row: Pick<Row, "memberId">): boolean {
-  return viewer.isAdmin || row.memberId === viewer.teamMemberId;
+  return canManageMember(viewer, row.memberId);
 }

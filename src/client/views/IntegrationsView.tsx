@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { providerLabels } from "../../shared/issues";
 import type { Integration, IssueProvider } from "../../shared/types";
 import {
   Button,
@@ -21,7 +22,9 @@ import {
   disconnectIntegration,
   fetchIntegrations,
 } from "../lib/api";
-import { providerLabels } from "../org/format";
+import { formText } from "../lib/form";
+import { keys } from "../lib/queries";
+import { useAction } from "../lib/use-action";
 import { errorMessage, type ViewProps } from "./shared";
 
 function browserTimeZone(): string {
@@ -77,14 +80,16 @@ function ConnectionPanel({
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const text = (field: string) => String(data.get(field) ?? "").trim();
     setError("");
     void onConnect(
       {
-        token: text("token"),
-        timeZone: text("timeZone") || browserTimeZone(),
+        token: formText(data, "token"),
+        timeZone: formText(data, "timeZone") || browserTimeZone(),
         ...(provider === "jira"
-          ? { baseUrl: text("baseUrl"), email: text("email") }
+          ? {
+              baseUrl: formText(data, "baseUrl"),
+              email: formText(data, "email"),
+            }
           : {}),
       },
       setError,
@@ -225,32 +230,11 @@ function ConnectionPanel({
 
 /** The organization's GitHub and Jira connections. */
 export function IntegrationsView({ org, notify }: ViewProps) {
-  const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: ["integrations", org],
+    queryKey: keys.integrations(org),
     queryFn: () => fetchIntegrations(org),
   });
-  const [busy, setBusy] = useState(false);
-
-  async function act(
-    action: () => Promise<unknown>,
-    message: string,
-    onError?: (message: string) => void,
-  ) {
-    setBusy(true);
-    try {
-      await action();
-      notify(message);
-      await queryClient.invalidateQueries({ queryKey: ["integrations", org] });
-      return true;
-    } catch (error) {
-      if (onError) onError(errorMessage(error));
-      else notify(errorMessage(error), true);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { busy, act } = useAction(notify, [keys.integrations(org)]);
 
   return (
     <>

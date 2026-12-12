@@ -1,4 +1,5 @@
 import { absenceTypeLabel } from "../shared/availability";
+import { splitOccurrenceId } from "../shared/occurrences";
 import type { Absence, AuditChanges, MaintenanceState } from "../shared/types";
 
 /** One audit log entry before it is stored. */
@@ -10,24 +11,30 @@ export interface AuditInput {
   changes: AuditChanges | null;
 }
 
-type FieldChanges = Record<string, { from: unknown; to: unknown }>;
+export type FieldChanges = Record<string, { from: unknown; to: unknown }>;
 
-function same(left: unknown, right: unknown): boolean {
+/** Deep equality for the plain JSON values the audit log stores. */
+export function same(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-/** The listed fields whose values differ, as `{ field: { from, to } }`. */
-function fieldChanges<T extends object>(
+/**
+ * The listed fields whose values differ, as `{ field: { from, to } }`. `show`
+ * changes what is recorded, e.g. to mask a secret; equality uses the raw values.
+ */
+export function fieldChanges<T extends object>(
   before: T,
   after: T,
   fields: readonly (keyof T & string)[],
+  show: (value: T, field: keyof T & string) => unknown = (value, field) =>
+    value[field],
 ): FieldChanges {
   const changes: FieldChanges = {};
   for (const field of fields) {
     if (!same(before[field], after[field]))
       changes[field] = {
-        from: before[field] ?? null,
-        to: after[field] ?? null,
+        from: show(before, field) ?? null,
+        to: show(after, field) ?? null,
       };
   }
   return changes;
@@ -186,9 +193,9 @@ export function diffStates(
   ])) {
     const before = current.occurrences[id] ?? {};
     const after = incoming.occurrences[id] ?? {};
-    const separator = id.lastIndexOf(":");
-    const title = taskTitles.get(id.slice(0, separator)) ?? "a removed task";
-    const label = `“${title}” on ${id.slice(separator + 1)}`;
+    const { taskId, date } = splitOccurrenceId(id);
+    const title = taskTitles.get(taskId) ?? "a removed task";
+    const label = `“${title}” on ${date}`;
     if (Boolean(before.completed) !== Boolean(after.completed))
       events.push({
         action: after.completed

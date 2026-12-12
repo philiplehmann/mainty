@@ -1,6 +1,7 @@
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import {
   issueSourceError,
+  normalizeJiraBaseUrl,
   parseIssueReference,
 } from "../../../../shared/issues";
 import type {
@@ -14,9 +15,10 @@ import type {
   TrackerIssue,
   Viewer,
 } from "../../../../shared/types";
-import { recordAudit } from "../../../db/audit";
-import { db, type Executor } from "../../../db/connection";
-import { isUniqueViolation } from "../../../db/organizations";
+import { fieldChanges } from "../../../audit-diff";
+import { actorOf, recordAudit } from "../../../db/audit";
+import { db, type Executor, isUniqueViolation } from "../../../db/connection";
+import { idTaken } from "../../../db/ids";
 import { projects, projectTasks, timeEntries } from "../../../db/schema";
 import {
   importIssues,
@@ -26,7 +28,6 @@ import {
 } from "../../../integrations/sync";
 import { pushProjectWorklogs } from "../../../integrations/worklogs";
 import { RequestError } from "../../utils/errors";
-import { actorOf } from "../state/service";
 
 type ProjectRow = typeof projects.$inferSelect;
 type TaskRow = typeof projectTasks.$inferSelect;
@@ -145,45 +146,25 @@ async function findTask(
   return row ? toTask(row) : null;
 }
 
-/** Whether the ID is free in every organization (record IDs are global). */
-async function idTaken(
-  executor: Executor,
-  table: typeof projects | typeof projectTasks,
-  id: string,
-): Promise<boolean> {
-  const [row] = await executor
-    .select({ id: table.id })
-    .from(table)
-    .where(eq(table.id, id));
-  return Boolean(row);
-}
-
 function cleanSource(source: IssueSource | null): IssueSource | null {
   if (!source) return null;
   const clean: IssueSource = {
     provider: source.provider,
     project: source.project.trim(),
     baseUrl:
-      source.provider === "jira"
-        ? (source.baseUrl ?? "").trim().replace(/\/+$/, "").toLowerCase()
-        : null,
+      source.provider === "jira" ? normalizeJiraBaseUrl(source.baseUrl) : null,
   };
   const error = issueSourceError(clean);
   if (error) throw new RequestError(400, error);
   return clean;
 }
 
-function changedFields<T extends object>(
-  before: T,
-  after: T,
-): Record<string, { from: unknown; to: unknown }> {
-  return Object.fromEntries(
-    (Object.keys(after) as (keyof T)[])
-      .filter(
-        (field) =>
-          JSON.stringify(before[field]) !== JSON.stringify(after[field]),
-      )
-      .map((field) => [field, { from: before[field], to: after[field] }]),
+/** Every field of `after` that differs from `before`. */
+function changedFields<T extends object>(before: T, after: T) {
+  return fieldChanges(
+    before,
+    after,
+    Object.keys(after) as (keyof T & string)[],
   );
 }
 

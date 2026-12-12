@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { weekdayShort } from "../../shared/availability";
 import { getMondayISO } from "../../shared/dates";
 import type {
   AssignmentPolicy,
@@ -34,13 +35,7 @@ import {
   Textarea,
 } from "../components/ui";
 import { useOrg } from "../org/context";
-import {
-  activeMembers,
-  idFor,
-  memberName,
-  weekdayNames,
-  weekdayShort,
-} from "../org/format";
+import { activeMembers, idFor, memberName, weekdayNames } from "../org/format";
 
 type PolicyFormData = FormData;
 type Task = MaintenanceState["tasks"][number];

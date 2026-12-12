@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { absenceTypeLabel } from "../../shared/availability";
 import type { AppNotification, NotificationFeed } from "../../shared/types";
 import { fetchNotifications, markNotificationsSeen } from "../lib/api";
+import { keys } from "../lib/queries";
 import {
   lastAnnounced,
   type SystemNotificationSupport,
@@ -211,9 +212,9 @@ export function NotificationBell({
       (item) => item.at > announcedUpTo && isUnread(item, feed.seenAt),
     );
     if (previous && feed.items.some((item) => !previous.has(item.key))) {
-      void queryClient.invalidateQueries({ queryKey: ["expenses", org] });
+      void queryClient.invalidateQueries({ queryKey: keys.expenses(org) });
       void queryClient.invalidateQueries({
-        queryKey: ["maintenance-state", org],
+        queryKey: keys.state(org),
       });
     }
     if (!fresh.length) return;

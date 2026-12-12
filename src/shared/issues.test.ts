@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { issueSourceError, parseIssueReference } from "./issues";
+import {
+  githubIssueLink,
+  issueSourceError,
+  JIRA_ISSUE_KEY,
+  jiraIssueLink,
+  normalizeJiraBaseUrl,
+  parseIssueReference,
+} from "./issues";
 import type { IssueSource } from "./types";
 
 const github: IssueSource = {
@@ -85,5 +92,29 @@ describe("issueSourceError", () => {
     expect(
       issueSourceError({ ...jira, baseUrl: "http://acme.atlassian.net" }),
     ).toContain("https://");
+  });
+});
+
+describe("issue link helpers", () => {
+  test("build GitHub and Jira links", () => {
+    expect(githubIssueLink("acme/app", 12)).toEqual({
+      provider: "github",
+      key: "acme/app#12",
+      url: "https://github.com/acme/app/issues/12",
+    });
+    expect(jiraIssueLink("https://x.atlassian.net", "OPS-3")).toEqual({
+      provider: "jira",
+      key: "OPS-3",
+      url: "https://x.atlassian.net/browse/OPS-3",
+    });
+  });
+
+  test("Jira keys and site addresses", () => {
+    expect(JIRA_ISSUE_KEY.test("OPS-12")).toBe(true);
+    expect(JIRA_ISSUE_KEY.test("OPS-0")).toBe(false);
+    expect(normalizeJiraBaseUrl(" https://X.atlassian.net// ")).toBe(
+      "https://x.atlassian.net",
+    );
+    expect(normalizeJiraBaseUrl(null)).toBe("");
   });
 });

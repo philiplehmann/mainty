@@ -4,14 +4,14 @@
  * payable account, and one reversing entry per amount owed back. Element order follows the GL content models.
  */
 import {
-  bookable,
+  amount,
+  bookkeeping,
   dateRange,
   documentNumber,
   type ExpenseReport,
   type FinanceContext,
-  ledgerAccounts,
-  ReportError,
   type ReportLine,
+  reportDate,
   xmlText,
 } from "./common";
 
@@ -45,7 +45,7 @@ function detail(
     item("gl-cor:accountMainID", account.id),
     item("gl-cor:accountMainDescription", account.description),
     "</gl-cor:account>",
-    `<gl-cor:amount contextRef="${CONTEXT}" unitRef="${line.currency}" decimals="2">${(line.amountCents / 100).toFixed(2)}</gl-cor:amount>`,
+    `<gl-cor:amount contextRef="${CONTEXT}" unitRef="${line.currency}" decimals="2">${amount(line.amountCents)}</gl-cor:amount>`,
     item("gl-muc:amountCurrency", `iso4217:${line.currency}`),
     item("gl-cor:debitCreditCode", side),
     item("gl-cor:postingDate", line.date),
@@ -63,17 +63,15 @@ function detail(
 }
 
 export function xbrlGl(report: ExpenseReport, finance: FinanceContext): string {
-  const accounts = ledgerAccounts(finance.settings);
-  const lines = bookable(report.lines);
-  const repayments: Posting[] = (report.repayments ?? []).map((repayment) => ({
+  const books = bookkeeping(report, finance);
+  const { accounts, lines } = books;
+  const repayments: Posting[] = books.repayments.map((repayment) => ({
     ...repayment,
     comment: `Owed back: ${repayment.reason}`,
   }));
-  if (!lines.length && !repayments.length)
-    throw new ReportError("There are no approved expenses in this period.");
   const all = [...lines, ...repayments];
   const { from, to } = dateRange(report, all);
-  const today = report.generatedAt.toISOString().slice(0, 10);
+  const today = reportDate(report);
   const currencies = [...new Set(all.map((line) => line.currency))].sort();
   const expense = { id: accounts.expense, description: "Expenses" };
   const payable = { id: accounts.payable, description: "Payable to employees" };

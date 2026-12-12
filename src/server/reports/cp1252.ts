@@ -12,7 +12,7 @@ const EXTRA: Record<string, number> = {
   "™": 0x99, š: 0x9a, "›": 0x9b, œ: 0x9c, ž: 0x9e, Ÿ: 0x9f,
 };
 
-const QUESTION_MARK = 0x3f;
+export const QUESTION_MARK = 0x3f;
 
 /** The Windows-1252 byte for one character, or "?" (0x3F) if it has none. */
 export function winAnsi(char: string): number {

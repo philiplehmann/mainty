@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AMOUNT_PATTERN, claimedCents } from "../../shared/currency";
 import type {
   Expense,
   ExpenseRepayment,
@@ -23,14 +24,6 @@ import {
  * is owed back once such a request is accepted.
  */
 
-/** What is still claimed after amounts owed back. */
-export function claimedCents(expense: Expense): number {
-  return expense.repayments.reduce(
-    (rest, repayment) => rest - repayment.amountCents,
-    expense.amountCents,
-  );
-}
-
 /** The dialog a person fills in to ask for a removal or a lower amount. */
 export function ChangeRequestDialog({
   expense,
@@ -49,7 +42,10 @@ export function ChangeRequestDialog({
   ) => void;
 }) {
   const [error, setError] = useState("");
-  const claimed = formatMoney(claimedCents(expense), expense.currency);
+  const claimed = formatMoney(
+    claimedCents(expense.amountCents, expense.repayments),
+    expense.currency,
+  );
   const paid = expense.status === "reimbursed";
   return (
     <Modal
@@ -91,7 +87,7 @@ export function ChangeRequestDialog({
                 name="amount"
                 required
                 inputMode="decimal"
-                pattern="\d{1,7}([.,]\d{1,2})?"
+                pattern={AMOUNT_PATTERN}
                 placeholder="0.00"
               />
             </Field>

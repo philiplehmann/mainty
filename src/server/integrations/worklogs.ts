@@ -1,5 +1,6 @@
 import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
-import { toMinutes } from "../../shared/availability";
+import { toClock } from "../../shared/dates";
+import { entryMinutes } from "../../shared/timesheet";
 import { db } from "../db/connection";
 import { projects, projectTasks, teamMembers, timeEntries } from "../db/schema";
 import {
@@ -99,11 +100,14 @@ export async function reconcileWorklog(
       worklogId = null;
     }
     if (wanted) {
-      const start = row.startTime.slice(0, 5);
+      const start = toClock(row.startTime);
       const input = {
         started: jiraStarted(row.date, start, connection.timeZone),
         timeSpentSeconds:
-          (toMinutes((row.endTime ?? "").slice(0, 5)) - toMinutes(start)) * 60,
+          entryMinutes({
+            startTime: start,
+            endTime: row.endTime && toClock(row.endTime),
+          }) * 60,
         comment: `${row.member}${row.comment ? `: ${row.comment}` : ""} (Mainty)`,
       };
       worklogId = await saveJiraWorklog(

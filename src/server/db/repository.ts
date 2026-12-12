@@ -6,7 +6,9 @@ import {
   validateWindow,
   validateWorkSchedule,
 } from "../../shared/availability";
-import { addDaysISO, isValidISODate } from "../../shared/dates";
+import { addDaysISO, isValidISODate, toClock } from "../../shared/dates";
+import { isEmail, normalizeEmail } from "../../shared/email";
+import { splitOccurrenceId } from "../../shared/occurrences";
 import {
   type Actor,
   type AssignmentPolicy,
@@ -16,14 +18,14 @@ import {
   type Weekday,
   type WorkSchedule,
 } from "../../shared/types";
-import { diffStates } from "../audit-diff";
+import { diffStates, same } from "../audit-diff";
 import { releaseFiles, removeObjects } from "../files";
 import { STATE_LIMITS } from "../limits";
 import { recordAudit } from "./audit";
+import { revokeFeeds } from "./calendar-tokens";
 import { db, type Executor } from "./connection";
 import {
   absences,
-  calendarFeeds,
   expenses,
   occurrenceRecords,
   organizations,
@@ -39,19 +41,9 @@ import {
   workRules,
 } from "./schema";
 
-function same(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
 /** Postgres returns "HH:MM:SS"; the app works with "HH:MM". */
 function minutes(value: string | null): string | null {
-  return value?.slice(0, 5) ?? null;
-}
-
-/** Occurrence IDs are "<taskId>:<YYYY-MM-DD>"; task IDs may contain colons. */
-function splitOccurrenceId(id: string): { taskId: string; date: string } {
-  const separator = id.lastIndexOf(":");
-  return { taskId: id.slice(0, separator), date: id.slice(separator + 1) };
+  return value === null ? null : toClock(value);
 }
 
 /** Groups ordered roster rows by their owner (group or task) ID. */
@@ -370,7 +362,7 @@ function validateState(state: MaintenanceState): string | null {
     if (!isTrimmed(person.id, 120) || !isTrimmed(person.name, 80)) {
       return "Every team member needs an ID and a name of 80 characters or fewer, without surrounding spaces.";
     }
-    if (person.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(person.email.trim()))
+    if (person.email && !isEmail(person.email.trim()))
       return `Team member “${person.name}” has an invalid email address.`;
     const scheduleError = validateWorkSchedule(person.schedule, person.name);
     if (scheduleError) return scheduleError;
@@ -386,7 +378,7 @@ function validateState(state: MaintenanceState): string | null {
       return `Team member “${person.name}” cannot be linked without an email address.`;
   }
   const emails = state.team
-    .map((person) => person.email?.trim().toLowerCase())
+    .map((person) => (person.email ? normalizeEmail(person.email) : undefined))
     .filter((email): email is string => Boolean(email));
   if (new Set(emails).size !== emails.length)
     return "Team member email addresses must be unique.";
@@ -633,7 +625,7 @@ export async function saveState(
             id: person.id,
             organizationId: orgId,
             name: person.name,
-            email: person.email?.trim().toLowerCase() ?? null,
+            email: person.email === null ? null : normalizeEmail(person.email),
             active: person.active,
             userId: persisted?.userId ?? null,
             sortOrder: index,
@@ -644,7 +636,8 @@ export async function saveState(
             target: teamMembers.id,
             set: {
               name: person.name,
-              email: person.email?.trim().toLowerCase() ?? null,
+              email:
+                person.email === null ? null : normalizeEmail(person.email),
               userId: persisted?.userId ?? null,
               active: person.active,
               sortOrder: index,
@@ -655,9 +648,7 @@ export async function saveState(
           });
         // Deactivation revokes the feed URL, so reactivating issues a new one.
         if (previous?.active && !person.active)
-          await tx
-            .delete(calendarFeeds)
-            .where(eq(calendarFeeds.memberId, person.id));
+          await revokeFeeds(tx, [person.id]);
       }
       if (!previous || !same(previous.schedule, person.schedule)) {
         await tx.delete(workRules).where(eq(workRules.memberId, person.id));

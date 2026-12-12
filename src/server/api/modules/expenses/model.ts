@@ -1,10 +1,16 @@
 import { t } from "elysia";
+import { reportFormats } from "../../../../shared/expenses";
 import {
   expenseRequestKindValues,
   expenseStatusValues,
 } from "../../../../shared/types";
-import { reportFormats } from "../../../reports/expense-report";
-import { id, isoDate, oneOf } from "../../utils/schema";
+import {
+  amountText,
+  currencyCode,
+  id,
+  isoDate,
+  oneOf,
+} from "../../utils/schema";
 
 /** Multipart form fields arrive as strings. */
 export const ExpenseModel = {
@@ -12,8 +18,8 @@ export const ExpenseModel = {
     id: t.Optional(id),
     memberId: t.Optional(id),
     date: isoDate,
-    amount: t.String({ pattern: "^\\d{1,7}(?:[.,]\\d{1,2})?$" }),
-    currency: t.String({ pattern: "^[A-Z]{3}$" }),
+    amount: amountText,
+    currency: currencyCode,
     comment: t.String({ minLength: 1, maxLength: 500 }),
     removeReceipt: t.Optional(oneOf(["true", "false"])),
     receipt: t.Optional(t.File()),
@@ -27,7 +33,7 @@ export const ExpenseModel = {
   changeRequest: t.Object({
     kind: oneOf(expenseRequestKindValues),
     /** The lower amount, for `reduce`. */
-    amount: t.Optional(t.String({ pattern: "^\\d{1,7}(?:[.,]\\d{1,2})?$" })),
+    amount: t.Optional(amountText),
     reason: t.String({ minLength: 1, maxLength: 500 }),
   }),
   decision: t.Object({

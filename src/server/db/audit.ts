@@ -1,8 +1,18 @@
 import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
-import type { Actor, AuditChanges, AuditEvent } from "../../shared/types";
+import type {
+  Actor,
+  AuditChanges,
+  AuditEvent,
+  Viewer,
+} from "../../shared/types";
 import type { AuditInput } from "../audit-diff";
 import { db, type Executor } from "./connection";
 import { auditEvents, teamMembers } from "./schema";
+
+/** The viewer as the author of a change. */
+export function actorOf(viewer: Pick<Viewer, "userId" | "name">): Actor {
+  return { userId: viewer.userId, name: viewer.name };
+}
 
 /** Stores audit entries, typically inside the transaction that made the change. */
 export async function recordAudit(

@@ -4,6 +4,7 @@ import {
   type ErrorComponentProps,
   redirect,
 } from "@tanstack/react-router";
+import { localDateISO } from "../../shared/dates";
 import {
   CenteredCard,
   FormError,
@@ -42,7 +43,8 @@ function OrganizationPage() {
   const { slug } = Route.useParams();
   const { data: organization } = useSuspenseQuery(organizationQuery(slug));
   const { data: session } = useSuspenseQuery(sessionQuery);
-  const today = new Date().toISOString().slice(0, 10);
+  // The browser's local day, which is also what the timer records.
+  const today = localDateISO();
   return (
     <OrgApp
       // Remount when switching organizations so no state leaks between them

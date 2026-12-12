@@ -1,5 +1,5 @@
 import { isEffective } from "../shared/absence-review";
-import { absenceTypeLabel } from "../shared/availability";
+import { absenceTypeLabel, toMinutes } from "../shared/availability";
 import { addDaysISO, daysBetweenISO } from "../shared/dates";
 import { type Feature, featureValues } from "../shared/features";
 import type { MaintenanceState } from "../shared/types";
@@ -10,11 +10,6 @@ const PAST_DAYS = 28;
 const FUTURE_WEEKS = 26;
 const TASK_MINUTES = 30;
 const UID_DOMAIN = "maintenance-planner";
-
-function clockMinutes(time: string): number {
-  const [hours, minutes] = time.split(":").map(Number);
-  return hours * 60 + minutes;
-}
 
 /** People whose absences `memberId` may see: themselves plus members of absence-sharing teams. */
 export function visibleAbsenceMemberIds(
@@ -107,7 +102,7 @@ export function buildFeedEvents(
             date: absence.startDate,
             time: absence.startTime,
             durationMinutes:
-              clockMinutes(absence.endTime) - clockMinutes(absence.startTime),
+              toMinutes(absence.endTime) - toMinutes(absence.startTime),
             // The same hours repeat on every date in the range.
             dailyCount: daysBetweenISO(absence.startDate, absence.endDate) + 1,
           }

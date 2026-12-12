@@ -1,3 +1,5 @@
+import { centsToDecimal } from "../../shared/currency";
+import { toISODate } from "../../shared/dates";
 import type {
   ExpenseStatus,
   FinanceSettings,
@@ -68,19 +70,7 @@ export interface FinanceContext {
 /** A report that cannot be produced as asked, with a message for the user. */
 export class ReportError extends Error {}
 
-export const amount = (cents: number) => (cents / 100).toFixed(2);
-
-/**
- * RFC 4180 CSV with a UTF-8 BOM so spreadsheets detect the encoding. Text a
- * spreadsheet would read as a formula is prefixed with "'".
- */
-export function csv(rows: string[][]): string {
-  const quote = (value: string) => {
-    const safe = /^\s*[=+@-]/.test(value) ? `'${value}` : value;
-    return `"${safe.replaceAll('"', '""')}"`;
-  };
-  return `﻿${rows.map((row) => row.map(quote).join(",")).join("\r\n")}\r\n`;
-}
+export const amount = (cents: number) => centsToDecimal(cents);
 
 /**
  * A short voucher number from an expense ID, using only letters, digits and
@@ -108,22 +98,52 @@ export function xmlText(text: string): string {
 }
 
 /** Expenses that belong in the books: approved, whether paid out yet or not. */
-export function bookable(lines: ReportLine[]): ReportLine[] {
+function bookable(lines: ReportLine[]): ReportLine[] {
   return lines.filter(
     (line) => line.status === "approved" || line.status === "reimbursed",
   );
 }
 
-/** Both ledger accounts, or a message saying where to set them. */
-export function ledgerAccounts(settings: FinanceSettings): {
+interface LedgerAccounts {
   expense: string;
   payable: string;
-} {
+}
+
+/** Both ledger accounts, or a message saying where to set them. */
+function ledgerAccounts(settings: FinanceSettings): LedgerAccounts {
   if (!settings.expenseAccount || !settings.payableAccount)
     throw new ReportError(
       "Set the expense and payable accounts under Settings → Finance first.",
     );
   return { expense: settings.expenseAccount, payable: settings.payableAccount };
+}
+
+/**
+ * What every accounting export starts from: the ledger accounts, the bookable
+ * expenses and the repayments. `checkAccounts` may reject the accounts for a
+ * format before the export complains that there is nothing to book.
+ */
+export function bookkeeping(
+  report: ExpenseReport,
+  finance: FinanceContext,
+  checkAccounts: (accounts: LedgerAccounts) => LedgerAccounts = (accounts) =>
+    accounts,
+): {
+  accounts: LedgerAccounts;
+  lines: ReportLine[];
+  repayments: RepaymentLine[];
+} {
+  const accounts = checkAccounts(ledgerAccounts(finance.settings));
+  const lines = bookable(report.lines);
+  const repayments = report.repayments ?? [];
+  if (!lines.length && !repayments.length)
+    throw new ReportError("There are no approved expenses in this period.");
+  return { accounts, lines, repayments };
+}
+
+/** The day the report was generated (YYYY-MM-DD, UTC). */
+export function reportDate(report: ExpenseReport): string {
+  return toISODate(report.generatedAt);
 }
 
 /** The first and last expense date, for periods in file headers. */
@@ -132,7 +152,7 @@ export function dateRange(
   lines: Pick<ReportLine, "date">[],
 ): { from: string; to: string } {
   const dates = lines.map((line) => line.date).sort();
-  const today = report.generatedAt.toISOString().slice(0, 10);
+  const today = reportDate(report);
   return {
     from: report.from ?? dates[0] ?? today,
     to: report.to ?? dates.at(-1) ?? today,

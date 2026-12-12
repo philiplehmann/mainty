@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import type { AbsenceInput } from "../../shared/absence-review";
+import { type AbsenceInput, isEffective } from "../../shared/absence-review";
 import {
   absenceTypeLabel,
   absenceTypes,
   vacationDaysUsed,
 } from "../../shared/availability";
+import { canManageMember } from "../../shared/permissions";
 import {
   type Absence,
   type AbsenceMessage,
@@ -26,7 +27,7 @@ import {
 import { useUnsavedChangesGuard } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
-import { canManageMember, useOrg } from "../org/context";
+import { useOrg } from "../org/context";
 import {
   absenceHours,
   activeMembers,
@@ -34,6 +35,7 @@ import {
   formatAmount,
   idFor,
   memberName,
+  plainName,
 } from "../org/format";
 import { DateRangePicker, TimeRangeFields } from "./schedule";
 import {
@@ -161,7 +163,6 @@ export function AbsenceEditor({
   const { org, state, viewer, today, saving, run } = useOrg();
   const [error, setError] = useState("");
   const fixedId = absence?.memberId ?? memberId;
-  const fixedPerson = state.team.find((person) => person.id === fixedId);
   const ownRequest = !viewer.isAdmin;
   const members = activeMembers(state);
   if (!members.length && !absence)
@@ -233,7 +234,7 @@ export function AbsenceEditor({
             absence={absence}
             fixedMember={
               fixedId
-                ? { id: fixedId, name: fixedPerson?.name ?? "Unknown member" }
+                ? { id: fixedId, name: plainName(state, fixedId) }
                 : undefined
             }
           />
@@ -423,20 +424,19 @@ function AbsenceCard({
   const planQuery = usePlan(
     horizon.start,
     12,
-    absence.status !== "rejected" &&
+    isEffective(absence) &&
       absence.endDate >= horizon.start &&
       absence.startDate <= horizon.end,
   );
-  const impacts =
-    absence.status === "rejected"
-      ? 0
-      : (planQuery.data?.plan ?? []).filter(
-          (item) =>
-            item.unavailableMemberId === absence.memberId &&
-            item.absenceType !== null &&
-            item.date >= absence.startDate &&
-            item.date <= absence.endDate,
-        ).length;
+  const impacts = !isEffective(absence)
+    ? 0
+    : (planQuery.data?.plan ?? []).filter(
+        (item) =>
+          item.unavailableMemberId === absence.memberId &&
+          item.absenceType !== null &&
+          item.date >= absence.startDate &&
+          item.date <= absence.endDate,
+      ).length;
   const past = absence.endDate < today;
   const summary = useMemberSummary(absence.memberId);
   const days = summary.data?.absenceDays[absence.id] ?? null;

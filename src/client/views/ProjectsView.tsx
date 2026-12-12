@@ -1,7 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
-import { parseIssueReference } from "../../shared/issues";
+import { parseIssueReference, providerLabels } from "../../shared/issues";
 import { formatMinutes } from "../../shared/timesheet";
 import type {
   IssueProvider,
@@ -50,8 +50,11 @@ import {
   saveProjectTask,
   syncProject,
 } from "../lib/api";
+import { formText } from "../lib/form";
+import { keys } from "../lib/queries";
+import { useAction } from "../lib/use-action";
 import { useProjects } from "../lib/use-projects";
-import { idFor, providerLabels } from "../org/format";
+import { idFor } from "../org/format";
 import { errorMessage, type ViewProps } from "./shared";
 
 function sourceLabel(source: IssueSource): string {
@@ -80,22 +83,22 @@ function ProjectEditor({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const text = (name: string) => String(data.get(name) ?? "").trim();
     setError("");
     onSave(
       {
         id: project?.id ?? idFor("project"),
-        name: text("name"),
-        client: text("client"),
-        description: text("description"),
+        name: formText(data, "name"),
+        client: formText(data, "client"),
+        description: formText(data, "description"),
         archived: data.get("archived") === "on",
         autoImport: provider !== "" && data.get("autoImport") === "on",
         logWork: provider === "jira" && data.get("logWork") === "on",
         issueSource: provider
           ? {
               provider,
-              project: text("issueProject"),
-              baseUrl: provider === "jira" ? text("issueBaseUrl") : null,
+              project: formText(data, "issueProject"),
+              baseUrl:
+                provider === "jira" ? formText(data, "issueBaseUrl") : null,
             }
           : null,
       },
@@ -594,12 +597,10 @@ const route = getRouteApi("/o/$slug/projects");
 
 /** Projects and their tasks, which time entries are booked to. */
 export function ProjectsView({ org, viewer, notify }: ViewProps) {
-  const queryClient = useQueryClient();
   const query = useProjects(org);
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const showArchived = search.show === "archived";
-  const [busy, setBusy] = useState(false);
   const [projectDialog, setProjectDialog] = useState<{ id?: string } | null>(
     null,
   );
@@ -614,25 +615,7 @@ export function ProjectsView({ org, viewer, notify }: ViewProps) {
 
   const [importFor, setImportFor] = useState<string | null>(null);
 
-  async function act<T>(
-    action: () => Promise<T>,
-    message: string | ((result: T) => string),
-    onError?: (message: string) => void,
-  ) {
-    setBusy(true);
-    try {
-      const result = await action();
-      notify(typeof message === "string" ? message : message(result));
-      await queryClient.invalidateQueries({ queryKey: ["projects", org] });
-      return true;
-    } catch (error) {
-      if (onError) onError(errorMessage(error));
-      else notify(errorMessage(error), true);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { busy, act } = useAction(notify, [keys.projects(org)]);
 
   const editingProject = all.find(
     (project) => project.id === projectDialog?.id,

@@ -1,6 +1,12 @@
 import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
 import { isValidTime } from "../../../../shared/availability";
-import { addDaysISO, isValidISODate } from "../../../../shared/dates";
+import {
+  addDaysISO,
+  isValidISODate,
+  monthBounds,
+  toClock,
+  yearBounds,
+} from "../../../../shared/dates";
 import {
   entryMinutes,
   overlappingEntry,
@@ -8,22 +14,20 @@ import {
   targetMinutes,
 } from "../../../../shared/timesheet";
 import type { Actor, TimeEntry, Viewer } from "../../../../shared/types";
-import { recordAudit } from "../../../db/audit";
+import { fieldChanges } from "../../../audit-diff";
+import { actorOf, recordAudit } from "../../../db/audit";
 import { db, type Executor } from "../../../db/connection";
+import { idTaken } from "../../../db/ids";
 import { loadState } from "../../../db/repository";
-import {
-  projects,
-  projectTasks,
-  teamMembers,
-  timeEntries,
-} from "../../../db/schema";
+import { projects, projectTasks, timeEntries } from "../../../db/schema";
 import {
   reconcileWorklog,
   removeWorklog,
 } from "../../../integrations/worklogs";
 import { balancesFor } from "../../../time-summary";
 import { RequestError } from "../../utils/errors";
-import { actorOf } from "../state/service";
+import { requireMember } from "../../utils/members";
+import { assertCanManageMember, listedMemberId } from "../../utils/permissions";
 
 type Row = typeof timeEntries.$inferSelect;
 
@@ -32,8 +36,8 @@ function toEntry(row: Row): TimeEntry {
     id: row.id,
     memberId: row.memberId,
     date: row.date,
-    startTime: row.startTime.slice(0, 5),
-    endTime: row.endTime?.slice(0, 5) ?? null,
+    startTime: toClock(row.startTime),
+    endTime: row.endTime === null ? null : toClock(row.endTime),
     comment: row.comment,
     projectId: row.projectId,
     taskId: row.taskId,
@@ -110,16 +114,12 @@ async function authorize(
   viewer: Viewer,
   memberId: string,
 ): Promise<string> {
-  if (!viewer.isAdmin && memberId !== viewer.teamMemberId)
-    throw new RequestError(403, "Team members may only track their own time.");
-  const [member] = await db
-    .select({ name: teamMembers.name })
-    .from(teamMembers)
-    .where(
-      and(eq(teamMembers.id, memberId), eq(teamMembers.organizationId, orgId)),
-    );
-  if (!member) throw new RequestError(404, "Team member not found.");
-  return member.name;
+  assertCanManageMember(
+    viewer,
+    memberId,
+    "Team members may only track their own time.",
+  );
+  return (await requireMember(orgId, memberId)).name;
 }
 
 function validate(
@@ -207,23 +207,21 @@ export async function listTime(
 ): Promise<TimeReport> {
   if (!isValidISODate(query.from) || !isValidISODate(query.to))
     throw new RequestError(400, "Choose valid dates.");
-  const memberId = viewer.isAdmin ? query.memberId : viewer.teamMemberId;
-  if (!viewer.isAdmin && query.memberId && query.memberId !== memberId)
-    throw new RequestError(403, "Team members may only see their own time.");
+  const memberId = listedMemberId(
+    viewer,
+    query.memberId,
+    "Team members may only see their own time.",
+  );
+  // With a month, balances need the whole year's entries.
+  const range = query.month ? yearBounds(query.month) : query;
   const rows = await db
     .select()
     .from(timeEntries)
     .where(
       and(
         eq(timeEntries.organizationId, orgId),
-        gte(
-          timeEntries.date,
-          query.month ? `${query.month.slice(0, 4)}-01-01` : query.from,
-        ),
-        lte(
-          timeEntries.date,
-          query.month ? `${query.month.slice(0, 4)}-12-31` : query.to,
-        ),
+        gte(timeEntries.date, range.from),
+        lte(timeEntries.date, range.to),
         memberId ? eq(timeEntries.memberId, memberId) : undefined,
       ),
     )
@@ -256,11 +254,8 @@ export async function listTime(
         query.today,
       );
       const targets: Record<string, number | null> = {};
-      for (
-        let date: string = `${query.month}-01`;
-        date.startsWith(query.month);
-        date = addDaysISO(date, 1)
-      )
+      const month = monthBounds(query.month);
+      for (let date = month.from; date <= month.to; date = addDaysISO(date, 1))
         targets[date] = targetMinutes(member, state.absences, date);
       targets[query.today] = targetMinutes(member, state.absences, query.today);
       report.targets[member.id] = targets;
@@ -284,11 +279,7 @@ export async function createEntry(
   validate(entry);
   await db.transaction(async (tx) => {
     // Entry IDs come from the client and are unique across organizations.
-    const [taken] = await tx
-      .select({ id: timeEntries.id })
-      .from(timeEntries)
-      .where(eq(timeEntries.id, entry.id));
-    if (taken)
+    if (await idTaken(tx, timeEntries, entry.id))
       throw new RequestError(409, "This time entry ID is already in use.");
     await assertBooking(tx, orgId, entry);
     await assertNoOverlap(tx, entry);
@@ -337,21 +328,15 @@ export async function updateEntry(
         updatedAt: new Date(),
       })
       .where(eq(timeEntries.id, id));
-    const changes = Object.fromEntries(
-      (
-        [
-          "memberId",
-          "date",
-          "startTime",
-          "endTime",
-          "comment",
-          "projectId",
-          "taskId",
-        ] as const
-      )
-        .filter((field) => existing[field] !== next[field])
-        .map((field) => [field, { from: existing[field], to: next[field] }]),
-    );
+    const changes = fieldChanges(existing, next, [
+      "memberId",
+      "date",
+      "startTime",
+      "endTime",
+      "comment",
+      "projectId",
+      "taskId",
+    ]);
     if (Object.keys(changes).length)
       await recordAudit(tx, orgId, actorOf(viewer), [
         {

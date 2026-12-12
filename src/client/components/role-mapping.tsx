@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { fetchRoleMapping, saveRoleMapping } from "../lib/api";
+import { optionalText } from "../lib/form";
+import { keys } from "../lib/queries";
 import { useOrg } from "../org/context";
 import {
   Button,
@@ -38,7 +40,7 @@ export function RoleMappingPanel() {
           ...settings,
           mapping: saved.mapping,
         });
-        await queryClient.invalidateQueries({ queryKey: ["audit", org] });
+        await queryClient.invalidateQueries({ queryKey: keys.audit(org) });
         return saved;
       },
       next.ownerGroup
@@ -50,9 +52,8 @@ export function RoleMappingPanel() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const read = (name: string) => String(data.get(name) ?? "").trim() || null;
-    const ownerGroup = read("ownerGroup");
-    const adminGroup = read("adminGroup");
+    const ownerGroup = optionalText(data, "ownerGroup");
+    const adminGroup = optionalText(data, "adminGroup");
     if (
       !mapping &&
       ownerGroup &&

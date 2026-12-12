@@ -2,7 +2,10 @@ import {
   type AbsenceInput,
   withReview,
 } from "../../../../shared/absence-review";
+import { splitOccurrenceId } from "../../../../shared/occurrences";
+import { canManageMember } from "../../../../shared/permissions";
 import type { Actor, MaintenanceState, Viewer } from "../../../../shared/types";
+import { actorOf } from "../../../db/audit";
 import { loadState, saveState } from "../../../db/repository";
 import { taskOccursOn } from "../../../scheduler";
 
@@ -52,7 +55,7 @@ export function stateForViewer(
   return {
     ...state,
     absences: state.absences.map((absence) =>
-      absence.memberId === viewer.teamMemberId || !absence.note
+      canManageMember(viewer, absence.memberId) || !absence.note
         ? absence
         : { ...absence, note: "" },
     ),
@@ -69,11 +72,6 @@ export function resultForViewer(
     ...result,
     body: { ...result.body, state: stateForViewer(result.body.state, viewer) },
   };
-}
-
-/** The viewer as the author of a change. */
-export function actorOf(viewer: Pick<Viewer, "userId" | "name">): Actor {
-  return { userId: viewer.userId, name: viewer.name };
 }
 
 /** Applies a change to the latest state and saves it. */
@@ -264,15 +262,9 @@ function prepareStateUpdate(
   // Members may tick off real occurrences, but not invent records.
   for (const [occurrenceId, record] of Object.entries(incoming.occurrences)) {
     if (occurrenceId in current.occurrences) continue;
-    const separator = occurrenceId.lastIndexOf(":");
-    const task = current.tasks.find(
-      (candidate) => candidate.id === occurrenceId.slice(0, separator),
-    );
-    if (
-      record.completed !== true ||
-      !task ||
-      !taskOccursOn(task, occurrenceId.slice(separator + 1))
-    )
+    const { taskId, date } = splitOccurrenceId(occurrenceId);
+    const task = current.tasks.find((candidate) => candidate.id === taskId);
+    if (record.completed !== true || !task || !taskOccursOn(task, date))
       return reject(
         403,
         "Team members may only mark scheduled occurrences as done.",

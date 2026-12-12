@@ -1,3 +1,4 @@
+import { JIRA_ISSUE_KEY, jiraIssueLink } from "../../shared/issues";
 import type { IssueDetails, IssueLink } from "../../shared/types";
 import { trackerJson } from "./http";
 
@@ -89,17 +90,8 @@ async function search(
   );
   return (result?.issues ?? []).flatMap((issue) => {
     const found = details(issue);
-    return found && /^[A-Z][A-Z0-9_]*-\d+$/.test(issue.key)
-      ? [
-          {
-            ...found,
-            issue: {
-              provider: "jira" as const,
-              key: issue.key,
-              url: `${credentials.baseUrl}/browse/${issue.key}`,
-            },
-          },
-        ]
+    return found && JIRA_ISSUE_KEY.test(issue.key)
+      ? [{ ...found, issue: jiraIssueLink(credentials.baseUrl, issue.key) }]
       : [];
   });
 }
@@ -223,7 +215,7 @@ export function jiraWebhookIssue(
   if (
     typeof body.webhookEvent !== "string" ||
     typeof body.issue?.key !== "string" ||
-    !/^[A-Z][A-Z0-9_]*-\d+$/.test(body.issue.key)
+    !JIRA_ISSUE_KEY.test(body.issue.key)
   )
     return null;
   const found = details(body.issue);

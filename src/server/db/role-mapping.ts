@@ -1,8 +1,9 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { type RoleMapping, roleForGroups } from "../../shared/role-mapping";
 import type { Actor, OrgRole } from "../../shared/types";
 import { recordAudit } from "./audit";
 import { db, type Executor } from "./connection";
+import { bumpRevision } from "./revision";
 import { organizations, teamMembers, userOidcGroups } from "./schema";
 
 export async function getRoleMapping(
@@ -76,11 +77,7 @@ async function applyMapping(
       changes: { role: { from: change.previous, to: change.role } },
     })),
   );
-  if (changes.length)
-    await executor
-      .update(organizations)
-      .set({ revision: sql`${organizations.revision} + 1` })
-      .where(eq(organizations.id, orgId));
+  if (changes.length) await bumpRevision(executor, orgId);
   return changes.length > 0;
 }
 

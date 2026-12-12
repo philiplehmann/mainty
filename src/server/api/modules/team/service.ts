@@ -1,15 +1,18 @@
-import { and, eq, sql } from "drizzle-orm";
 import type {
   Actor,
   MaintenanceState,
   WorkSchedule,
 } from "../../../../shared/types";
 import { recordAudit } from "../../../db/audit";
+import { revokeFeeds } from "../../../db/calendar-tokens";
 import { db } from "../../../db/connection";
-import { calendarFeeds, organizations, teamMembers } from "../../../db/schema";
-import { changeFiles, uploadFile } from "../../../files";
+import { findMember, memberInOrg } from "../../../db/members";
+import { bumpRevision } from "../../../db/revision";
+import { teamMembers } from "../../../db/schema";
+import { changeFiles, fileHeaders, uploadFile } from "../../../files";
 import { gravatarFor } from "../../../gravatar";
 import { RequestError } from "../../utils/errors";
+import { requireMember } from "../../utils/members";
 import { type ChangeResult, reject, saveChange } from "../state/service";
 
 type NewMember = Omit<
@@ -61,14 +64,7 @@ export async function unlinkMember(
   actor: Actor,
   memberId: string,
 ): Promise<{ status: 400 | 404; error: string } | null> {
-  const memberInOrg = and(
-    eq(teamMembers.id, memberId),
-    eq(teamMembers.organizationId, orgId),
-  );
-  const [member] = await db
-    .select({ role: teamMembers.role, name: teamMembers.name })
-    .from(teamMembers)
-    .where(memberInOrg);
+  const member = await findMember(orgId, memberId);
   if (!member) return { status: 404, error: "Team member not found." };
   if (member.role === "owner")
     return {
@@ -76,9 +72,12 @@ export async function unlinkMember(
       error: "Transfer ownership before unlinking the owner's account.",
     };
   await db.transaction(async (tx) => {
-    await tx.update(teamMembers).set({ userId: null }).where(memberInOrg);
+    await tx
+      .update(teamMembers)
+      .set({ userId: null })
+      .where(memberInOrg(orgId, memberId));
     // The feed URL was issued to the account being unlinked; it must stop working.
-    await tx.delete(calendarFeeds).where(eq(calendarFeeds.memberId, memberId));
+    await revokeFeeds(tx, [memberId]);
     await recordAudit(tx, orgId, actor, [
       {
         action: "member.unlinked",
@@ -88,10 +87,7 @@ export async function unlinkMember(
         changes: null,
       },
     ]);
-    await tx
-      .update(organizations)
-      .set({ revision: sql`${organizations.revision} + 1` })
-      .where(eq(organizations.id, orgId));
+    await bumpRevision(tx, orgId);
   });
   return null;
 }
@@ -103,16 +99,9 @@ export async function setAvatar(
   memberId: string,
   file: File | null,
 ): Promise<void> {
-  const memberInOrg = and(
-    eq(teamMembers.id, memberId),
-    eq(teamMembers.organizationId, orgId),
-  );
+  const inOrg = memberInOrg(orgId, memberId);
   // Fail fast before uploading; the change below locks the row.
-  const [exists] = await db
-    .select({ id: teamMembers.id })
-    .from(teamMembers)
-    .where(memberInOrg);
-  if (!exists) throw new RequestError(404, "Team member not found.");
+  await requireMember(orgId, memberId);
   const upload = file ? await uploadFile(orgId, "image", file, memberId) : null;
   await changeFiles([upload], async (tx) => {
     const [row] = await tx
@@ -121,12 +110,12 @@ export async function setAvatar(
         name: teamMembers.name,
       })
       .from(teamMembers)
-      .where(memberInOrg)
+      .where(inOrg)
       .for("update");
     if (!row) throw new RequestError(404, "Team member not found.");
     const next = upload?.id ?? null;
     if (row.avatarFileId === next) return { result: undefined };
-    await tx.update(teamMembers).set({ avatarFileId: next }).where(memberInOrg);
+    await tx.update(teamMembers).set({ avatarFileId: next }).where(inOrg);
     await recordAudit(tx, orgId, actor, [
       {
         action: next ? "member.avatar_changed" : "member.avatar_removed",
@@ -150,22 +139,13 @@ export async function openGravatar(
   orgId: string,
   memberId: string,
 ): Promise<Response> {
-  const [member] = await db
-    .select({ email: teamMembers.email })
-    .from(teamMembers)
-    .where(
-      and(eq(teamMembers.id, memberId), eq(teamMembers.organizationId, orgId)),
-    );
-  if (!member) throw new RequestError(404, "Team member not found.");
+  const member = await requireMember(orgId, memberId);
   const image = member.email ? await gravatarFor(member.email) : null;
   if (!image) throw new RequestError(404, "No Gravatar for this member.");
   return new Response(image.bytes, {
-    headers: {
-      "Content-Type": image.type,
-      // The address or the Gravatar may change; check again within the hour.
-      "Cache-Control": "private, max-age=3600",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-      "X-Content-Type-Options": "nosniff",
-    },
+    // The address or the Gravatar may change; check again within the hour.
+    headers: fileHeaders(image.type, "private, max-age=3600", {
+      sandbox: true,
+    }),
   });
 }

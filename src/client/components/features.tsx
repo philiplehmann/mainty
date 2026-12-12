@@ -14,6 +14,7 @@ import {
   saveMemberFeatures,
   saveOrganizationFeatures,
 } from "../lib/api";
+import { keys } from "../lib/queries";
 import { useOrg } from "../org/context";
 import {
   Badge,
@@ -46,7 +47,7 @@ function useSaveFeatures() {
   return (request: () => Promise<FeatureSettings>, message: string) =>
     runMembershipChange(async () => {
       queryClient.setQueryData(["features", org], await request());
-      await queryClient.invalidateQueries({ queryKey: ["audit", org] });
+      await queryClient.invalidateQueries({ queryKey: keys.audit(org) });
       return { state };
     }, message);
 }

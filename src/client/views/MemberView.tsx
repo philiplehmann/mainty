@@ -1,7 +1,13 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { describeRule, describeSchedule } from "../../shared/availability";
+import { isEffective } from "../../shared/absence-review";
+import {
+  absenceOn,
+  describeRule,
+  describeSchedule,
+} from "../../shared/availability";
 import type { Feature } from "../../shared/features";
+import { canManageMember } from "../../shared/permissions";
 import type { MaintenanceState } from "../../shared/types";
 import { AbsenceEditor, AbsenceList } from "../components/absences";
 import { CalendarLinkPanel } from "../components/CalendarLinkPanel";
@@ -46,11 +52,12 @@ import {
   setAvatar,
   setMemberRole,
 } from "../lib/api";
+import { formText, optionalNumber, optionalText } from "../lib/form";
 import { useDirtyForm } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
-import { canManageMember, useOrg } from "../org/context";
-import { dateRange, formatAmount, readAmount, roleLabels } from "../org/format";
+import { useOrg } from "../org/context";
+import { dateRange, formatAmount, roleLabels } from "../org/format";
 
 type Member = MaintenanceState["team"][number];
 
@@ -234,12 +241,12 @@ function DetailsPanel({ person }: { person: Member }) {
             (candidate) => candidate.id === person.id,
           );
           if (!target) return;
-          target.name = String(data.get("name") ?? "").trim();
-          target.email = String(data.get("email") ?? "").trim() || null;
+          target.name = formText(data, "name");
+          target.email = optionalText(data, "email");
           // The owner's checkbox is disabled and so missing from the form data.
           target.active = isOwner || data.has("active");
-          target.weeklyHours = readAmount(data, "weeklyHours");
-          target.vacationDays = readAmount(data, "vacationDays");
+          target.weeklyHours = optionalNumber(data, "weeklyHours");
+          target.vacationDays = optionalNumber(data, "vacationDays");
           void save(draft, "Team member updated.", { onError: setError }).then(
             (saved) => saved && reset(),
           );
@@ -380,8 +387,7 @@ function SchedulePanel({ person }: { person: Member }) {
         <ScheduleEditor
           person={person}
           absences={state.absences.filter(
-            (absence) =>
-              absence.memberId === person.id && absence.status !== "rejected",
+            (absence) => absence.memberId === person.id && isEffective(absence),
           )}
           today={today}
           saving={saving}
@@ -672,12 +678,7 @@ export function MemberAbsencesView() {
   );
   const count = (status: string) =>
     absences.filter((absence) => absence.status === status).length;
-  const current = absences.find(
-    (absence) =>
-      absence.status !== "rejected" &&
-      absence.startDate <= today &&
-      absence.endDate >= today,
-  );
+  const current = absenceOn(absences, person.id, today);
   const own = person.id === viewer.teamMemberId;
   return (
     <>

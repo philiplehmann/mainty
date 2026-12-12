@@ -4,6 +4,8 @@
  * it means reconnecting every integration.
  */
 
+import { randomToken } from "../random";
+
 const encoder = new TextEncoder();
 let cachedKey: Promise<CryptoKey> | null = null;
 
@@ -55,9 +57,7 @@ export async function decryptSecret(stored: string): Promise<string> {
 
 /** A random secret for signing webhooks. */
 export function randomSecret(): string {
-  return Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString(
-    "base64url",
-  );
+  return randomToken(24);
 }
 
 /** Checks a `sha256=<hex>` HMAC signature over the raw request body, in constant time. */

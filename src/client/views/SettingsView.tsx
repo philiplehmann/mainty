@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { isAdminRole } from "../../shared/permissions";
 import { isValidSlug, SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../shared/slug";
 import type { MaintenanceState, Viewer } from "../../shared/types";
 import { OrganizationFeaturesPanel } from "../components/features";
@@ -37,6 +38,7 @@ import {
   updateOrganization,
   uploadLogo,
 } from "../lib/api";
+import { keys } from "../lib/queries";
 import { useDirtyForm } from "../lib/unsaved";
 import { type ChangeOptions, useOrg } from "../org/context";
 import { roleLabels } from "../org/format";
@@ -63,8 +65,8 @@ export function SettingsView() {
       state,
       viewer: { ...viewer, organizationSlug: slug },
     });
-    queryClient.removeQueries({ queryKey: ["organization", org] });
-    await queryClient.invalidateQueries({ queryKey: ["session"] });
+    queryClient.removeQueries({ queryKey: keys.organization(org) });
+    await queryClient.invalidateQueries({ queryKey: keys.session });
     await navigate({
       to: "/o/$slug/settings",
       params: { slug },
@@ -81,9 +83,9 @@ export function SettingsView() {
       return;
     try {
       await deleteOrganization(org);
-      queryClient.removeQueries({ queryKey: ["organization", org] });
-      queryClient.removeQueries({ queryKey: ["maintenance-state", org] });
-      await queryClient.invalidateQueries({ queryKey: ["session"] });
+      queryClient.removeQueries({ queryKey: keys.organization(org) });
+      queryClient.removeQueries({ queryKey: keys.state(org) });
+      await queryClient.invalidateQueries({ queryKey: keys.session });
       await navigate({ to: "/", search: { choose: true } });
     } catch (error) {
       notify(
@@ -95,7 +97,9 @@ export function SettingsView() {
     }
   }
 
-  const admins = state.team.filter((person) => person.role !== "member");
+  const admins = state.team.filter((person) =>
+    isAdminRole(person.role ?? "member"),
+  );
   return (
     <>
       <PageHeader

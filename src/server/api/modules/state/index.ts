@@ -5,6 +5,7 @@ import { loadState } from "../../../db/repository";
 import { memberSummary } from "../../../member-summary";
 import { buildPlan } from "../../../scheduler";
 import { access } from "../../plugins/access";
+import { reply } from "../../utils/reply";
 import { StateModel } from "./model";
 import { resultForViewer, saveSubmittedState, stateForViewer } from "./service";
 
@@ -64,16 +65,17 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
   .put(
     "/state",
     async ({ body, viewer, set }) => {
-      const result = resultForViewer(
-        await saveSubmittedState(
-          viewer.organizationId,
-          body as MaintenanceState,
+      return reply(
+        set,
+        resultForViewer(
+          await saveSubmittedState(
+            viewer.organizationId,
+            body as MaintenanceState,
+            viewer,
+          ),
           viewer,
         ),
-        viewer,
       );
-      set.status = result.status;
-      return result.body;
     },
     { org: true, body: StateModel.state },
   );

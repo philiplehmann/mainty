@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 import { isValidSlug } from "../../../../shared/slug";
 import { getOidcGroupsClaim, isOidcConfigured } from "../../../auth";
+import { actorOf } from "../../../db/audit";
 import {
   getFeatureSettings,
   setMemberFeatures,
@@ -22,7 +23,6 @@ import {
   setRoleMapping,
 } from "../../../db/role-mapping";
 import { access } from "../../plugins/access";
-import { actorOf } from "../state/service";
 import { OrganizationModel } from "./model";
 import { setLogo } from "./service";
 

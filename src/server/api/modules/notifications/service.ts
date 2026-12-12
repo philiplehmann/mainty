@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, isNull, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { DAY_MS, toClock } from "../../../../shared/dates";
 import type {
   AppNotification,
   NotificationFeed,
@@ -44,8 +45,8 @@ function absenceItem(
       type: absence.type,
       startDate: absence.startDate,
       endDate: absence.endDate,
-      startTime: absence.startTime?.slice(0, 5) ?? null,
-      endTime: absence.endTime?.slice(0, 5) ?? null,
+      startTime: absence.startTime ? toClock(absence.startTime) : null,
+      endTime: absence.endTime ? toClock(absence.endTime) : null,
       note: absence.note,
     },
   };
@@ -147,7 +148,7 @@ async function changeDecisions(
   viewer: Viewer,
 ): Promise<AppNotification[]> {
   if (!viewer.features.includes("expenses")) return [];
-  const since = new Date(Date.now() - DECISION_DAYS * 86_400_000);
+  const since = new Date(Date.now() - DECISION_DAYS * DAY_MS);
   const rows = await db
     .select({
       request: expenseChangeRequests,
@@ -231,7 +232,7 @@ async function ownDecisions(
   orgId: string,
   viewer: Viewer,
 ): Promise<AppNotification[]> {
-  const since = new Date(Date.now() - DECISION_DAYS * 86_400_000);
+  const since = new Date(Date.now() - DECISION_DAYS * DAY_MS);
   const [absenceRows, expenseRows] = await Promise.all([
     !viewer.features.includes("absences")
       ? []

@@ -277,7 +277,15 @@ export function formatWindow(window: TimeWindow): string {
     : `${window.start}–${window.end}`;
 }
 
-const weekdayShort = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const weekdayShort = [
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun",
+] as const;
 
 function formatWeekdays(weekdays: Weekday[]): string {
   const sorted = [...weekdays].sort((left, right) => left - right);

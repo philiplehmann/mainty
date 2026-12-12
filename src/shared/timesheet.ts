@@ -15,7 +15,10 @@ interface ContractMember {
 }
 
 /** Minutes of a finished entry; running entries count up to `now` ("HH:MM") if given. */
-export function entryMinutes(entry: TimeEntry, now?: string): number {
+export function entryMinutes(
+  entry: Pick<TimeEntry, "startTime" | "endTime">,
+  now?: string,
+): number {
   const end = entry.endTime ?? now;
   if (!end) return 0;
   return Math.max(0, toMinutes(end) - toMinutes(entry.startTime));

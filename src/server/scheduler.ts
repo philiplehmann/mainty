@@ -6,6 +6,7 @@ import {
   getWeekdayIndex,
   weeksBetween,
 } from "../shared/dates";
+import { occurrenceId } from "../shared/occurrences";
 import type {
   AbsenceType,
   MaintenanceState,
@@ -201,7 +202,7 @@ export function buildPlan(
               ) % roster.length;
       const plannedIndex = rotationIndex % roster.length;
       const plannedMemberId = roster[plannedIndex];
-      const id = `${task.id}:${date}`;
+      const id = occurrenceId(task.id, date);
       const record = state.occurrences[id];
       // Overrides pointing at removed or inactive people fall back to the plan.
       const overrideId =

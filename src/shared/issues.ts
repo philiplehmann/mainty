@@ -1,17 +1,27 @@
-import type { IssueLink, IssueSource } from "./types";
+import type { IssueLink, IssueProvider, IssueSource } from "./types";
 
 const githubName = /^(?!\.+$)[A-Za-z0-9_.-]{1,100}$/;
 const jiraProjectKey = /^[A-Z][A-Z0-9_]{0,19}$/;
 const origin = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{1,5})?$/;
 
-function githubRepository(owner: string, repo: string): string | null {
-  return githubName.test(owner) && githubName.test(repo)
-    ? `${owner}/${repo}`
-    : null;
+/** A Jira issue key such as `OPS-12`. */
+export const JIRA_ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,19}-[1-9]\d{0,9}$/;
+
+export const providerLabels: Record<IssueProvider, string> = {
+  github: "GitHub",
+  jira: "Jira",
+};
+
+/** A Jira site as typed: trimmed, lowercase, without trailing slashes. */
+export function normalizeJiraBaseUrl(value: string | null): string {
+  return (value ?? "").trim().replace(/\/+$/, "").toLowerCase();
 }
 
-function githubIssue(repository: string, number: string): IssueLink | null {
-  if (!/^[1-9]\d{0,9}$/.test(number)) return null;
+/** The link to a GitHub issue; `repository` is `owner/name`. */
+export function githubIssueLink(
+  repository: string,
+  number: string | number,
+): IssueLink {
   return {
     provider: "github",
     key: `${repository}#${number}`,
@@ -20,8 +30,20 @@ function githubIssue(repository: string, number: string): IssueLink | null {
   };
 }
 
-function jiraIssue(baseUrl: string, key: string): IssueLink {
+export function jiraIssueLink(baseUrl: string, key: string): IssueLink {
   return { provider: "jira", key, url: `${baseUrl}/browse/${key}` };
+}
+
+function githubRepository(owner: string, repo: string): string | null {
+  return githubName.test(owner) && githubName.test(repo)
+    ? `${owner}/${repo}`
+    : null;
+}
+
+function githubIssue(repository: string, number: string): IssueLink | null {
+  return /^[1-9]\d{0,9}$/.test(number)
+    ? githubIssueLink(repository, number)
+    : null;
 }
 
 /** Why an issue source is invalid, or null when it is fine. */
@@ -65,7 +87,9 @@ export function parseIssueReference(
   );
   if (jiraUrl) {
     const base = jiraUrl[1].toLowerCase();
-    return origin.test(base) ? jiraIssue(base, jiraUrl[2].toUpperCase()) : null;
+    return origin.test(base)
+      ? jiraIssueLink(base, jiraUrl[2].toUpperCase())
+      : null;
   }
   const qualified = value.match(/^([^/\s#]+)\/([^/\s#]+)#(\d+)$/);
   if (qualified) {
@@ -81,9 +105,7 @@ export function parseIssueReference(
   if (!source.baseUrl) return null;
   const number = value.match(/^#?(\d+)$/);
   if (number && /^[1-9]\d{0,9}$/.test(number[1]))
-    return jiraIssue(source.baseUrl, `${source.project}-${number[1]}`);
+    return jiraIssueLink(source.baseUrl, `${source.project}-${number[1]}`);
   const key = value.toUpperCase();
-  return /^[A-Z][A-Z0-9_]{0,19}-[1-9]\d{0,9}$/.test(key)
-    ? jiraIssue(source.baseUrl, key)
-    : null;
+  return JIRA_ISSUE_KEY.test(key) ? jiraIssueLink(source.baseUrl, key) : null;
 }

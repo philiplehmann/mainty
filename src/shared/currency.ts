@@ -7,10 +7,13 @@ export const DEFAULT_CURRENCIES = ["CHF", "EUR", "USD", "GBP"] as const;
 /** Upper bound for an organization's currency list. */
 export const MAX_CURRENCIES = 50;
 
+/** The shape of an ISO 4217 code. */
+export const CURRENCY_PATTERN = "^[A-Z]{3}$";
+
 /** ISO 4217 codes the runtime can format, e.g. `CHF`, `EUR`. */
 export const currencyCodes: readonly string[] = Intl.supportedValuesOf(
   "currency",
-).filter((code) => /^[A-Z]{3}$/.test(code));
+).filter((code) => new RegExp(CURRENCY_PATTERN).test(code));
 
 const known = new Set(currencyCodes);
 
@@ -75,4 +78,31 @@ export function previewInBase(
   return rate && Number.isFinite(rate) && rate > 0
     ? Math.round(cents / rate)
     : null;
+}
+
+/** An amount as people type it: up to 7 digits and 2 decimals, "." or ",". */
+export const AMOUNT_PATTERN = "^\\d{1,7}(?:[.,]\\d{1,2})?$";
+
+/** Typed text such as "12,50" in cents, or NaN when it isn't a number. */
+export function parseAmountCents(value: string): number {
+  return Math.round(Number(value.trim().replace(",", ".")) * 100);
+}
+
+/** Cents as a plain decimal, e.g. 1234 → "12.34". */
+export function centsToDecimal(cents: number, separator = "."): string {
+  const text = (cents / 100).toFixed(2);
+  return separator === "." ? text : text.replace(".", separator);
+}
+
+/** Cents as "CHF 12.34", for audit summaries and messages. */
+export function moneyText(cents: number, currency: string): string {
+  return `${currency} ${centsToDecimal(cents)}`;
+}
+
+/** What is still claimed on an expense after the repayments on it. */
+export function claimedCents(
+  amountCents: number,
+  repayments: readonly { amountCents: number }[],
+): number {
+  return repayments.reduce((rest, r) => rest - r.amountCents, amountCents);
 }

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { addDaysISO, getMondayISO } from "../../shared/dates";
+import { canManageMember } from "../../shared/permissions";
 import type {
   MaintenanceState,
   OrganizationSummary,
@@ -18,6 +19,7 @@ import {
 } from "../components/ui";
 import { fetchMaintenanceState, putMaintenanceState } from "../lib/api";
 import { mergePlan } from "../lib/merge-plan";
+import { keys } from "../lib/queries";
 import {
   type ChangeOptions,
   type ChangeRequest,
@@ -42,7 +44,7 @@ export function OrgApp({
   const router = useRouter();
   /** API calls and cache keys address the organization by its URL slug. */
   const org = viewer.organizationSlug;
-  const stateKey = ["maintenance-state", org];
+  const stateKey = keys.state(org);
   const stateQuery = useQuery({
     queryKey: stateKey,
     queryFn: () => fetchMaintenanceState(org),
@@ -129,11 +131,9 @@ export function OrgApp({
           ...draft,
           // Team members may only send their own absences; the server keeps
           // everyone else's as they are.
-          absences: viewer.isAdmin
-            ? draft.absences
-            : draft.absences.filter(
-                (absence) => absence.memberId === viewer.teamMemberId,
-              ),
+          absences: draft.absences.filter((absence) =>
+            canManageMember(viewer, absence.memberId),
+          ),
           revision: base.revision,
         });
         if (result.conflict) {
@@ -175,9 +175,9 @@ export function OrgApp({
       );
       if (saved) {
         await queryClient.invalidateQueries({
-          queryKey: ["organization", org],
+          queryKey: keys.organization(org),
         });
-        await queryClient.invalidateQueries({ queryKey: ["session"] });
+        await queryClient.invalidateQueries({ queryKey: keys.session });
         // Re-run the route guards, which depend on the viewer's role.
         await router.invalidate();
       }

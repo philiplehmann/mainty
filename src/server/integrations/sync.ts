@@ -1,5 +1,10 @@
 import { and, eq } from "drizzle-orm";
-import { parseIssueReference } from "../../shared/issues";
+import {
+  githubIssueLink,
+  jiraIssueLink,
+  parseIssueReference,
+  providerLabels,
+} from "../../shared/issues";
 import type {
   Actor,
   IssueDetails,
@@ -11,6 +16,7 @@ import type {
   TrackerIssue,
 } from "../../shared/types";
 import { RequestError } from "../api/utils/errors";
+import { fieldChanges } from "../audit-diff";
 import { recordAudit } from "../db/audit";
 import { db, type Executor } from "../db/connection";
 import { projects, projectTasks } from "../db/schema";
@@ -19,7 +25,6 @@ import {
   jiraCredentials,
   loadConnection,
   recordSync,
-  trackerNames,
 } from "./connections";
 import { githubIssue, githubOpenIssues } from "./github";
 import { TrackerError } from "./http";
@@ -30,7 +35,7 @@ type TaskRow = typeof projectTasks.$inferSelect;
 
 /** Who changes tasks during syncs and webhooks, for the audit log. */
 function trackerActor(provider: IssueProvider): Actor {
-  return { userId: null, name: trackerNames[provider] };
+  return { userId: null, name: providerLabels[provider] };
 }
 
 function failure(error: unknown): RequestError {
@@ -245,11 +250,11 @@ async function applyDetails(
       issueStatus: details.status.slice(0, 100),
       done: details.closed,
     };
-    const changes = Object.fromEntries(
-      (["name", "issueStatus", "done"] as const)
-        .filter((field) => task[field] !== next[field])
-        .map((field) => [field, { from: task[field], to: next[field] }]),
-    );
+    const changes = fieldChanges(task, { ...task, ...next }, [
+      "name",
+      "issueStatus",
+      "done",
+    ]);
     if (!Object.keys(changes).length) continue;
     await executor
       .update(projectTasks)
@@ -342,7 +347,7 @@ export async function syncProject(
         action: "project.synced",
         entityType: "project",
         entityId: project.id,
-        summary: `Synced ${project.name} with ${trackerNames[source.provider]}: ${result.created} imported, ${result.updated} updated, ${result.worklogs} worklogs`,
+        summary: `Synced ${project.name} with ${providerLabels[source.provider]}: ${result.created} imported, ${result.updated} updated, ${result.worklogs} worklogs`,
         changes: null,
       },
     ]);
@@ -367,22 +372,15 @@ export async function applyIssueEvent(
 ): Promise<{ updated: number; created: number }> {
   const orgId = connection.organizationId;
   const actor = trackerActor(connection.provider);
+  // GitHub keys are "owner/repo#12", Jira keys "OPS-12".
+  const separator =
+    connection.provider === "github" ? key.indexOf("#") : key.lastIndexOf("-");
+  if (separator < 1) return { updated: 0, created: 0 };
+  const sourceProject = key.slice(0, separator);
   const link: IssueLink =
     connection.provider === "github"
-      ? {
-          provider: "github",
-          key,
-          url: `https://github.com/${key.replace("#", "/issues/")}`,
-        }
-      : {
-          provider: "jira",
-          key,
-          url: `${connection.baseUrl}/browse/${key}`,
-        };
-  const sourceProject =
-    connection.provider === "github"
-      ? key.split("#")[0]
-      : key.slice(0, key.lastIndexOf("-"));
+      ? githubIssueLink(sourceProject, key.slice(separator + 1))
+      : jiraIssueLink(connection.baseUrl ?? "", key);
   return db.transaction(async (tx) => {
     const tasks = (
       await tx

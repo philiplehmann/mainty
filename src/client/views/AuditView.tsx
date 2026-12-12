@@ -16,6 +16,7 @@ import {
   Table,
 } from "../components/ui";
 import { fetchAudit } from "../lib/api";
+import { keys } from "../lib/queries";
 import type { ViewProps } from "./shared";
 
 const entityTypes: { value: string; label: string }[] = [
@@ -139,7 +140,7 @@ export function AuditView({ org }: ViewProps) {
       replace: true,
     });
   const query = useInfiniteQuery({
-    queryKey: ["audit", org, search],
+    queryKey: [...keys.audit(org), search],
     queryFn: ({ pageParam }) =>
       fetchAudit(org, {
         ...search,

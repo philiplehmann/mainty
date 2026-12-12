@@ -1,7 +1,6 @@
 import { t } from "elysia";
 import { MAX_CURRENCIES } from "../../../../shared/currency";
-
-const currency = t.String({ pattern: "^[A-Z]{3}$" });
+import { currencyCode as currency } from "../../utils/schema";
 
 const optionalText = (maxLength: number) =>
   t.Union([t.String({ maxLength }), t.Null()]);

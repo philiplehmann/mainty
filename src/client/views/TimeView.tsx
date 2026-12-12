@@ -1,7 +1,12 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
-import { addDaysISO } from "../../shared/dates";
+import {
+  addDaysISO,
+  addMonthsISO,
+  lastDayOfMonthISO,
+} from "../../shared/dates";
+import { providerLabels } from "../../shared/issues";
 import { entryMinutes, formatMinutes } from "../../shared/timesheet";
 import type {
   MaintenanceState,
@@ -47,24 +52,17 @@ import {
   stopTimer,
 } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
+import { keys } from "../lib/queries";
+import { useAction } from "../lib/use-action";
 import { useProjects } from "../lib/use-projects";
-import { providerLabels } from "../org/format";
-import { errorMessage, localNow, nameOf, type ViewProps } from "./shared";
+import { plainName } from "../org/format";
+import { localNow, type ViewProps } from "./shared";
 
 type Member = MaintenanceState["team"][number];
 
 /** The YYYY-MM month `delta` months before or after `month`. */
-function shiftMonth(month: string, delta: number): string {
-  const [year, index] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, index - 1 + delta, 1))
-    .toISOString()
-    .slice(0, 7);
-}
-
-function lastDayOfMonth(month: string): string {
-  const [year, index] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, index, 0)).toISOString().slice(0, 10);
-}
+const shiftMonth = (month: string, delta: number) =>
+  addMonthsISO(month, delta).slice(0, 7);
 
 /** Minutes since a running entry started, across midnight if needed. */
 function runningMinutes(entry: TimeEntry, now: Date): number {
@@ -381,7 +379,6 @@ const route = getRouteApi("/o/$slug/time");
 export function TimeView({ org, viewer, state, notify }: ViewProps) {
   // The timer records the browser's local date, so "today" must match it.
   const today = localNow().date;
-  const queryClient = useQueryClient();
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const month = search.month ?? today.slice(0, 7);
@@ -407,7 +404,6 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   const [stopAt, setStopAt] = useState<{ date: string; time: string } | null>(
     null,
   );
-  const [busy, setBusy] = useState(false);
   const [stopError, setStopError] = useState("");
   const [comment, setComment] = useState("");
   const [booking, setBooking] = useState<Booking>(noBooking);
@@ -417,11 +413,11 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   const [now, setNow] = useState(() => new Date());
   const year = month.slice(0, 4);
   const query = useQuery({
-    queryKey: ["time", org, month, today, state.revision],
+    queryKey: [...keys.time(org), month, today, state.revision],
     queryFn: () =>
       fetchTime(org, {
         from: `${month}-01`,
-        to: lastDayOfMonth(month),
+        to: lastDayOfMonthISO(month),
         month,
         today,
       }),
@@ -441,30 +437,22 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   );
   const member = state.team.find((candidate) => candidate.id === memberId);
 
-  async function act(
-    action: () => Promise<unknown>,
+  const action = useAction(notify, [keys.time(org), keys.projects(org)]);
+  const busy = action.busy;
+  /** A notice from the server (e.g. about a stopped timer) replaces `message`. */
+  const act = (
+    run: () => Promise<unknown>,
     message: string | null,
     onError?: (message: string) => void,
-  ) {
-    setBusy(true);
-    try {
-      const result = await action();
-      const notice =
-        result && typeof result === "object" && "notice" in result
+  ) =>
+    action.act(
+      run,
+      (result) =>
+        (result && typeof result === "object" && "notice" in result
           ? (result.notice as string | null)
-          : null;
-      if (notice || message) notify(notice ?? message ?? "");
-      await queryClient.invalidateQueries({ queryKey: ["time", org] });
-      await queryClient.invalidateQueries({ queryKey: ["projects", org] });
-      return true;
-    } catch (error) {
-      if (onError) onError(errorMessage(error));
-      else notify(errorMessage(error), true);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
+          : null) ?? message,
+      onError,
+    );
 
   const todayWorked =
     (query.data?.todayWorked ?? 0) +
@@ -473,7 +461,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
     query.data?.targets?.[viewer.teamMemberId]?.[today] ?? null;
 
   const monthStart = `${month}-01`;
-  const monthEnd = lastDayOfMonth(month);
+  const monthEnd = lastDayOfMonthISO(month);
   const shown = entries
     .filter(
       (entry) =>
@@ -1024,7 +1012,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
             </Stack>
           ) : (
             <EmptyState>
-              No time recorded for {nameOf(state, memberId)} in this month.
+              No time recorded for {plainName(state, memberId)} in this month.
             </EmptyState>
           )}
         </Panel>

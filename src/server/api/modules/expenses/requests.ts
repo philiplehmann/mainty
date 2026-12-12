@@ -1,10 +1,12 @@
 import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { moneyText, parseAmountCents } from "../../../../shared/currency";
+import { requestableKinds } from "../../../../shared/expenses";
 import type {
   Expense,
   ExpenseRequestKind,
   Viewer,
 } from "../../../../shared/types";
-import { recordAudit } from "../../../db/audit";
+import { actorOf, recordAudit } from "../../../db/audit";
 import { db, type Executor } from "../../../db/connection";
 import {
   expenseChangeRequests,
@@ -14,11 +16,9 @@ import {
 import { releaseFiles, removeObjects } from "../../../files";
 import type { RepaymentLine } from "../../../reports/common";
 import { RequestError } from "../../utils/errors";
-import { actorOf } from "../state/service";
 import {
   canSee,
   effectiveCents,
-  formatMoney,
   inOrg,
   label,
   lockRow,
@@ -46,9 +46,7 @@ const kindWords: Record<ExpenseRequestKind, string> = {
 };
 
 function parseAmount(value: string | undefined): number {
-  const cents = value
-    ? Math.round(Number(value.replace(",", ".")) * 100)
-    : Number.NaN;
+  const cents = value ? parseAmountCents(value) : Number.NaN;
   if (!Number.isInteger(cents) || cents < 1)
     throw new RequestError(400, "Enter the lower amount you're asking for.");
   return cents;
@@ -99,12 +97,13 @@ export async function requestChange(
     const expense = await lockRow(tx, orgId, expenseId);
     if (!canSee(viewer, expense))
       throw new RequestError(404, "Expense not found.");
-    if (expense.status === "pending" || expense.status === "rejected")
+    const kinds = requestableKinds(expense.status);
+    if (!kinds.length)
       throw new RequestError(
         409,
         "This expense isn't approved: change or remove it directly.",
       );
-    if (body.kind === "reduce" && expense.status === "approved")
+    if (!kinds.includes(body.kind))
       throw new RequestError(
         409,
         "This expense isn't paid yet: edit it instead, and it goes back for approval.",
@@ -115,7 +114,7 @@ export async function requestChange(
     if (requested !== undefined && requested >= rest)
       throw new RequestError(
         400,
-        `Ask for less than ${formatMoney(rest, expense.currency)}. To claim more, submit another expense.`,
+        `Ask for less than ${moneyText(rest, expense.currency)}. To claim more, submit another expense.`,
       );
     const [open] = await tx
       .select({ id: expenseChangeRequests.id })
@@ -154,7 +153,7 @@ export async function requestChange(
         summary: `Asked to ${kindWords[body.kind]} the ${label(expense, name)}${
           requested === undefined
             ? ""
-            : ` to ${formatMoney(requested, expense.currency)}`
+            : ` to ${moneyText(requested, expense.currency)}`
         }: ${reason}`,
         changes: {
           after: { kind: body.kind, amountCents: requested ?? null, reason },
@@ -316,7 +315,7 @@ export async function decideRequest(
         action: "expense.change-accepted",
         entityType: "expense",
         entityId: expenseId,
-        summary: `Accepted ${what}; ${name} owes back ${formatMoney(owed, expense.currency)}`,
+        summary: `Accepted ${what}; ${name} owes back ${moneyText(owed, expense.currency)}`,
         changes: { owedBack: { from: 0, to: owed } },
       },
     ]);
@@ -364,7 +363,7 @@ export async function markRepaid(
         action: "expense.repaid",
         entityType: "expense",
         entityId: expenseId,
-        summary: `Recorded that ${name} paid back ${formatMoney(open, repayment.currency)} on the ${label(expense, name)}`,
+        summary: `Recorded that ${name} paid back ${moneyText(open, repayment.currency)} on the ${label(expense, name)}`,
         changes: {
           settledCents: {
             from: repayment.settledCents,
@@ -422,7 +421,7 @@ export async function offsetRepayments(
       action: "expense.offset",
       entityType: "expense",
       entityId: paid.id,
-      summary: `Kept ${formatMoney(offset, paid.currency)} that ${name} owed back from the ${label(paid, name)}`,
+      summary: `Kept ${moneyText(offset, paid.currency)} that ${name} owed back from the ${label(paid, name)}`,
       changes: { offsetCents: { from: 0, to: offset } },
     },
   ]);

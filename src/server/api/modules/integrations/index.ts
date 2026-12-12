@@ -1,5 +1,6 @@
 import { Elysia, t } from "elysia";
 import { issueProviderValues } from "../../../../shared/types";
+import { actorOf } from "../../../db/audit";
 import {
   connect,
   disconnect,
@@ -7,7 +8,6 @@ import {
 } from "../../../integrations/connections";
 import { access } from "../../plugins/access";
 import { oneOf } from "../../utils/schema";
-import { actorOf } from "../state/service";
 
 const manage = {
   admin: "manage integrations",

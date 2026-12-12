@@ -3,22 +3,25 @@ import {
   type AbsenceInput,
   withReview,
 } from "../../../../shared/absence-review";
+import { canManageMember } from "../../../../shared/permissions";
 import type {
   Absence,
   AbsenceMessage,
   AbsenceStatus,
   Viewer,
 } from "../../../../shared/types";
+import { actorOf } from "../../../db/audit";
 import { db } from "../../../db/connection";
-import { absenceMessages, absences, teamMembers } from "../../../db/schema";
+import { findMember } from "../../../db/members";
+import { absenceMessages, absences } from "../../../db/schema";
 import { RequestError } from "../../utils/errors";
-import { actorOf, reject, saveChange } from "../state/service";
+import { reject, saveChange } from "../state/service";
 
 function canManage(
   viewer: Viewer,
   absence: Pick<Absence, "memberId">,
 ): boolean {
-  return viewer.isAdmin || absence.memberId === viewer.teamMemberId;
+  return canManageMember(viewer, absence.memberId);
 }
 
 export function addAbsence(
@@ -185,15 +188,7 @@ export async function postAbsenceMessage(
     .where(and(eq(absences.id, absenceId), eq(absences.organizationId, orgId)));
   if (!absence || !canManage(viewer, absence))
     throw new RequestError(404, "Absence not found.");
-  const [author] = await db
-    .select({ name: teamMembers.name })
-    .from(teamMembers)
-    .where(
-      and(
-        eq(teamMembers.id, viewer.teamMemberId),
-        eq(teamMembers.organizationId, orgId),
-      ),
-    );
+  const author = await findMember(orgId, viewer.teamMemberId);
   const [row] = await db
     .insert(absenceMessages)
     .values({

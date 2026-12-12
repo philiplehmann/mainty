@@ -24,7 +24,7 @@ import {
   PageHeader,
 } from "../components/ui";
 import { useOrg } from "../org/context";
-import { idFor } from "../org/format";
+import { idFor, memberName } from "../org/format";
 
 type Team = MaintenanceState["teams"][number];
 
@@ -104,17 +104,13 @@ export function TeamsView() {
 /** Links to a member's page. */
 function MemberChip({ id, state }: { id: string; state: MaintenanceState }) {
   const { org } = useOrg();
-  const person = state.team.find((candidate) => candidate.id === id);
   return (
     <Link
       to="/o/$slug/members/$memberId"
       params={{ slug: org, memberId: id }}
       className="rounded-full hover:ring-1 hover:ring-emerald-300"
     >
-      <Badge>
-        {person?.name ?? "Unknown member"}
-        {person?.active === false ? " (inactive)" : ""}
-      </Badge>
+      <Badge>{memberName(state, id)}</Badge>
     </Link>
   );
 }

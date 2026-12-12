@@ -1,26 +1,32 @@
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { parseAmountCents } from "../../../../shared/currency";
 import { isValidISODate } from "../../../../shared/dates";
+import {
+  canChangeExpense,
+  canRemoveExpense,
+  canReviewTo,
+  financeFormats,
+  type ReportFormat,
+} from "../../../../shared/expenses";
 import type { Expense, ExpenseStatus, Viewer } from "../../../../shared/types";
-import { recordAudit } from "../../../db/audit";
-import { db } from "../../../db/connection";
-import { isUniqueViolation } from "../../../db/organizations";
+import { fieldChanges } from "../../../audit-diff";
+import { actorOf, recordAudit } from "../../../db/audit";
+import { db, isUniqueViolation } from "../../../db/connection";
+import { idTaken } from "../../../db/ids";
 import { expenses, organizations, teamMembers } from "../../../db/schema";
 import {
   changeFiles,
   describeFiles,
+  fileHeaders,
   releaseFiles,
   removeObjects,
   uploadFile,
 } from "../../../files";
 import { ReportError } from "../../../reports/common";
-import {
-  financeFormats,
-  type ReportFormat,
-  renderReport,
-} from "../../../reports/expense-report";
+import { renderReport } from "../../../reports/expense-report";
 import { RequestError } from "../../utils/errors";
+import { assertCanManageMember, listedMemberId } from "../../utils/permissions";
 import { getFinanceSettings, paymentDetailsByMember } from "../finance/service";
-import { actorOf } from "../state/service";
 import { offsetRepayments, owedBack, repaymentLines } from "./requests";
 import {
   canSee,
@@ -46,23 +52,20 @@ export interface ExpenseForm {
   receipt?: File;
 }
 
-/**
- * Owners may change an expense until it is reimbursed (changing an approved
- * one asks for approval again); administrators always.
- */
+/** See `canChangeExpense`; others' expenses look like they don't exist. */
 function assertCanChange(viewer: Viewer, row: Row): void {
   if (!canSee(viewer, row)) throw new RequestError(404, "Expense not found.");
-  if (!viewer.isAdmin && row.status === "reimbursed")
+  if (!canChangeExpense(viewer, row))
     throw new RequestError(
       403,
       "Reimbursed expenses can only be changed by an administrator.",
     );
 }
 
-/** Owners may withdraw an expense until it is approved; administrators always. */
+/** See `canRemoveExpense`; others' expenses look like they don't exist. */
 function assertCanDelete(viewer: Viewer, row: Row): void {
   if (!canSee(viewer, row)) throw new RequestError(404, "Expense not found.");
-  if (!viewer.isAdmin && !["pending", "rejected"].includes(row.status))
+  if (!canRemoveExpense(viewer, row))
     throw new RequestError(
       403,
       "Approved expenses can only be removed by an administrator.",
@@ -73,7 +76,7 @@ function assertCanDelete(viewer: Viewer, row: Row): void {
 function parseFields(form: ExpenseForm, currencies: readonly string[]) {
   if (!isValidISODate(form.date))
     throw new RequestError(400, "Choose a valid date.");
-  const amountCents = Math.round(Number(form.amount.replace(",", ".")) * 100);
+  const amountCents = parseAmountCents(form.amount);
   if (
     !Number.isInteger(amountCents) ||
     amountCents < 1 ||
@@ -99,12 +102,11 @@ export async function listExpenses(
   viewer: Viewer,
   memberId?: string,
 ): Promise<Expense[]> {
-  if (!viewer.isAdmin && memberId && memberId !== viewer.teamMemberId)
-    throw new RequestError(
-      403,
-      "Team members may only see their own expenses.",
-    );
-  const filter = viewer.isAdmin ? memberId : viewer.teamMemberId;
+  const filter = listedMemberId(
+    viewer,
+    memberId,
+    "Team members may only see their own expenses.",
+  );
   const rows = await db
     .select()
     .from(expenses)
@@ -124,17 +126,17 @@ export async function createExpense(
   form: ExpenseForm,
 ): Promise<Expense> {
   const memberId = form.memberId ?? viewer.teamMemberId;
-  if (!viewer.isAdmin && memberId !== viewer.teamMemberId)
-    throw new RequestError(
-      403,
-      "Team members may only submit their own expenses.",
-    );
+  assertCanManageMember(
+    viewer,
+    memberId,
+    "Team members may only submit their own expenses.",
+  );
   const name = await memberName(orgId, memberId);
   const fields = parseFields(form, viewer.organizationCurrencies);
   const id = form.id ?? `expense-${crypto.randomUUID()}`;
   // Expense IDs may come from the client and are unique across organizations.
   // Checked before the receipt upload; the insert's unique key covers races.
-  if (form.id && (await expenseIdTaken(form.id))) throw idInUse();
+  if (form.id && (await idTaken(db, expenses, form.id))) throw idInUse();
   const receipt = form.receipt
     ? await uploadFile(orgId, "receipt", form.receipt, memberId)
     : null;
@@ -166,14 +168,6 @@ export async function createExpense(
   }).catch((error: unknown) => {
     throw isUniqueViolation(error) ? idInUse() : error;
   });
-}
-
-async function expenseIdTaken(id: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: expenses.id })
-    .from(expenses)
-    .where(eq(expenses.id, id));
-  return Boolean(row);
 }
 
 function idInUse() {
@@ -243,10 +237,12 @@ export async function updateExpense(
       .where(inOrg(orgId, id))
       .returning();
     if (!updated) throw new RequestError(404, "Expense not found.");
-    const changes: Record<string, { from: unknown; to: unknown }> = {};
-    for (const field of ["date", "amountCents", "currency", "comment"] as const)
-      if (previous[field] !== updated[field])
-        changes[field] = { from: previous[field], to: updated[field] };
+    const changes = fieldChanges(previous, updated, [
+      "date",
+      "amountCents",
+      "currency",
+      "comment",
+    ]);
     if (previous.receiptFileId !== updated.receiptFileId) {
       const names = await describeFiles(tx, [previous.receiptFileId]);
       changes.receipt = {
@@ -330,20 +326,11 @@ const reviewVerbs: Record<ExpenseStatus, string> = {
 };
 
 /**
- * The review steps an expense may take: pending → approved or rejected,
- * approved → reimbursed, a rejection can be reconsidered, and any decision can
- * be reset to pending. Repeating the current status (e.g. to change the
+ * See `canReviewTo`. Repeating the current status (e.g. to change the
  * rejection reason) is allowed.
  */
-const reviewSteps: Record<ExpenseStatus, ExpenseStatus[]> = {
-  pending: ["approved", "rejected"],
-  approved: ["reimbursed", "rejected", "pending"],
-  rejected: ["approved", "pending"],
-  reimbursed: ["pending"],
-};
-
 function assertTransition(from: ExpenseStatus, to: ExpenseStatus) {
-  if (from !== to && !reviewSteps[from].includes(to))
+  if (from !== to && !canReviewTo(from, to))
     throw new RequestError(
       409,
       to === "reimbursed"
@@ -432,15 +419,11 @@ export async function expenseReport(
   viewer: Viewer,
   query: ReportQuery,
 ): Promise<Response> {
-  if (
-    !viewer.isAdmin &&
-    query.memberId &&
-    query.memberId !== viewer.teamMemberId
-  )
-    throw new RequestError(
-      403,
-      "Team members may only see their own expenses.",
-    );
+  const memberId = listedMemberId(
+    viewer,
+    query.memberId,
+    "Team members may only see their own expenses.",
+  );
   const finance = financeFormats.has(query.format);
   if (finance && !viewer.isAdmin)
     throw new RequestError(
@@ -455,7 +438,6 @@ export async function expenseReport(
       400,
       "The start date must not be after the end date.",
     );
-  const memberId = viewer.isAdmin ? query.memberId : viewer.teamMemberId;
   const [organization] = await db
     .select({ name: organizations.name, slug: organizations.slug })
     .from(organizations)
@@ -541,11 +523,8 @@ export async function expenseReport(
     throw error;
   }
   return new Response(rendered.body, {
-    headers: {
-      "Content-Type": rendered.type,
-      "Content-Disposition": `attachment; filename="${rendered.fileName}"`,
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
+    headers: fileHeaders(rendered.type, "private, no-store", {
+      disposition: `attachment; filename="${rendered.fileName}"`,
+    }),
   });
 }

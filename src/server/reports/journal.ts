@@ -4,26 +4,20 @@
  * accounting software (bexio, Abacus, Banana) has no shared import format, but
  * each can map these columns in its import.
  */
+import { csv } from "../../shared/csv";
 import {
   amount,
-  bookable,
-  csv,
+  bookkeeping,
   documentNumber,
   type ExpenseReport,
   type FinanceContext,
-  ledgerAccounts,
-  ReportError,
 } from "./common";
 
 export function journal(
   report: ExpenseReport,
   finance: FinanceContext,
 ): string {
-  const accounts = ledgerAccounts(finance.settings);
-  const lines = bookable(report.lines);
-  const repayments = report.repayments ?? [];
-  if (!lines.length && !repayments.length)
-    throw new ReportError("There are no approved expenses in this period.");
+  const { accounts, lines, repayments } = bookkeeping(report, finance);
   return csv([
     [
       "Date",

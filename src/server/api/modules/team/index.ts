@@ -1,8 +1,11 @@
 import { Elysia, t } from "elysia";
+import { canManageMember } from "../../../../shared/permissions";
 import type { WorkSchedule } from "../../../../shared/types";
+import { actorOf } from "../../../db/audit";
 import { loadState } from "../../../db/repository";
 import { access } from "../../plugins/access";
-import { actorOf, resultForViewer, stateForViewer } from "../state/service";
+import { reply } from "../../utils/reply";
+import { resultForViewer, stateForViewer } from "../state/service";
 import { TeamModel } from "./model";
 import {
   addMember,
@@ -14,46 +17,40 @@ import {
 
 const photoDenied = { error: "Team members may only change their own photo." };
 
-/** Team members change their own photo; administrators anyone's. */
-function canChangePhoto(
-  viewer: { isAdmin: boolean; teamMemberId: string },
-  memberId: string,
-): boolean {
-  return viewer.isAdmin || viewer.teamMemberId === memberId;
-}
-
 export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
   .use(access)
   .post(
     "",
     async ({ body, viewer, set }) => {
-      const result = await addMember(viewer.organizationId, actorOf(viewer), {
-        ...body,
-        schedule: body.schedule as WorkSchedule,
-      });
-      set.status = result.status;
-      return result.body;
+      return reply(
+        set,
+        await addMember(viewer.organizationId, actorOf(viewer), {
+          ...body,
+          schedule: body.schedule as WorkSchedule,
+        }),
+      );
     },
     { org: { admin: "add team members" }, body: TeamModel.member },
   )
   .put(
     "/:memberId/schedule",
     async ({ body, params, viewer, set, status }) => {
-      if (!viewer.isAdmin && params.memberId !== viewer.teamMemberId)
+      if (!canManageMember(viewer, params.memberId))
         return status(403, {
           error: "Team members may only change their own working schedule.",
         });
-      const result = resultForViewer(
-        await setSchedule(
-          viewer.organizationId,
-          actorOf(viewer),
-          params.memberId,
-          body as WorkSchedule,
+      return reply(
+        set,
+        resultForViewer(
+          await setSchedule(
+            viewer.organizationId,
+            actorOf(viewer),
+            params.memberId,
+            body as WorkSchedule,
+          ),
+          viewer,
         ),
-        viewer,
       );
-      set.status = result.status;
-      return result.body;
     },
     { org: true, body: TeamModel.schedule },
   )
@@ -67,7 +64,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
   .put(
     "/:memberId/avatar",
     async ({ body, params, viewer, status }) => {
-      if (!canChangePhoto(viewer, params.memberId))
+      if (!canManageMember(viewer, params.memberId))
         return status(403, photoDenied);
       await setAvatar(
         viewer.organizationId,
@@ -84,7 +81,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
   .delete(
     "/:memberId/avatar",
     async ({ params, viewer, status }) => {
-      if (!canChangePhoto(viewer, params.memberId))
+      if (!canManageMember(viewer, params.memberId))
         return status(403, photoDenied);
       await setAvatar(
         viewer.organizationId,

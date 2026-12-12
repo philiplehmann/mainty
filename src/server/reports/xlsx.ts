@@ -1,3 +1,4 @@
+import { daysBetweenISO } from "../../shared/dates";
 import { xmlText as xml } from "./common";
 import { zip } from "./zip";
 
@@ -35,12 +36,9 @@ export function columnName(index: number): string {
   return name;
 }
 
-const EXCEL_EPOCH = Date.UTC(1899, 11, 30);
-
 /** "2026-03-01" → days since 1899-12-30, as Excel stores dates. */
 export function excelDate(iso: string): number {
-  const [year, month, day] = iso.split("-").map(Number);
-  return (Date.UTC(year, month - 1, day) - EXCEL_EPOCH) / 86_400_000;
+  return daysBetweenISO("1899-12-30", iso);
 }
 
 // cellXfs: [general, date, amount] × [regular, bold].

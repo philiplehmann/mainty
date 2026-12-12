@@ -14,3 +14,10 @@ export const db = drizzle(databaseUrl, {
 export type Executor =
   | typeof db
   | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Bun SQL reports the SQLSTATE as `errno`; Drizzle wraps it in `cause`. */
+export function isUniqueViolation(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause)
+    if ((cause as { errno?: unknown }).errno === "23505") return true;
+  return false;
+}
