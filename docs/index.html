@@ -429,6 +429,7 @@ helm upgrade --install mainty mainty/mainty -f values.yaml</pre><button class="c
 			</li>
 		</ol>
 		<div class="note"><p>If a migration fails, the server doesn't start and Kubernetes retries the init container. Replicas take turns through a PostgreSQL advisory lock, but during a rolling upgrade the old pods keep running against the new schema, so schema changes have to stay compatible with the previous release.</p></div>
+		<div class="note"><p><strong>Upgrading to 0.1.0.</strong> The server no longer starts without <code>INTEGRATION_SECRET</code>, so add it to the secret first. To keep existing GitHub and Jira connections, set it to the value of <code>BETTER_AUTH_SECRET</code>; any other value means reconnecting each integration and entering its new webhook secret in the tracker. The first 0.1.0 pod also encrypts the stored webhook secrets, which older pods can't read, so webhook deliveries that reach an old pod during a rolling upgrade are refused: scale the deployment to zero before <code>helm upgrade</code> to avoid that.</p></div>
 	</div>
 </section>
 

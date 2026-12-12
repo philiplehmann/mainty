@@ -49,3 +49,24 @@ Kubernetes retries the init container. The migration runner serializes concurren
 replicas using a PostgreSQL advisory lock. Schema changes must remain compatible
 with old replicas during rolling upgrades. Database and object storage lifecycle
 are managed outside this chart.
+
+## Upgrading to app version 0.1.0 (chart 0.1.3)
+
+The server no longer starts without INTEGRATION_SECRET. Add it to the Secret
+before upgrading. To keep existing GitHub and Jira connections, set it to the
+value of BETTER_AUTH_SECRET; any other value means reconnecting each
+integration and entering its new webhook secret in GitHub or Jira.
+
+```sh
+kubectl patch secret mainty --type merge -p \
+  "{\"stringData\":{\"INTEGRATION_SECRET\":\"$(kubectl get secret mainty -o jsonpath='{.data.BETTER_AUTH_SECRET}' | base64 -d)\"}}"
+```
+
+The first 0.1.0 Pod encrypts the stored webhook secrets, which 0.0.x Pods can't
+read: webhook deliveries that reach an old Pod during a rolling upgrade are
+refused. Scale to zero before upgrading to avoid that, then upgrade:
+
+```sh
+kubectl scale deployment mainty-mainty --replicas=0
+helm upgrade --install mainty mainty/mainty -f values.yaml
+```
