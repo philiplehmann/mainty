@@ -34,11 +34,11 @@ jobs:
             run: bun run knip
           - name: test
             run: bun run test
-          # The e2e jobs run one role each, so an untagged test would never run.
+          # The e2e jobs run one tag each, so an untagged test would never run.
           - name: e2e-tags
             run: >-
               bunx playwright test --list --pass-with-no-tests
-              --grep-invert='@owner|@admin|@member' | grep -q '^Total: 0 tests'
+              --grep-invert='@owner|@admin|@member|@api' | grep -q '^Total: 0 tests'
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -53,7 +53,8 @@ jobs:
       - run: ${{ matrix.run }}
 
   # One job per organization role, so the roles' end-to-end tests run in
-  # parallel. Every test is tagged @owner, @admin or @member (see e2e/auth.ts).
+  # parallel. Every browser test is tagged @owner, @admin or @member (see
+  # e2e/auth.ts); the API tests in e2e/api are tagged @api and get their own job.
   e2e:
     name: e2e (${{ matrix.role }})
     needs: checks
@@ -62,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: [owner, admin, member]
+        role: [owner, admin, member, api]
     env:
       CI: "true"
     steps:

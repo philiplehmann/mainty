@@ -265,7 +265,11 @@ Pages are TanStack Router file routes in `src/client/routes/` (`routeTree.gen.ts
 - `bun run db:generate` — generate Drizzle migrations from app and auth schemas.
 - `bun run db:migrate` — apply the migrations in `drizzle/` (the image runs the bundled copy with `bun server/db/migrate.js`).
 - `bun run test` — run scheduler tests.
-- `bun run test:e2e` — build and start the production app image with an isolated PostgreSQL + Keycloak Compose stack, apply migrations, run Chromium sign-in/permission tests against the image, then tear the stack down.
+- `bun run test:e2e` — build and start the production app image with an isolated PostgreSQL + Keycloak Compose stack, apply migrations, run the Playwright tests against the image, then tear the stack down. Three projects run:
+  - `chromium` (`e2e/*.pw.ts`): browser tests of the UI, mostly happy paths, tagged `@owner`, `@admin` or `@member`.
+  - `api` (`e2e/api/*.api.ts`, tagged `@api`): every API route with its successes and error responses (401, 403, 404, 409, 422, …). Each spec creates its own organization through the API; the browser only signs the Keycloak accounts in.
+  - `api-coverage` (`e2e/api/coverage.check.ts`): runs after `api` and fails if any route in the server's route table wasn't called with both a successful (2xx) and a refused (4xx) response. A new endpoint needs API tests for both.
+  Run one part with e.g. `bun run test:e2e --project=api-coverage` (it pulls in `api`) or `bun run test:e2e --grep=@member`.
 - `bun run test:e2e:install` — install Playwright's Chromium browser for E2E tests.
 - `bun run lint` / `bun run lint:fix` — check or apply Biome formatting/lint fixes.
 - `bun run knip` — find unused dependencies, files, and exports.

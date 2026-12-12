@@ -43,23 +43,6 @@ test("loads the planner shell and renders sign-in when unauthenticated", {
   await expect.poll(() => consoleErrors).toEqual([]);
 });
 
-test("REST endpoints return JSON through the Vite dev origin", {
-  tag: "@member",
-}, async ({ request }) => {
-  for (const path of ["/api/session", `${orgApi}/state`, "/api/config"]) {
-    const response = await request.get(path);
-    expect(response.headers()["content-type"]).toContain("application/json");
-    const body = await response.json();
-    expect(body).toBeTruthy();
-  }
-
-  const stateResponse = await request.get(`${orgApi}/state`);
-  expect(stateResponse.status()).toBe(401);
-  expect(await stateResponse.text()).not.toMatch(/<!doctype html>/i);
-  const orgsResponse = await request.get("/api/orgs");
-  expect(orgsResponse.status()).toBe(401);
-});
-
 test("unknown routes show the app not-found page", { tag: "@member" }, async ({
   page,
 }) => {
@@ -130,37 +113,7 @@ test("verified roster email links the member to their organization only", {
   expect(viewer.isAdmin).toBe(false);
   expect(viewer.teamMemberId).toBe("playwright-member");
 
-  // Another organization's data and admin actions stay out of reach.
-  expect((await call(page, "/api/orgs/other-org/state")).status).toBe(404);
-  expect(
-    (
-      await call(page, "/api/orgs/other-org/absences", "POST", {
-        id: `cross-${Date.now()}`,
-        memberId: "other-colleague",
-        type: "other",
-        startDate: "2027-01-01",
-        endDate: "2027-01-01",
-        startTime: null,
-        endTime: null,
-        note: "",
-      })
-    ).status,
-  ).toBe(404);
-  expect(
-    (
-      await call(page, `${orgApi}/members/cover-member/role`, "PUT", {
-        role: "admin",
-      })
-    ).status,
-  ).toBe(403);
-  expect(
-    (
-      await call(page, `${orgApi}/transfer-ownership`, "POST", {
-        memberId: "playwright-member",
-      })
-    ).status,
-  ).toBe(403);
-  expect((await call(page, orgApi, "DELETE")).status).toBe(403);
+  // Another organization stays out of reach.
   await page.goto("/o/other-org");
   await expect(
     page.getByText(
@@ -202,17 +155,6 @@ test("team members can record their own absence but cannot manage the roster", {
   const saved = await saveResponse;
   expect(saved.status(), await saved.text()).toBe(200);
   await expect.poll(absenceCount).toBe(before + 1);
-
-  const { state } = (await call(page, `${orgApi}/state`)).body as {
-    state: { team: { id: string; email: string; role: string }[] };
-  };
-  const person = state.team.find((member) => member.id === "playwright-member");
-  if (!person) throw new Error("Seeded member is missing.");
-  person.email = "attacker@example.com";
-  expect((await call(page, `${orgApi}/state`, "PUT", state)).status).toBe(403);
-  person.email = "member@example.com";
-  person.role = "owner";
-  expect((await call(page, `${orgApi}/state`, "PUT", state)).status).toBe(403);
 });
 
 test("any user can create an organization and becomes its owner", {

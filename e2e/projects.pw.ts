@@ -6,21 +6,6 @@ async function openPage(page: Page, name: string) {
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
 
-async function post(page: Page, path: string, body: unknown) {
-  return page.evaluate(
-    async ({ path, body }) =>
-      fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }).then(async (response) => ({
-        status: response.status,
-        body: await response.json(),
-      })),
-    { path, body },
-  );
-}
-
 test("time is booked to a project task linked to a GitHub issue", {
   tag: "@member",
 }, async ({ browser }) => {
@@ -65,16 +50,6 @@ test("time is booked to a project task linked to a GitHub issue", {
   await member.clock.install({ time: new Date("2026-03-03T10:00:00") });
   await member.reload();
   await openPage(member, "Time tracking");
-  // Team members can't create projects.
-  const created = await post(member, "/api/orgs/playwright-org/projects", {
-    id: "member-project",
-    name: "Sneaky",
-    client: "",
-    description: "",
-    archived: false,
-    issueSource: null,
-  });
-  expect(created.status).toBe(403);
 
   await member.getByLabel("Project", { exact: true }).selectOption({
     label: "Pump station · City water",
@@ -124,21 +99,4 @@ test("time is booked to a project task linked to a GitHub issue", {
       .getByLabel("Project", { exact: true })
       .getByRole("option", { name: /Pump station/ }),
   ).toHaveCount(0);
-  const started = await post(member, "/api/orgs/playwright-org/time/start", {
-    date: "2026-03-04",
-    time: "08:00",
-    projectId: (
-      await member.evaluate(() =>
-        fetch("/api/orgs/playwright-org/projects").then((response) =>
-          response.json(),
-        ),
-      )
-    ).projects.find(
-      (project: { name: string }) => project.name === "Pump station",
-    ).id,
-  });
-  expect(started).toEqual({
-    status: 400,
-    body: { error: "This project is archived and takes no new time." },
-  });
 });
