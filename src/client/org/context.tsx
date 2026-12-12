@@ -11,6 +11,14 @@ export type ChangeRequest = () => Promise<{
   state: MaintenanceState;
 }>;
 
+export interface ChangeOptions {
+  /**
+   * Shows a failure next to the form that made the change instead of in a
+   * toast.
+   */
+  onError?: (message: string) => void;
+}
+
 /** Everything a page inside an organization needs: the plan and how to change it. */
 export interface OrgContextValue {
   /** The organization's slug, used for API calls and links. */
@@ -26,13 +34,22 @@ export interface OrgContextValue {
   horizon: { start: string; end: string };
   notify: (message: string, error?: boolean) => void;
   /** Runs a state-changing request; resolves true when the change was saved. */
-  run: (request: ChangeRequest, message: string) => Promise<boolean>;
+  run: (
+    request: ChangeRequest,
+    message: string,
+    options?: ChangeOptions,
+  ) => Promise<boolean>;
   /** Saves a whole edited copy of the plan. */
-  save: (next: MaintenanceState, message: string) => Promise<boolean>;
+  save: (
+    next: MaintenanceState,
+    message: string,
+    options?: ChangeOptions,
+  ) => Promise<boolean>;
   /** Like `run`, and reloads the viewer, whose own role may have changed. */
   runMembershipChange: (
     request: () => Promise<{ state: MaintenanceState }>,
     message: string,
+    options?: ChangeOptions,
   ) => Promise<boolean>;
   /** Props for the views that take them directly. */
   viewProps: ViewProps;

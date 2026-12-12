@@ -38,6 +38,8 @@ export {
   FormGrid,
   Hint,
   Input,
+  ListFilter,
+  matchesFilter,
   PrefixedInput,
   Radio,
   Select,
@@ -68,7 +70,7 @@ export {
   Toolbar,
   ToolbarField,
 } from "./layout";
-export { Modal } from "./Modal";
+export { DIALOG_OPENED, Modal } from "./Modal";
 export { MessageBubble, MessageList } from "./messages";
 export {
   Breadcrumbs,

@@ -18,6 +18,7 @@ import {
   EmptyState,
   Field,
   FormActions,
+  FormError,
   FormGrid,
   formatDate,
   Hint,
@@ -36,6 +37,7 @@ import {
   TextLink,
 } from "../components/ui";
 import { orgPath, sendChange, setMemberRole } from "../lib/api";
+import { useDirtyForm } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
 import { canManageMember, useOrg } from "../org/context";
@@ -195,6 +197,8 @@ function DetailsPanel({ person }: { person: Member }) {
   const readOnly = !viewer.isAdmin;
   const isOwner = person.role === "owner";
   const emailLocked = person.accountLinked && !isOwner;
+  const { dirty, reset, formProps } = useDirtyForm();
+  const [error, setError] = useState("");
   return (
     <Panel
       title="Details"
@@ -207,9 +211,11 @@ function DetailsPanel({ person }: { person: Member }) {
       <form
         key={`${person.name}|${person.email}|${person.active}|${person.weeklyHours}|${person.vacationDays}`}
         aria-label={`Details for ${person.name}`}
+        {...formProps}
         onSubmit={(event) => {
           event.preventDefault();
           if (readOnly) return;
+          setError("");
           const data = new FormData(event.currentTarget);
           const draft = structuredClone(state);
           const target = draft.team.find(
@@ -222,7 +228,9 @@ function DetailsPanel({ person }: { person: Member }) {
           target.active = isOwner || data.has("active");
           target.weeklyHours = readAmount(data, "weeklyHours");
           target.vacationDays = readAmount(data, "vacationDays");
-          void save(draft, "Team member updated.");
+          void save(draft, "Team member updated.", { onError: setError }).then(
+            (saved) => saved && reset(),
+          );
         }}
       >
         <FormGrid columns={2}>
@@ -284,8 +292,12 @@ function DetailsPanel({ person }: { person: Member }) {
             disabled={readOnly || isOwner}
             className="col-span-2"
           />
+          {error && <FormError>{error}</FormError>}
           {!readOnly && (
             <FormActions>
+              {dirty && (
+                <Hint className="mr-auto self-center">Unsaved changes</Hint>
+              )}
               <Button variant="primary" type="submit" disabled={saving}>
                 Save details
               </Button>
@@ -362,7 +374,7 @@ function SchedulePanel({ person }: { person: Member }) {
           today={today}
           saving={saving}
           onCancel={() => setEditing(false)}
-          onSave={(schedule) =>
+          onSave={(schedule, onError) =>
             void run(
               () =>
                 sendChange(
@@ -374,6 +386,7 @@ function SchedulePanel({ person }: { person: Member }) {
                   schedule,
                 ),
               `Working schedule saved for ${person.name}.`,
+              { onError },
             ).then((saved) => saved && setEditing(false))
           }
         />
@@ -408,6 +421,17 @@ function AccessPanel({ person }: { person: Member }) {
                 disabled={saving}
                 onChange={(event) => {
                   const next = event.currentTarget.value as "admin" | "member";
+                  if (
+                    !window.confirm(
+                      next === "admin"
+                        ? `Make ${person.name} an administrator? They can then change the plan, the roster and everyone's records.`
+                        : `Make ${person.name} a team member? They lose administrator rights.`,
+                    )
+                  ) {
+                    // Keep showing the current role.
+                    event.currentTarget.value = role;
+                    return;
+                  }
                   void runMembershipChange(
                     () => setMemberRole(org, person.id, next),
                     `${person.name} is now ${next === "admin" ? "an administrator" : "a team member"}.`,

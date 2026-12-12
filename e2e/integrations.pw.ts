@@ -86,7 +86,7 @@ test("GitHub issues are imported as tasks and kept in step by sync and webhooks"
   const form = page.getByRole("form", { name: "Connect GitHub" });
   await form.getByLabel("Access token").fill("ghp_wrong");
   await form.getByRole("button", { name: "Connect GitHub" }).click();
-  await expect(page.getByRole("status").last()).toHaveText(
+  await expect(form.getByRole("alert")).toHaveText(
     "GitHub rejected the credentials.",
   );
   await form.getByLabel("Access token").fill("ghp_valid");

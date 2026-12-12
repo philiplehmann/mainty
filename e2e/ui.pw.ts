@@ -136,12 +136,14 @@ test("an administrator adds a member and manages them on their page", {
   await expect(page.getByText("20 days left")).toBeVisible();
 
   // The role can be changed here; it is a separate request.
+  page.once("dialog", (confirm) => void confirm.accept());
   await page
     .getByRole("combobox", { name: `${name} role` })
     .selectOption("admin");
   await expect(page.getByRole("status")).toHaveText(
     `${name} is now an administrator.`,
   );
+  page.once("dialog", (confirm) => void confirm.accept());
   await page
     .getByRole("combobox", { name: `${name} role` })
     .selectOption("member");
@@ -377,7 +379,7 @@ test("the plan keeps the chosen week and person in the URL", {
   // "Today" returns to this week and drops the week from the URL.
   await page.getByRole("button", { name: "Today" }).click();
   await expect(page).not.toHaveURL(/[?&]week=/);
-  await expect(page.getByRole("button", { name: "Today" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Today" })).toBeDisabled();
 });
 
 test("the layout works on a phone", { tag: "@member" }, async ({ page }) => {

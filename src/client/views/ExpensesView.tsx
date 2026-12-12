@@ -19,8 +19,10 @@ import {
   FileInput,
   FilterTabs,
   FormActions,
+  FormError,
   FormGrid,
   formatDate,
+  Hint,
   IconButton,
   Input,
   Modal,
@@ -43,6 +45,7 @@ import {
   saveExpense,
 } from "../lib/api";
 import { downloadBlob } from "../lib/csv";
+import { useDirtyForm } from "../lib/unsaved";
 import { errorMessage, nameOf, type ViewProps } from "./shared";
 
 const currencies = ["CHF", "EUR", "USD", "GBP"];
@@ -180,9 +183,14 @@ function ReviewDialog({
   state: MaintenanceState;
   saving: boolean;
   onCancel: () => void;
-  onReview: (status: ExpenseStatus, note: string) => void;
+  onReview: (
+    status: ExpenseStatus,
+    note: string,
+    onError: (message: string) => void,
+  ) => void;
 }) {
   const [note, setNote] = useState(expense.reviewNote);
+  const [error, setError] = useState("");
   return (
     <Modal
       title="Reject expense"
@@ -193,7 +201,8 @@ function ReviewDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          onReview("rejected", note.trim());
+          setError("");
+          onReview("rejected", note.trim(), setError);
         }}
       >
         <FormGrid>
@@ -206,6 +215,7 @@ function ReviewDialog({
               onChange={(event) => setNote(event.currentTarget.value)}
             />
           </Field>
+          {error && <FormError>{error}</FormError>}
           <FormActions>
             <Button onClick={onCancel}>Cancel</Button>
             <Button variant="danger" type="submit" disabled={saving}>
@@ -283,7 +293,6 @@ function ReportDialog({
   today,
   status,
   onClose,
-  notify,
 }: {
   org: string;
   members: MaintenanceState["team"];
@@ -291,9 +300,9 @@ function ReportDialog({
   today: string;
   status: ExpenseStatus | "all";
   onClose: () => void;
-  notify: (message: string, error?: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [format, setFormat] = useState<ExpenseReportFormat>("xlsx");
   const month = monthOf(today);
   const chosen = reportFormats.find((option) => option.value === format);
@@ -312,13 +321,14 @@ function ReportDialog({
         aria-label="Create expense report"
         onSubmit={(event) => {
           event.preventDefault();
+          setError("");
           const data = new FormData(event.currentTarget);
           const value = (key: string) =>
             String(data.get(key) ?? "") || undefined;
           const from = value("from");
           const to = value("to");
           if (from && to && from > to) {
-            notify("The start date must not be after the end date.", true);
+            setError("The start date must not be after the end date.");
             return;
           }
           setBusy(true);
@@ -335,7 +345,7 @@ function ReportDialog({
               downloadBlob(name, blob);
               onClose();
             })
-            .catch((error: unknown) => notify(errorMessage(error), true))
+            .catch((failure: unknown) => setError(errorMessage(failure)))
             .finally(() => setBusy(false));
         }}
       >
@@ -410,6 +420,7 @@ function ReportDialog({
               />
             </Field>
           )}
+          {error && <FormError>{error}</FormError>}
           <FormActions>
             <Button onClick={onClose}>Cancel</Button>
             <Button variant="primary" type="submit" disabled={busy}>
@@ -560,6 +571,9 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
   const [editing, setEditing] = useState<Expense | null>(null);
   const [rejecting, setRejecting] = useState<Expense | null>(null);
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [editError, setEditError] = useState("");
+  const submitForm = useDirtyForm();
   const query = useQuery({
     queryKey: ["expenses", org],
     queryFn: () => fetchExpenses(org),
@@ -571,7 +585,11 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
       ? expenses
       : expenses.filter((expense) => expense.status === filter);
 
-  async function act(action: () => Promise<unknown>, message: string) {
+  async function act(
+    action: () => Promise<unknown>,
+    message: string,
+    onError?: (message: string) => void,
+  ) {
     setBusy(true);
     try {
       await action();
@@ -580,7 +598,8 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
       await queryClient.invalidateQueries({ queryKey: ["audit", org] });
       return true;
     } catch (error) {
-      notify(errorMessage(error), true);
+      if (onError) onError(errorMessage(error));
+      else notify(errorMessage(error), true);
       return false;
     } finally {
       setBusy(false);
@@ -640,9 +659,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           icon="repeat"
           tone="green"
           label="reimbursed"
-          value={
-            expenses.filter((expense) => expense.status === "reimbursed").length
-          }
+          value={totalsFor("reimbursed")}
         />
       </StatGrid>
       <Columns
@@ -721,13 +738,20 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           >
             <form
               aria-label="Submit an expense"
+              {...submitForm.formProps}
               onSubmit={(event: FormEvent<HTMLFormElement>) => {
                 event.preventDefault();
                 const form = event.currentTarget;
+                setSubmitError("");
                 void act(
                   () => saveExpense(org, formDataWithoutEmptyFile(form)),
                   "Expense submitted.",
-                ).then((saved) => saved && form.reset());
+                  setSubmitError,
+                ).then((saved) => {
+                  if (!saved) return;
+                  form.reset();
+                  submitForm.reset();
+                });
               }}
             >
               <FormGrid columns={2}>
@@ -737,7 +761,13 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                   viewerMemberId={viewer.teamMemberId}
                   today={today}
                 />
+                {submitError && <FormError>{submitError}</FormError>}
                 <FormActions divider={false}>
+                  {submitForm.dirty && (
+                    <Hint className="mr-auto self-center">
+                      Not submitted yet
+                    </Hint>
+                  )}
                   <Button variant="primary" type="submit" disabled={busy}>
                     Submit expense
                   </Button>
@@ -756,16 +786,21 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
               ? "Saving sends the expense back for review."
               : "Update the details or the receipt."
           }
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            setEditError("");
+          }}
         >
           <form
             aria-label="Edit expense"
             onSubmit={(event) => {
               event.preventDefault();
+              setEditError("");
               const data = formDataWithoutEmptyFile(event.currentTarget);
               void act(
                 () => saveExpense(org, data, editing.id),
                 "Expense updated.",
+                setEditError,
               ).then((saved) => saved && setEditing(null));
             }}
           >
@@ -777,8 +812,16 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                 viewerMemberId={viewer.teamMemberId}
                 today={today}
               />
+              {editError && <FormError>{editError}</FormError>}
               <FormActions>
-                <Button onClick={() => setEditing(null)}>Cancel</Button>
+                <Button
+                  onClick={() => {
+                    setEditing(null);
+                    setEditError("");
+                  }}
+                >
+                  Cancel
+                </Button>
                 <Button variant="primary" type="submit" disabled={busy}>
                   Save expense
                 </Button>
@@ -795,7 +838,6 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           today={today}
           status={filter}
           onClose={() => setReporting(false)}
-          notify={notify}
         />
       )}
       {rejecting && (
@@ -804,10 +846,11 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           state={state}
           saving={busy}
           onCancel={() => setRejecting(null)}
-          onReview={(status, note) =>
+          onReview={(status, note, onError) =>
             void act(
               () => reviewExpense(org, rejecting.id, { status, note }),
               "Expense rejected.",
+              onError,
             ).then((saved) => saved && setRejecting(null))
           }
         />

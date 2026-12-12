@@ -194,7 +194,8 @@ export function TimeRangeFields({
     <div className="flex flex-wrap items-end gap-3">
       <Checkbox
         label={allDayLabel}
-        className="h-10 items-center font-semibold"
+        // Only as tall as the time fields when they are shown beside it.
+        className={allDay ? "font-semibold" : "h-10 items-center font-semibold"}
         checked={allDay}
         onChange={(event) =>
           onChange(
@@ -489,11 +490,12 @@ export function ScheduleEditor({
   today: string;
   saving: boolean;
   onCancel: () => void;
-  onSave: (schedule: WorkSchedule) => void;
+  onSave: (schedule: WorkSchedule, onError: (message: string) => void) => void;
 }) {
   const [draft, setDraft] = useState<WorkSchedule>(() =>
     structuredClone(person.schedule),
   );
+  const dirty = JSON.stringify(draft) !== JSON.stringify(person.schedule);
   const [error, setError] = useState("");
 
   function updateRule(id: string, patch: Partial<WorkRule>) {
@@ -521,6 +523,7 @@ export function ScheduleEditor({
       eyebrow="Availability"
       description="Repeating patterns set the usual working days and hours. Calendar changes replace them on single dates."
       onClose={onCancel}
+      dirty={dirty}
       wide
     >
       <form
@@ -528,7 +531,7 @@ export function ScheduleEditor({
           event.preventDefault();
           const validationError = validateWorkSchedule(draft, person.name);
           setError(validationError ?? "");
-          if (!validationError) onSave(draft);
+          if (!validationError) onSave(draft, setError);
         }}
         className="grid gap-5"
       >

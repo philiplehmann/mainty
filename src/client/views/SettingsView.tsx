@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { isValidSlug, SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../shared/slug";
 import type { MaintenanceState, Viewer } from "../../shared/types";
 import { FinanceSettingsPanel } from "../components/finance";
@@ -10,6 +11,7 @@ import {
   Columns,
   FieldWithAction,
   FormActions,
+  FormError,
   Hint,
   Input,
   Item,
@@ -25,7 +27,8 @@ import {
   transferOwnership,
   updateOrganization,
 } from "../lib/api";
-import { useOrg } from "../org/context";
+import { useDirtyForm } from "../lib/unsaved";
+import { type ChangeOptions, useOrg } from "../org/context";
 import { roleLabels } from "../org/format";
 
 /** Organization name, address, ownership and deletion; for owners and admins. */
@@ -35,11 +38,15 @@ export function SettingsView() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  async function changeSlug(slug: string) {
-    const saved = await run(async () => {
-      await updateOrganization(org, { slug });
-      return { conflict: false, state };
-    }, "Web address changed.");
+  async function changeSlug(slug: string, options: ChangeOptions) {
+    const saved = await run(
+      async () => {
+        await updateOrganization(org, { slug });
+        return { conflict: false, state };
+      },
+      "Web address changed.",
+      options,
+    );
     if (!saved) return;
     // Seed the new address so the page switches without reloading the plan.
     queryClient.setQueryData(["organization", slug], {
@@ -93,14 +100,18 @@ export function SettingsView() {
               state={state}
               viewer={viewer}
               saving={saving}
-              onRename={(name) =>
-                void runMembershipChange(async () => {
-                  await updateOrganization(org, { name });
-                  return { state };
-                }, "Organization renamed.")
+              onRename={(name, options) =>
+                runMembershipChange(
+                  async () => {
+                    await updateOrganization(org, { name });
+                    return { state };
+                  },
+                  "Organization renamed.",
+                  options,
+                )
               }
-              onChangeSlug={(slug) => void changeSlug(slug)}
-              onTransfer={(member) => {
+              onChangeSlug={(slug, options) => changeSlug(slug, options)}
+              onTransfer={(member, options) => {
                 if (
                   !window.confirm(
                     `Make ${member.name} the owner of ${viewer.organizationName}? You will stay on as an administrator.`,
@@ -110,12 +121,17 @@ export function SettingsView() {
                 void runMembershipChange(
                   () => transferOwnership(org, member.id),
                   `${member.name} now owns the organization.`,
+                  options,
                 );
               }}
-              onDelete={() => void deleteCurrentOrganization()}
             />
             {viewer.role === "owner" && <RoleMappingPanel />}
             <FinanceSettingsPanel />
+            {viewer.role === "owner" && (
+              <DeleteOrganizationPanel
+                onDelete={() => void deleteCurrentOrganization()}
+              />
+            )}
           </>
         }
         aside={
@@ -163,16 +179,22 @@ function OrganizationPanels({
   onRename,
   onChangeSlug,
   onTransfer,
-  onDelete,
 }: {
   state: MaintenanceState;
   viewer: Viewer;
   saving: boolean;
-  onRename: (name: string) => void;
-  onChangeSlug: (slug: string) => void;
-  onTransfer: (member: MaintenanceState["team"][number]) => void;
-  onDelete: () => void;
+  onRename: (name: string, options: ChangeOptions) => Promise<unknown>;
+  onChangeSlug: (slug: string, options: ChangeOptions) => Promise<unknown>;
+  onTransfer: (
+    member: MaintenanceState["team"][number],
+    options: ChangeOptions,
+  ) => void;
 }) {
+  const [nameError, setNameError] = useState("");
+  const [slugError, setSlugError] = useState("");
+  const [transferError, setTransferError] = useState("");
+  const nameForm = useDirtyForm();
+  const slugForm = useDirtyForm();
   const isOwner = viewer.role === "owner";
   const candidates = state.team.filter(
     (person) =>
@@ -189,12 +211,22 @@ function OrganizationPanels({
       >
         <div className="grid gap-5">
           <form
+            {...nameForm.formProps}
             onSubmit={(event) => {
               event.preventDefault();
+              setNameError("");
               const name = String(
                 new FormData(event.currentTarget).get("name") ?? "",
               ).trim();
-              if (name && name !== viewer.organizationName) onRename(name);
+              if (!name || name === viewer.organizationName) {
+                nameForm.reset();
+                return;
+              }
+              // Saved or not, the field shows what was typed; only a save
+              // clears the unsaved-changes warning.
+              void onRename(name, { onError: setNameError }).then(
+                (saved) => saved && nameForm.reset(),
+              );
             }}
           >
             <FieldWithAction
@@ -213,15 +245,33 @@ function OrganizationPanels({
                 key={viewer.organizationName}
               />
             </FieldWithAction>
+            {nameError && (
+              <div className="mt-2">
+                <FormError>{nameError}</FormError>
+              </div>
+            )}
           </form>
           <form
+            {...slugForm.formProps}
             onSubmit={(event) => {
               event.preventDefault();
+              setSlugError("");
               const slug = String(
                 new FormData(event.currentTarget).get("slug") ?? "",
               ).trim();
-              if (isValidSlug(slug) && slug !== viewer.organizationSlug)
-                onChangeSlug(slug);
+              if (!isValidSlug(slug)) {
+                setSlugError(
+                  "Use lowercase letters, digits and single hyphens.",
+                );
+                return;
+              }
+              if (slug === viewer.organizationSlug) {
+                slugForm.reset();
+                return;
+              }
+              // The page moves to the new address once it is saved.
+              slugForm.reset();
+              void onChangeSlug(slug, { onError: setSlugError });
             }}
           >
             <FieldWithAction
@@ -244,6 +294,11 @@ function OrganizationPanels({
                 key={viewer.organizationSlug}
               />
             </FieldWithAction>
+            {slugError && (
+              <div className="mt-2">
+                <FormError>{slugError}</FormError>
+              </div>
+            )}
           </form>
         </div>
       </Panel>
@@ -272,7 +327,8 @@ function OrganizationPanels({
               const member = candidates.find(
                 (candidate) => candidate.id === memberId,
               );
-              if (member) onTransfer(member);
+              setTransferError("");
+              if (member) onTransfer(member, { onError: setTransferError });
             }}
           >
             <FieldWithAction
@@ -298,24 +354,33 @@ function OrganizationPanels({
                 )}
               </Select>
             </FieldWithAction>
+            {transferError && (
+              <div className="mt-2">
+                <FormError>{transferError}</FormError>
+              </div>
+            )}
           </form>
         </Panel>
       )}
-      {isOwner && (
-        <Panel
-          title="Delete organization"
-          subtitle="Removes every task, group, team, schedule, absence, time entry and expense in this organization. This can't be undone."
-        >
-          <FormActions divider={false}>
-            <Hint className="mr-auto self-center">
-              You'll be asked to type the organization name.
-            </Hint>
-            <Button variant="danger" onClick={onDelete}>
-              Delete organization
-            </Button>
-          </FormActions>
-        </Panel>
-      )}
     </>
+  );
+}
+
+/** The last panel on the page, so it is never mistaken for a setting. */
+function DeleteOrganizationPanel({ onDelete }: { onDelete: () => void }) {
+  return (
+    <Panel
+      title="Delete organization"
+      subtitle="Removes every task, group, team, schedule, absence, time entry and expense in this organization. This can't be undone."
+    >
+      <FormActions divider={false}>
+        <Hint className="mr-auto self-center">
+          You'll be asked to type the organization name.
+        </Hint>
+        <Button variant="danger" onClick={onDelete}>
+          Delete organization
+        </Button>
+      </FormActions>
+    </Panel>
   );
 }

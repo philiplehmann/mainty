@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "./cx";
+import { Icon } from "./Icon";
 
 export type Tone = "neutral" | "green" | "amber" | "red" | "blue" | "violet";
 
@@ -71,25 +72,38 @@ export function Notice({
   );
 }
 
-/** The confirmation or error shown after an action. */
+/**
+ * The confirmation or error shown after an action. Errors are announced
+ * right away and stay until dismissed.
+ */
 export function Toast({
   message,
   error,
+  onDismiss,
 }: {
   message: string;
   error?: boolean;
+  onDismiss: () => void;
 }) {
   return (
     <div
-      role="status"
+      role={error ? "alert" : "status"}
       className={cx(
-        "fixed bottom-5 right-5 z-[60] max-w-[min(420px,calc(100vw-2rem))] rounded-xl border px-4 py-3 text-sm font-semibold shadow-xl",
+        "fixed bottom-5 right-5 z-[60] flex max-w-[min(420px,calc(100vw-2rem))] items-start gap-3 rounded-xl border py-3 pl-4 pr-2 text-sm font-semibold shadow-xl",
         error
           ? "border-red-200 bg-red-50 text-red-800"
           : "border-emerald-200 bg-emerald-50 text-emerald-900",
       )}
     >
-      {message}
+      <span className="min-w-0 flex-1">{message}</span>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss message"
+        className="-my-1 grid h-7 w-7 shrink-0 place-items-center rounded-md opacity-70 hover:bg-white/60 hover:opacity-100"
+      >
+        <Icon name="close" size={14} />
+      </button>
     </div>
   );
 }

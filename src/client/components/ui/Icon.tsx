@@ -12,6 +12,7 @@ export type IconName =
   | "edit"
   | "trash"
   | "close"
+  | "menu"
   | "clock"
   | "spark"
   | "timer"
@@ -280,6 +281,17 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
         <svg {...common}>
           <path
             d="m5 5 10 10M15 5 5 15"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "menu":
+      return (
+        <svg {...common}>
+          <path
+            d="M4 6h12M4 10h12M4 14h12"
             stroke="currentColor"
             strokeWidth="1.7"
             strokeLinecap="round"

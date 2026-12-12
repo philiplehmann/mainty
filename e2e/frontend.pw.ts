@@ -315,6 +315,7 @@ test("the owner changes roles and transfers ownership", {
   await page.reload();
   await page.getByRole("link", { name: "Members" }).click();
   await page.getByRole("link", { name: "Open Playwright Member" }).click();
+  page.once("dialog", (confirm) => void confirm.accept());
   await page
     .getByRole("combobox", { name: "Playwright Member role" })
     .selectOption("admin");

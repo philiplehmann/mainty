@@ -38,13 +38,14 @@ export function PlanView() {
   const thisWeek = getMondayISO(today);
   const selectedWeek = search.week ? getMondayISO(search.week) : thisWeek;
   const planMemberFilter = search.member ?? viewer.teamMemberId;
+  // Each week visited is a history entry, so Back returns to the previous
+  // week; the person filter replaces the current entry instead.
   const setSelectedWeek = (week: string) =>
     void navigate({
       search: (prev) => ({
         ...prev,
         week: week === thisWeek ? undefined : week,
       }),
-      replace: true,
     });
   const setPlanMemberFilter = (member: string) =>
     void navigate({
@@ -129,9 +130,10 @@ export function PlanView() {
     addDaysISO(selectedWeek, index),
   );
   const weekend = [addDaysISO(selectedWeek, 5), addDaysISO(selectedWeek, 6)];
-  const hasWeekendTasks = weekend.some((date) =>
-    visiblePlan.some((item) => item.date === date),
-  );
+  // Show the weekend when it has tasks or when today falls on it.
+  const showWeekend =
+    weekend.includes(today) ||
+    weekend.some((date) => visiblePlan.some((item) => item.date === date));
   const dayProps = {
     today,
     plan: visiblePlan,
@@ -201,15 +203,22 @@ export function PlanView() {
         <PeriodSwitcher
           unit="week"
           label={weekLabel}
-          hint={dateRange(selectedWeek, addDaysISO(selectedWeek, 6))}
+          // The label already is the date range for any other week.
+          hint={
+            selectedWeek === thisWeek
+              ? dateRange(selectedWeek, addDaysISO(selectedWeek, 6))
+              : undefined
+          }
           onPrevious={() => setSelectedWeek(addDaysISO(selectedWeek, -7))}
           onNext={() => setSelectedWeek(addDaysISO(selectedWeek, 7))}
         />
-        {selectedWeek !== thisWeek && (
-          <Button size="sm" onClick={() => setSelectedWeek(thisWeek)}>
-            Today
-          </Button>
-        )}
+        <Button
+          size="sm"
+          disabled={selectedWeek === thisWeek}
+          onClick={() => setSelectedWeek(thisWeek)}
+        >
+          Today
+        </Button>
       </Toolbar>
       <StatGrid>
         <Stat
@@ -221,7 +230,11 @@ export function PlanView() {
         <Stat
           icon="users"
           value={assignedMembers.size}
-          label="people on the plan"
+          label={
+            assignedMembers.size === 1
+              ? "person on the plan"
+              : "people on the plan"
+          }
           tone="blue"
         />
         <Stat
@@ -249,7 +262,7 @@ export function PlanView() {
           <DayCard key={date} date={date} weekday={index} {...dayProps} />
         ))}
       </div>
-      {hasWeekendTasks && (
+      {showWeekend && (
         <section className="mt-5" aria-label="Weekend">
           <SectionHeading title="Weekend" />
           <div className="grid grid-cols-2 gap-2.5">
@@ -394,23 +407,29 @@ function OccurrenceCard({
             {item.taskDescription}
           </p>
         )}
-        <Select
-          size="xs"
-          value={record?.assigneeOverrideId ?? "__auto"}
-          onChange={(event) => onAssign(item.id, event.currentTarget.value)}
-          aria-label={`Assignment for ${item.taskTitle}`}
-          className="mt-1.5"
-          disabled={!canManageAssignments}
-        >
-          <option value="__auto">
-            Automatic · {memberName(state, item.assignedMemberId)}
-          </option>
-          {activeMembers(state).map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.name}
-            </option>
-          ))}
-        </Select>
+        <AssigneeLine
+          name={
+            item.assignedMemberId
+              ? memberName(state, item.assignedMemberId)
+              : null
+          }
+        />
+        {canManageAssignments && (
+          <Select
+            size="xs"
+            value={record?.assigneeOverrideId ?? "__auto"}
+            onChange={(event) => onAssign(item.id, event.currentTarget.value)}
+            aria-label={`Assignment for ${item.taskTitle}`}
+            className="mt-1.5"
+          >
+            <option value="__auto">Automatic (rotation)</option>
+            {activeMembers(state).map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.name}
+              </option>
+            ))}
+          </Select>
+        )}
         {badge && (
           <div className={`mt-1 text-[9px] font-semibold ${badgeColor}`}>
             {badge}
@@ -418,5 +437,28 @@ function OccurrenceCard({
         )}
       </div>
     </article>
+  );
+}
+
+/** Who does an occurrence, in full; the most important line of the card. */
+function AssigneeLine({ name }: { name: string | null }) {
+  return (
+    <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+      {name ? (
+        <>
+          <span className="shrink-0 text-stone-400">
+            <Icon name="users" size={12} />
+          </span>
+          <span className="min-w-0 text-[11px] font-semibold leading-4 text-slate-700">
+            <span className="sr-only">Assigned to </span>
+            {name}
+          </span>
+        </>
+      ) : (
+        <span className="text-[11px] font-semibold text-red-700">
+          Nobody assigned
+        </span>
+      )}
+    </div>
   );
 }

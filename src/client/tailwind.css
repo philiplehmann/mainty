@@ -38,6 +38,16 @@ body {
   }
 }
 
+/* In a dialog, a form's buttons stay visible while its fields scroll. */
+.modal-dialog .form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin-bottom: -1.25rem;
+  padding-bottom: 1.25rem;
+  background: white;
+}
+
 @media (max-width: 850px) {
   .planner-sidebar {
     position: static;

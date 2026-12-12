@@ -68,13 +68,17 @@ export function Checkbox({
   label,
   hint,
   className,
+  hidden = false,
   ...props
-}: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "hidden"> & {
   label: ReactNode;
   hint?: ReactNode;
+  /** Kept in the form but not shown, e.g. filtered out of a long list. */
+  hidden?: boolean;
 }) {
   return (
     <label
+      style={hidden ? { display: "none" } : undefined}
       className={cx(
         "flex items-start gap-2 text-xs text-slate-700",
         props.disabled && "text-stone-400",
@@ -196,7 +200,7 @@ export function FormActions({
   return (
     <div
       className={cx(
-        "col-span-full flex flex-wrap justify-end gap-2",
+        "form-actions col-span-full flex flex-wrap justify-end gap-2",
         divider && "border-t border-stone-100 pt-3",
       )}
     >
@@ -326,4 +330,51 @@ export function Radio({
       {label}
     </label>
   );
+}
+
+/**
+ * A search box above a long list of choices, e.g. 50 people. Shown only
+ * when the list is long enough to need it.
+ */
+export function ListFilter({
+  value,
+  onChange,
+  label,
+  shown,
+  total,
+  actions,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  shown: number;
+  total: number;
+  /** Buttons that act on the shown entries, e.g. "Select all". */
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        // Enter filters; it must not submit the surrounding form.
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.preventDefault();
+        }}
+        className={cx(control, controlSizes.sm, "min-w-40 flex-1")}
+      />
+      {actions}
+      <span className="text-[11px] text-stone-500" aria-live="polite">
+        {value ? `${shown} of ${total}` : `${total} people`}
+      </span>
+    </div>
+  );
+}
+
+/** Whether a name matches what was typed into a ListFilter. */
+export function matchesFilter(text: string, filter: string): boolean {
+  return text.toLowerCase().includes(filter.trim().toLowerCase());
 }
