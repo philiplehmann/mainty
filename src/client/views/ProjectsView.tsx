@@ -1,3 +1,4 @@
+import { useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
@@ -35,9 +36,7 @@ import {
   Modal,
   Notice,
   PageHeader,
-  Select,
   Stack,
-  Textarea,
   Toolbar,
 } from "../components/ui";
 import {
@@ -50,7 +49,7 @@ import {
   saveProjectTask,
   syncProject,
 } from "../lib/api";
-import { formText } from "../lib/form";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { keys } from "../lib/queries";
 import { useAction } from "../lib/use-action";
 import { useProjects } from "../lib/use-projects";
@@ -65,6 +64,46 @@ function hours(minutes: number | undefined): string {
   return `${formatMinutes(minutes ?? 0)} h`;
 }
 
+interface ProjectFormValues {
+  name: string;
+  client: string;
+  description: string;
+  provider: IssueProvider | "";
+  issueProject: string;
+  issueBaseUrl: string;
+  autoImport: boolean;
+  logWork: boolean;
+  archived: boolean;
+}
+
+function projectFromForm(id: string, values: ProjectFormValues): Project {
+  const { provider } = values;
+  return {
+    id,
+    name: values.name.trim(),
+    client: values.client.trim(),
+    description: values.description.trim(),
+    archived: values.archived,
+    autoImport: provider !== "" && values.autoImport,
+    logWork: provider === "jira" && values.logWork,
+    issueSource: provider
+      ? {
+          provider,
+          project: values.issueProject.trim(),
+          baseUrl: provider === "jira" ? values.issueBaseUrl.trim() : null,
+        }
+      : null,
+  };
+}
+
+function jiraSiteError({ provider, issueBaseUrl }: ProjectFormValues) {
+  if (provider !== "jira") return undefined;
+  if (!issueBaseUrl.trim()) return "The Jira site is required.";
+  return URL.canParse(issueBaseUrl.trim())
+    ? undefined
+    : "Enter the site's address, like https://your-site.atlassian.net.";
+}
+
 function ProjectEditor({
   project,
   saving,
@@ -77,34 +116,39 @@ function ProjectEditor({
   onSave: (project: Project, onError: (message: string) => void) => void;
 }) {
   const [error, setError] = useState("");
-  const [provider, setProvider] = useState<IssueProvider | "">(
-    project?.issueSource?.provider ?? "",
-  );
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    setError("");
-    onSave(
-      {
-        id: project?.id ?? idFor("project"),
-        name: formText(data, "name"),
-        client: formText(data, "client"),
-        description: formText(data, "description"),
-        archived: data.get("archived") === "on",
-        autoImport: provider !== "" && data.get("autoImport") === "on",
-        logWork: provider === "jira" && data.get("logWork") === "on",
-        issueSource: provider
-          ? {
-              provider,
-              project: formText(data, "issueProject"),
-              baseUrl:
-                provider === "jira" ? formText(data, "issueBaseUrl") : null,
-            }
-          : null,
-      },
-      setError,
-    );
-  }
+  const id = project?.id ?? idFor("project");
+  const form = useAppForm({
+    defaultValues: {
+      name: project?.name ?? "",
+      client: project?.client ?? "",
+      description: project?.description ?? "",
+      provider: project?.issueSource?.provider ?? "",
+      issueProject: project?.issueSource?.project ?? "",
+      issueBaseUrl: project?.issueSource?.baseUrl ?? "",
+      autoImport: project?.autoImport ?? false,
+      logWork: project?.logWork ?? false,
+      archived: project?.archived ?? false,
+    } as ProjectFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.ProjectModel.project,
+        (values: ProjectFormValues) => projectFromForm(id, values),
+        {
+          fields: {
+            "issueSource/project": "issueProject",
+            "issueSource/baseUrl": "issueBaseUrl",
+          },
+          check: (values) => ({ issueBaseUrl: jiraSiteError(values) }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onSave(projectFromForm(id, value), setError);
+    },
+  });
+  const provider = useStore(form.store, (state) => state.values.provider);
   return (
     <Modal
       title={project ? "Edit project" : "Create a project"}
@@ -112,109 +156,104 @@ function ProjectEditor({
       description="People book their time to a project and, optionally, one of its tasks."
       onClose={onCancel}
     >
-      <form onSubmit={submit}>
+      <form noValidate onSubmit={submitForm(form)}>
         <FormGrid columns={2}>
-          <Field label="Project name" wide>
-            <Input
-              name="name"
-              required
-              maxLength={100}
-              defaultValue={project?.name ?? ""}
-            />
-          </Field>
-          <Field label="Client (optional)" wide>
-            <Input
-              name="client"
-              maxLength={100}
-              defaultValue={project?.client ?? ""}
-            />
-          </Field>
-          <Field label="Description (optional)" wide>
-            <Textarea
-              name="description"
-              maxLength={1000}
-              rows={2}
-              defaultValue={project?.description ?? ""}
-            />
-          </Field>
-          <Field
-            label="Issue tracker"
-            wide
-            hint="Lets you link tasks by issue number or key instead of the full URL."
-          >
-            <Select
-              value={provider}
-              onChange={(event) =>
-                setProvider(event.currentTarget.value as IssueProvider | "")
-              }
-            >
-              <option value="">None</option>
-              <option value="github">GitHub repository</option>
-              <option value="jira">Jira project</option>
-            </Select>
-          </Field>
-          {provider === "github" && (
-            <Field label="Repository" wide>
-              <Input
-                name="issueProject"
-                required
-                placeholder="owner/repository"
-                defaultValue={project?.issueSource?.project ?? ""}
+          <form.AppField name="name">
+            {(field) => <field.TextField label="Project name" wide />}
+          </form.AppField>
+          <form.AppField name="client">
+            {(field) => <field.TextField label="Client (optional)" wide />}
+          </form.AppField>
+          <form.AppField name="description">
+            {(field) => (
+              <field.TextareaField
+                label="Description (optional)"
+                wide
+                rows={2}
               />
-            </Field>
+            )}
+          </form.AppField>
+          <form.AppField name="provider">
+            {(field) => (
+              <field.SelectField
+                label="Issue tracker"
+                wide
+                hint="Lets you link tasks by issue number or key instead of the full URL."
+              >
+                <option value="">None</option>
+                <option value="github">GitHub repository</option>
+                <option value="jira">Jira project</option>
+              </field.SelectField>
+            )}
+          </form.AppField>
+          {provider === "github" && (
+            <form.AppField name="issueProject">
+              {(field) => (
+                <field.TextField
+                  label="Repository"
+                  wide
+                  placeholder="owner/repository"
+                />
+              )}
+            </form.AppField>
           )}
           {provider === "jira" && (
             <>
-              <Field label="Jira site">
-                <Input
-                  name="issueBaseUrl"
-                  type="url"
-                  required
-                  placeholder="https://your-site.atlassian.net"
-                  defaultValue={project?.issueSource?.baseUrl ?? ""}
-                />
-              </Field>
-              <Field label="Project key">
-                <Input
-                  name="issueProject"
-                  required
-                  placeholder="OPS"
-                  defaultValue={project?.issueSource?.project ?? ""}
-                />
-              </Field>
+              <form.AppField name="issueBaseUrl">
+                {(field) => (
+                  <field.TextField
+                    label="Jira site"
+                    type="url"
+                    placeholder="https://your-site.atlassian.net"
+                  />
+                )}
+              </form.AppField>
+              <form.AppField name="issueProject">
+                {(field) => (
+                  <field.TextField label="Project key" placeholder="OPS" />
+                )}
+              </form.AppField>
             </>
           )}
           {provider && (
-            <Checkbox
-              name="autoImport"
-              defaultChecked={project?.autoImport}
-              label="Import new issues automatically"
-              hint="Sync and webhooks add new open issues as tasks."
-            />
+            <form.AppField name="autoImport">
+              {(field) => (
+                <field.CheckboxField
+                  label="Import new issues automatically"
+                  hint="Sync and webhooks add new open issues as tasks."
+                />
+              )}
+            </form.AppField>
           )}
           {provider === "jira" && (
-            <Checkbox
-              name="logWork"
-              defaultChecked={project?.logWork}
-              label="Log time in Jira"
-              hint="Time booked to a task's issue becomes a worklog on it."
-            />
+            <form.AppField name="logWork">
+              {(field) => (
+                <field.CheckboxField
+                  label="Log time in Jira"
+                  hint="Time booked to a task's issue becomes a worklog on it."
+                />
+              )}
+            </form.AppField>
           )}
           {project && (
-            <Checkbox
-              name="archived"
-              defaultChecked={project.archived}
-              label="Archived"
-              hint="Archived projects keep their time but take no new entries."
-            />
+            <form.AppField name="archived">
+              {(field) => (
+                <field.CheckboxField
+                  label="Archived"
+                  hint="Archived projects keep their time but take no new entries."
+                />
+              )}
+            </form.AppField>
           )}
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              Save project
-            </Button>
-          </FormActions>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <form.SubmitButton disabled={saving}>
+                Save project
+              </form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>

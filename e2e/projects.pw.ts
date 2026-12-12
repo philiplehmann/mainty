@@ -100,3 +100,44 @@ test("time is booked to a project task linked to a GitHub issue", {
       .getByRole("option", { name: /Pump station/ }),
   ).toHaveCount(0);
 });
+
+test("the project form explains bad input next to each field", async ({
+  page,
+}) => {
+  await signIn(page, "owner");
+  await openPage(page, "Projects");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create a project" });
+  const name = dialog.getByLabel("Project name");
+
+  // Leaving a field empty explains it once the user moves on.
+  await name.focus();
+  await name.blur();
+  await expect(dialog.getByText("The name is required.")).toBeVisible();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+
+  // Submitting shows every problem, including fields not visited yet.
+  await dialog.getByLabel("Issue tracker").selectOption("jira");
+  await dialog.getByRole("button", { name: "Save project" }).click();
+  await expect(dialog.getByText("The Jira site is required.")).toBeVisible();
+  await expect(dialog.getByText("The project is required.")).toBeVisible();
+
+  await dialog.getByLabel("Jira site").fill("not a url");
+  await expect(
+    dialog.getByText(
+      "Enter the site's address, like https://your-site.atlassian.net.",
+    ),
+  ).toBeVisible();
+
+  // Fixing a field clears its error; the dialog saves once all are valid.
+  await name.fill("Validated project");
+  await expect(dialog.getByText("The name is required.")).toBeHidden();
+  await expect(name).not.toHaveAttribute("aria-invalid");
+  await dialog.getByLabel("Jira site").fill("https://acme.atlassian.net");
+  await dialog.getByLabel("Project key").fill("VAL");
+  await dialog.getByRole("button", { name: "Save project" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole("article", { name: "Validated project" }),
+  ).toContainText("Jira VAL");
+});

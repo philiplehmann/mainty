@@ -7,7 +7,7 @@ import type {
 import { cx } from "./cx";
 
 const control =
-  "w-full min-w-0 rounded-lg border border-stone-200 bg-white text-sm font-normal text-slate-800 placeholder:text-stone-400 disabled:bg-stone-50 disabled:text-stone-500";
+  "w-full min-w-0 rounded-lg border border-stone-200 bg-white text-sm font-normal text-slate-800 placeholder:text-stone-400 disabled:bg-stone-50 disabled:text-stone-500 aria-invalid:border-red-300 aria-invalid:bg-red-50/40";
 
 /** Sizes for controls placed in a toolbar next to small text. */
 const controlSizes = {
@@ -101,28 +101,40 @@ export function Field({
   children,
   label,
   hint,
+  error,
+  errorId,
   wide = false,
 }: {
   children: ReactNode;
   label: string;
   hint?: ReactNode;
+  /** What's wrong with the value; shown instead of the hint. */
+  error?: string;
+  /** The error's element ID, for the control's `aria-describedby`. */
+  errorId?: string;
   wide?: boolean;
 }) {
   return (
-    <label
-      className={cx(
-        "grid content-start gap-1.5 text-xs font-semibold text-stone-600",
-        wide && "col-span-full",
-      )}
-    >
-      <span>{label}</span>
-      {children}
-      {hint && (
-        <span className="text-[11px] font-normal leading-5 text-stone-400">
-          {hint}
+    <div className={cx("grid content-start gap-1.5", wide && "col-span-full")}>
+      <label className="grid content-start gap-1.5 text-xs font-semibold text-stone-600">
+        <span>{label}</span>
+        {children}
+        {hint && !error && (
+          <span className="text-[11px] font-normal leading-5 text-stone-400">
+            {hint}
+          </span>
+        )}
+      </label>
+      {error && (
+        <span
+          id={errorId}
+          role="alert"
+          className="text-[11px] font-semibold leading-5 text-red-700"
+        >
+          {error}
         </span>
       )}
-    </label>
+    </div>
   );
 }
 
