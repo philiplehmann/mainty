@@ -30,7 +30,7 @@ jobs:
       - uses: azure/setup-helm@v5
       - name: Package Helm repository
         run: |
-          helm lint charts/mainty --set existingSecret=validation
+          helm lint charts/mainty --set existingSecret=validation --set env.BETTER_AUTH_URL=https://mainty.example.com
           mkdir -p docs/charts
           helm package charts/mainty --destination docs/charts
           helm repo index docs/charts
