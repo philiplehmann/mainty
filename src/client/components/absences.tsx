@@ -28,7 +28,7 @@ import {
 import { useUnsavedChangesGuard } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
-import { formError } from "../lib/validation";
+import { checkInput } from "../lib/validation";
 import { useOrg } from "../org/context";
 import {
   absenceHours,
@@ -650,19 +650,21 @@ function readAbsenceForm(
     : viewer.teamMemberId;
   if (!memberId)
     return "Link a team member account before recording an absence.";
-  const parsed = AbsenceModel.absence.safeParse({
-    id,
-    memberId,
-    type: data.get("type"),
-    startDate,
-    endDate,
-    startTime,
-    endTime,
-    note: String(data.get("note") ?? "").trim(),
-  });
-  return parsed.success
-    ? parsed.data
-    : formError(parsed.error, absenceFieldLabels);
+  const checked = checkInput(
+    AbsenceModel.absence,
+    {
+      id,
+      memberId,
+      type: data.get("type"),
+      startDate,
+      endDate,
+      startTime,
+      endTime,
+      note: String(data.get("note") ?? "").trim(),
+    },
+    absenceFieldLabels,
+  );
+  return "value" in checked ? checked.value : checked.error;
 }
 
 const absenceFieldLabels: Record<string, string> = {

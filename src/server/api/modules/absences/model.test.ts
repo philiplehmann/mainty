@@ -1,13 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
 import { AbsenceModel } from "../../../../shared/api/absences";
-import { StateModel } from "../state/model";
 
-// The schemas are Zod; these check that Elysia validates with them the way it
-// did with TypeBox.
+// The schemas live in src/shared as plain TypeBox; these check that Elysia
+// validates with them as it did with its own `t` schemas.
 const app = new Elysia()
   .post("/absence", ({ body }) => body, { body: AbsenceModel.absence })
-  .post("/state-absence", ({ body }) => body, { body: StateModel.absence })
   .post("/review", ({ body }) => body, { body: AbsenceModel.review })
   .get("/messages", ({ query }) => query, {
     query: AbsenceModel.messagesQuery,
@@ -59,13 +57,6 @@ describe("absence request models", () => {
   test("rejects invalid absences with a 422", async () => {
     for (const body of invalidAbsences)
       expect((await post("/absence", body)).status).toBe(422);
-  });
-
-  test("PUT /state checks absences by the same rules", async () => {
-    // State saves still use a TypeBox copy of the absence schema.
-    expect((await post("/state-absence", valid)).status).toBe(200);
-    for (const body of invalidAbsences)
-      expect((await post("/state-absence", body)).status).toBe(422);
   });
 
   test("a review needs a status", async () => {

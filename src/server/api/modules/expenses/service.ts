@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import type { ExpenseReportQuery } from "../../../../shared/api/expenses";
 import { parseAmountCents } from "../../../../shared/currency";
 import { isValidISODate } from "../../../../shared/dates";
 import {
@@ -6,7 +7,6 @@ import {
   canRemoveExpense,
   canReviewTo,
   financeFormats,
-  type ReportFormat,
 } from "../../../../shared/expenses";
 import type { Expense, ExpenseStatus, Viewer } from "../../../../shared/types";
 import { fieldChanges } from "../../../audit-diff";
@@ -407,16 +407,6 @@ export async function reviewExpense(
   return row;
 }
 
-export interface ReportQuery {
-  format: ReportFormat;
-  from?: string;
-  to?: string;
-  status?: ExpenseStatus;
-  memberId?: string;
-  /** Requested execution date for payment files; defaults to today. */
-  executionDate?: string;
-}
-
 /**
  * A downloadable report of the expenses the viewer may see, oldest first.
  * Team members always get only their own expenses.
@@ -424,7 +414,7 @@ export interface ReportQuery {
 export async function expenseReport(
   orgId: string,
   viewer: Viewer,
-  query: ReportQuery,
+  query: ExpenseReportQuery,
 ): Promise<Response> {
   const memberId = listedMemberId(
     viewer,

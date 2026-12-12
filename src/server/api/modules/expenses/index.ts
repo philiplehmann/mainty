@@ -1,7 +1,8 @@
 import { Elysia } from "elysia";
+import { ExpenseModel } from "../../../../shared/api/expenses";
 import { latestRates } from "../../../exchange-rates";
 import { access } from "../../plugins/access";
-import { ExpenseModel } from "./model";
+import { expenseForm } from "./form";
 import {
   decideRequest,
   markRepaid,
@@ -63,7 +64,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
         "body",
         "Team members may only submit their own expenses.",
       ),
-      body: ExpenseModel.form,
+      body: expenseForm,
     },
   )
   .put(
@@ -76,7 +77,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
         body,
       ),
     }),
-    { org: feature, body: ExpenseModel.form },
+    { org: feature, body: expenseForm },
   )
   .delete(
     "/:expenseId",

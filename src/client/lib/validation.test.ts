@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { AbsenceModel } from "../../shared/api/absences";
-import { formError } from "./validation";
+import { checkInput } from "./validation";
 
-const labels = { note: "The note", type: "The reason" };
+const labels = { note: "The note", type: "The reason", id: "The ID" };
 const valid = {
   id: "absence-1",
   memberId: "member-1",
@@ -12,30 +12,31 @@ const valid = {
   startTime: null,
   endTime: null,
   note: "",
-};
+} as const;
 
-function errorFor(input: unknown) {
-  const result = AbsenceModel.absence.safeParse(input);
-  return result.success ? null : formError(result.error, labels);
-}
+const check = (input: unknown) =>
+  checkInput(AbsenceModel.absence, input, labels);
 
-describe("formError", () => {
+describe("checkInput", () => {
+  test("returns valid input", () => {
+    expect(check(valid)).toEqual({ value: valid });
+  });
+
   test("names the field the form shows", () => {
-    expect(errorFor({ ...valid, note: "n".repeat(181) })).toBe(
-      "The note is too long.",
-    );
-    expect(errorFor({ ...valid, type: "holiday" })).toBe(
-      "The reason is invalid.",
-    );
+    expect(check({ ...valid, note: "n".repeat(181) })).toEqual({
+      error: "The note is too long.",
+    });
+    expect(check({ ...valid, type: "holiday" })).toEqual({
+      error: "The reason is invalid.",
+    });
+    expect(check({ ...valid, id: "" })).toEqual({
+      error: "The ID is required.",
+    });
   });
 
   test("falls back for fields without a label", () => {
-    expect(errorFor({ ...valid, startDate: "3.3.2031" })).toBe(
-      "A field is invalid.",
-    );
-  });
-
-  test("accepts valid input", () => {
-    expect(errorFor(valid)).toBeNull();
+    expect(check({ ...valid, startDate: "3.3.2031" })).toEqual({
+      error: "A field is invalid.",
+    });
   });
 });

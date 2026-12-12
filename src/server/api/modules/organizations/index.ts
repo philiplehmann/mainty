@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { OrganizationModel } from "../../../../shared/api/organizations";
 import { isValidSlug } from "../../../../shared/slug";
 import { getOidcGroupsClaim, isOidcConfigured } from "../../../auth";
 import { actorOf } from "../../../db/audit";
@@ -23,7 +24,6 @@ import {
   setRoleMapping,
 } from "../../../db/role-mapping";
 import { access } from "../../plugins/access";
-import { OrganizationModel } from "./model";
 import { setLogo } from "./service";
 
 const nameRequired = { error: "Give the organization a name." };

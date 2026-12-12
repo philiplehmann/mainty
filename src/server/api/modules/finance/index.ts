@@ -1,6 +1,6 @@
 import { Elysia } from "elysia";
+import { FinanceModel } from "../../../../shared/api/finance";
 import { access } from "../../plugins/access";
-import { FinanceModel } from "./model";
 import {
   deletePaymentDetails,
   getFinanceSettings,

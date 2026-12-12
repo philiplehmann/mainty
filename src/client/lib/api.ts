@@ -3,8 +3,8 @@ import type {
   AbsenceMessagesResponse,
   AbsenceReview,
 } from "../../shared/api/absences";
+import type { ExpenseReportQuery } from "../../shared/api/expenses";
 import type { CurrencySettings, ExchangeRates } from "../../shared/currency";
-import type { ReportFormat } from "../../shared/expenses";
 import type { FeatureOverrides, FeatureSettings } from "../../shared/features";
 import type { MemberSummary } from "../../shared/member-summary";
 import type { RoleMapping } from "../../shared/role-mapping";
@@ -466,16 +466,6 @@ export function markRepaymentRepaid(
     ),
     "POST",
   );
-}
-
-export interface ExpenseReportQuery {
-  format: ReportFormat;
-  from?: string;
-  to?: string;
-  status?: ExpenseStatus;
-  memberId?: string;
-  /** Payment files only: when the bank should pay. */
-  executionDate?: string;
 }
 
 function expenseReportUrl(org: string, query: ExpenseReportQuery) {

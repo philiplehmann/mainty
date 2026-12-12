@@ -1,5 +1,5 @@
-import { Elysia, t } from "elysia";
-import { issueProviderValues } from "../../../../shared/types";
+import { Elysia } from "elysia";
+import { IntegrationModel } from "../../../../shared/api/integrations";
 import { actorOf } from "../../../db/audit";
 import {
   connect,
@@ -7,13 +7,11 @@ import {
   listIntegrations,
 } from "../../../integrations/connections";
 import { access } from "../../plugins/access";
-import { oneOf } from "../../utils/schema";
 
 const manage = {
   admin: "manage integrations",
   feature: "projects",
 } as const;
-const provider = t.Object({ provider: oneOf(issueProviderValues) });
 
 /** An organization's GitHub and Jira connections. */
 export const integrations = new Elysia({
@@ -39,13 +37,8 @@ export const integrations = new Elysia({
     }),
     {
       org: manage,
-      params: t.Object({ org: t.String(), ...provider.properties }),
-      body: t.Object({
-        token: t.String({ maxLength: 500 }),
-        baseUrl: t.Optional(t.Union([t.String({ maxLength: 200 }), t.Null()])),
-        email: t.Optional(t.Union([t.String({ maxLength: 254 }), t.Null()])),
-        timeZone: t.String({ minLength: 1, maxLength: 64 }),
-      }),
+      params: IntegrationModel.params,
+      body: IntegrationModel.connect,
     },
   )
   .delete(
@@ -56,6 +49,6 @@ export const integrations = new Elysia({
     },
     {
       org: manage,
-      params: t.Object({ org: t.String(), ...provider.properties }),
+      params: IntegrationModel.params,
     },
   );

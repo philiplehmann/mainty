@@ -1,11 +1,11 @@
 import { Elysia, t } from "elysia";
+import { TeamModel } from "../../../../shared/api/team";
 import type { WorkSchedule } from "../../../../shared/types";
 import { actorOf } from "../../../db/audit";
 import { loadState } from "../../../db/repository";
 import { access } from "../../plugins/access";
 import { reply } from "../../utils/reply";
 import { resultForViewer, stateForViewer } from "../state/service";
-import { TeamModel } from "./model";
 import {
   addMember,
   openGravatar,
