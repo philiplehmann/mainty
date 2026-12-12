@@ -1,7 +1,7 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 import type { ProjectTaskInput } from "../../shared/api/projects";
 import { parseIssueReference, providerLabels } from "../../shared/issues";
 import { formatMinutes } from "../../shared/timesheet";
@@ -26,7 +26,6 @@ import {
   FieldWithAction,
   FilterTabs,
   FormActions,
-  FormError,
   FormGrid,
   Hint,
   IconButton,
@@ -116,7 +115,7 @@ function ProjectEditor({
   onSave: (project: Project, onError: (message: string) => void) => void;
 }) {
   const [error, setError] = useState("");
-  const id = project?.id ?? idFor("project");
+  const [id] = useState(() => project?.id ?? idFor("project"));
   const form = useAppForm({
     defaultValues: {
       name: project?.name ?? "",
@@ -260,6 +259,21 @@ function ProjectEditor({
   );
 }
 
+interface TaskFormValues {
+  issue: string;
+  name: string;
+  done: boolean;
+}
+
+function taskFromForm(id: string, values: TaskFormValues): ProjectTaskInput {
+  return {
+    id,
+    name: values.name.trim(),
+    done: values.done,
+    issue: values.issue.trim(),
+  };
+}
+
 function TaskEditor({
   org,
   project,
@@ -276,8 +290,27 @@ function TaskEditor({
   onSave: (task: ProjectTaskInput, onError: (message: string) => void) => void;
 }) {
   const [error, setError] = useState("");
-  const [name, setName] = useState(task?.name ?? "");
-  const [issue, setIssue] = useState(task?.issue?.url ?? "");
+  const [id] = useState(() => task?.id ?? idFor("project-task"));
+  const form = useAppForm({
+    defaultValues: {
+      issue: task?.issue?.url ?? "",
+      name: task?.name ?? "",
+      done: task?.done ?? false,
+    } as TaskFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.ProjectModel.task,
+        (values: TaskFormValues) => taskFromForm(id, values),
+        { fields: { issue: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onSave(taskFromForm(id, value), setError);
+    },
+  });
+  const issue = useStore(form.store, (state) => state.values.issue);
   const [lookup, setLookup] = useState<{
     busy: boolean;
     message: string | null;
@@ -289,7 +322,7 @@ function TaskEditor({
     try {
       const result = await lookupIssue(org, { projectId: project.id, issue });
       if (result.details) {
-        setName(result.details.title.slice(0, 200));
+        form.setFieldValue("name", result.details.title.slice(0, 200));
         setLookup({
           busy: false,
           message: `${result.issue.key} · ${result.details.status}`,
@@ -304,20 +337,6 @@ function TaskEditor({
     }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    setError("");
-    onSave(
-      {
-        id: task?.id ?? idFor("project-task"),
-        name: name.trim(),
-        done: data.get("done") === "on",
-        issue: issue.trim(),
-      },
-      setError,
-    );
-  }
   return (
     <Modal
       title={task ? "Edit task" : "Add a task"}
@@ -325,63 +344,63 @@ function TaskEditor({
       description="Link a GitHub or Jira issue to see the work behind the time."
       onClose={onCancel}
     >
-      <form onSubmit={submit}>
+      <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
-          <FieldWithAction
-            label="Issue (optional)"
-            hint={
-              lookup.message ??
-              (issue.trim()
-                ? parsed
-                  ? `Links to ${parsed.key}.`
-                  : "Not a recognized issue yet."
-                : project.issueSource
-                  ? `A URL, or an issue of ${sourceLabel(project.issueSource)} by ${project.issueSource.provider === "github" ? "number" : "key"}.`
-                  : "A GitHub or Jira issue URL, or owner/repo#number.")
-            }
-            action={
-              <Button
-                size="sm"
-                disabled={!parsed || lookup.busy}
-                onClick={() => void fetchTitle()}
+          <form.Field name="issue">
+            {(field) => (
+              <FieldWithAction
+                label="Issue (optional)"
+                hint={
+                  lookup.message ??
+                  (issue.trim()
+                    ? parsed
+                      ? `Links to ${parsed.key}.`
+                      : "Not a recognized issue yet."
+                    : project.issueSource
+                      ? `A URL, or an issue of ${sourceLabel(project.issueSource)} by ${project.issueSource.provider === "github" ? "number" : "key"}.`
+                      : "A GitHub or Jira issue URL, or owner/repo#number.")
+                }
+                action={
+                  <Button
+                    size="sm"
+                    disabled={!parsed || lookup.busy}
+                    onClick={() => void fetchTitle()}
+                  >
+                    Fetch title
+                  </Button>
+                }
               >
-                Fetch title
-              </Button>
-            }
-          >
-            <Input
-              value={issue}
-              maxLength={500}
-              onChange={(event) => {
-                setIssue(event.currentTarget.value);
-                setLookup({ busy: false, message: null });
-              }}
-            />
-          </FieldWithAction>
-          <Field label="Task name">
-            <Input
-              name="name"
-              required
-              maxLength={200}
-              value={name}
-              onChange={(event) => setName(event.currentTarget.value)}
-            />
-          </Field>
+                <Input
+                  value={field.state.value}
+                  onChange={(event) => {
+                    field.handleChange(event.currentTarget.value);
+                    setLookup({ busy: false, message: null });
+                  }}
+                  onBlur={field.handleBlur}
+                />
+              </FieldWithAction>
+            )}
+          </form.Field>
+          <form.AppField name="name">
+            {(field) => <field.TextField label="Task name" />}
+          </form.AppField>
           {task && (
-            <Checkbox
-              name="done"
-              defaultChecked={task.done}
-              label="Done"
-              hint="Done tasks keep their time but take no new entries."
-            />
+            <form.AppField name="done">
+              {(field) => (
+                <field.CheckboxField
+                  label="Done"
+                  hint="Done tasks keep their time but take no new entries."
+                />
+              )}
+            </form.AppField>
           )}
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              Save task
-            </Button>
-          </FormActions>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <form.SubmitButton disabled={saving}>Save task</form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>
@@ -523,6 +542,14 @@ function ProjectCard({
   );
 }
 
+interface ImportFormValues {
+  issues: string[];
+}
+
+function importFromForm(values: ImportFormValues) {
+  return { issues: values.issues };
+}
+
 /** Lists the tracker's open issues to pick some as tasks. */
 function ImportDialog({
   org,
@@ -542,8 +569,23 @@ function ImportDialog({
     queryKey: ["tracker-issues", org, project.id],
     queryFn: () => fetchTrackerIssues(org, project.id),
   });
+  const form = useAppForm({
+    defaultValues: { issues: [] } as ImportFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.ProjectModel.import,
+        importFromForm,
+        { fields: { issues: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onImport(importFromForm(value).issues, setError);
+    },
+  });
+  const count = useStore(form.store, (state) => state.values.issues.length);
   const [filter, setFilter] = useState("");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const needle = filter.trim().toLowerCase();
   const issues = (query.data?.issues ?? []).filter(
     (found) =>
@@ -561,13 +603,7 @@ function ImportDialog({
       description={`Open issues in ${tracker}. Each becomes a task named after the issue.`}
       onClose={onCancel}
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          setError("");
-          onImport([...selected], setError);
-        }}
-      >
+      <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
           <Field label="Filter">
             <Input
@@ -581,39 +617,46 @@ function ImportDialog({
           ) : query.isError ? (
             <Notice tone="danger">{errorMessage(query.error)}</Notice>
           ) : issues.length ? (
-            <CheckboxList>
-              {issues.map((found) => (
-                <Checkbox
-                  key={found.issue.url}
-                  checked={
-                    Boolean(found.taskId) || selected.has(found.issue.url)
-                  }
-                  disabled={Boolean(found.taskId)}
-                  onChange={(event) => {
-                    const next = new Set(selected);
-                    if (event.currentTarget.checked) next.add(found.issue.url);
-                    else next.delete(found.issue.url);
-                    setSelected(next);
-                  }}
-                  label={`${found.issue.key} · ${found.title}`}
-                  hint={found.taskId ? "Already a task" : found.status}
-                />
-              ))}
-            </CheckboxList>
+            <form.Field name="issues">
+              {(field) => (
+                <CheckboxList>
+                  {issues.map((found) => (
+                    <Checkbox
+                      key={found.issue.url}
+                      checked={
+                        Boolean(found.taskId) ||
+                        field.state.value.includes(found.issue.url)
+                      }
+                      disabled={Boolean(found.taskId)}
+                      onChange={(event) => {
+                        const rest = field.state.value.filter(
+                          (url) => url !== found.issue.url,
+                        );
+                        field.handleChange(
+                          event.currentTarget.checked
+                            ? [...rest, found.issue.url]
+                            : rest,
+                        );
+                      }}
+                      label={`${found.issue.key} · ${found.title}`}
+                      hint={found.taskId ? "Already a task" : found.status}
+                    />
+                  ))}
+                </CheckboxList>
+              )}
+            </form.Field>
           ) : (
             <EmptyState>No open issues found.</EmptyState>
           )}
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={saving || !selected.size}
-            >
-              Import {selected.size || ""} issue{selected.size === 1 ? "" : "s"}
-            </Button>
-          </FormActions>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <form.SubmitButton disabled={saving || !count}>
+                Import {count || ""} issue{count === 1 ? "" : "s"}
+              </form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>

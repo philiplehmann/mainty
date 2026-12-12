@@ -1,28 +1,38 @@
 import { useState } from "react";
-import { AMOUNT_PATTERN, claimedCents } from "../../shared/currency";
+import type {
+  ExpenseChangeRequest,
+  ExpenseDecision,
+} from "../../shared/api/expenses";
+import { claimedCents } from "../../shared/currency";
 import type {
   Expense,
   ExpenseRepayment,
   ExpenseRequestKind,
 } from "../../shared/types";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { formatMoney } from "../org/format";
-import {
-  Badge,
-  Button,
-  Field,
-  FormActions,
-  FormError,
-  FormGrid,
-  Input,
-  Modal,
-  Notice,
-  Textarea,
-} from "./ui";
+import { Badge, Button, FormActions, FormGrid, Modal, Notice } from "./ui";
 
 /**
  * Requests to remove an approved expense or lower a reimbursed one, and what
  * is owed back once such a request is accepted.
  */
+
+interface ChangeRequestFormValues {
+  amount: string;
+  reason: string;
+}
+
+function changeRequestFromForm(
+  kind: ExpenseRequestKind,
+  values: ChangeRequestFormValues,
+): ExpenseChangeRequest {
+  return {
+    kind,
+    amount: kind === "reduce" ? values.amount.trim() : undefined,
+    reason: values.reason.trim(),
+  };
+}
 
 /** The dialog a person fills in to ask for a removal or a lower amount. */
 export function ChangeRequestDialog({
@@ -37,11 +47,34 @@ export function ChangeRequestDialog({
   saving: boolean;
   onCancel: () => void;
   onSubmit: (
-    body: { kind: ExpenseRequestKind; amount?: string; reason: string },
+    body: ExpenseChangeRequest,
     onError: (message: string) => void,
   ) => void;
 }) {
   const [error, setError] = useState("");
+  const form = useAppForm({
+    defaultValues: { amount: "", reason: "" } as ChangeRequestFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.ExpenseModel.changeRequest,
+        (values: ChangeRequestFormValues) =>
+          changeRequestFromForm(kind, values),
+        {
+          check: (values) => ({
+            amount:
+              kind === "reduce" && !values.amount.trim()
+                ? "Enter the lower amount you're asking for."
+                : undefined,
+          }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onSubmit(changeRequestFromForm(kind, value), setError);
+    },
+  });
   const claimed = formatMoney(
     claimedCents(expense.amountCents, expense.repayments),
     expense.currency,
@@ -58,22 +91,8 @@ export function ChangeRequestDialog({
         aria-label={
           kind === "remove" ? "Request removal" : "Request a lower amount"
         }
-        onSubmit={(event) => {
-          event.preventDefault();
-          setError("");
-          const data = new FormData(event.currentTarget);
-          onSubmit(
-            {
-              kind,
-              amount:
-                kind === "reduce"
-                  ? String(data.get("amount") ?? "")
-                  : undefined,
-              reason: String(data.get("reason") ?? "").trim(),
-            },
-            setError,
-          );
-        }}
+        noValidate
+        onSubmit={submitForm(form)}
       >
         <FormGrid>
           <Notice tone="warning">
@@ -82,30 +101,36 @@ export function ChangeRequestDialog({
               : "This expense is approved. It stays payable until an administrator accepts your request, which removes it."}
           </Notice>
           {kind === "reduce" && (
-            <Field label={`New amount (${expense.currency})`}>
-              <Input
-                name="amount"
-                required
-                inputMode="decimal"
-                pattern={AMOUNT_PATTERN}
-                placeholder="0.00"
-              />
-            </Field>
+            <form.AppField name="amount">
+              {(field) => (
+                <field.TextField
+                  label={`New amount (${expense.currency})`}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                />
+              )}
+            </form.AppField>
           )}
-          <Field label="Reason">
-            <Textarea name="reason" required maxLength={500} rows={3} />
-          </Field>
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              Send request
-            </Button>
-          </FormActions>
+          <form.AppField name="reason">
+            {(field) => <field.TextareaField label="Reason" rows={3} />}
+          </form.AppField>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <form.SubmitButton disabled={saving}>
+                Send request
+              </form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>
   );
+}
+
+function declineFromForm(values: { note: string }): ExpenseDecision {
+  return { accept: false, note: values.note.trim() };
 }
 
 /** An administrator declines a request, saying why. */
@@ -118,9 +143,33 @@ export function DeclineRequestDialog({
   expense: Expense;
   saving: boolean;
   onCancel: () => void;
-  onDecline: (note: string, onError: (message: string) => void) => void;
+  onDecline: (
+    decision: ExpenseDecision,
+    onError: (message: string) => void,
+  ) => void;
 }) {
   const [error, setError] = useState("");
+  const form = useAppForm({
+    defaultValues: { note: "" },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.ExpenseModel.decision,
+        declineFromForm,
+        {
+          check: (values) => ({
+            note: values.note.trim()
+              ? undefined
+              : "Say why the request is declined.",
+          }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onDecline(declineFromForm(value), setError);
+    },
+  });
   return (
     <Modal
       title="Decline request"
@@ -128,28 +177,20 @@ export function DeclineRequestDialog({
       description={`${formatMoney(expense.amountCents, expense.currency)} · ${expense.changeRequest?.reason ?? ""}`}
       onClose={onCancel}
     >
-      <form
-        aria-label="Decline request"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setError("");
-          onDecline(
-            String(new FormData(event.currentTarget).get("note") ?? "").trim(),
-            setError,
-          );
-        }}
-      >
+      <form aria-label="Decline request" noValidate onSubmit={submitForm(form)}>
         <FormGrid>
-          <Field label="Reason">
-            <Textarea name="note" required maxLength={500} rows={3} />
-          </Field>
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="danger" type="submit" disabled={saving}>
-              Decline request
-            </Button>
-          </FormActions>
+          <form.AppField name="note">
+            {(field) => <field.TextareaField label="Reason" rows={3} />}
+          </form.AppField>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <Button variant="danger" type="submit" disabled={saving}>
+                Decline request
+              </Button>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>

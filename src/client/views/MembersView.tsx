@@ -5,15 +5,15 @@ import {
   describeSchedule,
   weeklySchedule,
 } from "../../shared/availability";
+import { isEmail } from "../../shared/email";
+import type { MaintenanceState } from "../../shared/types";
 import {
   Avatar,
   Badge,
-  Button,
   CardGrid,
   CardLink,
   Checkbox,
   EmptyState,
-  FormError,
   Icon,
   Input,
   ListFilter,
@@ -23,13 +23,35 @@ import {
   Stack,
 } from "../components/ui";
 import { avatarUrl } from "../lib/api";
-import { optionalText } from "../lib/form";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { useDirtyForm } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { useOrg } from "../org/context";
 import { formatAmount, idFor, roleLabels } from "../org/format";
 
 const route = getRouteApi("/o/$slug/members/");
+
+type Member = MaintenanceState["team"][number];
+
+interface NewMemberValues {
+  name: string;
+  email: string;
+}
+
+/** A new member with the default Monday–Friday schedule. */
+function newMember(id: string, values: NewMemberValues): Member {
+  return {
+    id,
+    name: values.name.trim(),
+    email: values.email.trim() || null,
+    accountLinked: false,
+    role: "member",
+    active: true,
+    schedule: weeklySchedule(),
+    weeklyHours: null,
+    vacationDays: null,
+  };
+}
 
 /** The roster: everyone in the organization, with a link to their page. */
 export function MembersView() {
@@ -39,6 +61,43 @@ export function MembersView() {
   const setSearch = route.useNavigate();
   const addForm = useDirtyForm();
   const [addError, setAddError] = useState("");
+  const [newId, setNewId] = useState(() => idFor("member"));
+  const form = useAppForm({
+    defaultValues: { name: "", email: "" } as NewMemberValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.StateModel.state.properties.team.items,
+        (values: NewMemberValues) => newMember(newId, values),
+        {
+          fields: { name: "", email: "" },
+          check: ({ email }) =>
+            email.trim() && !isEmail(email.trim())
+              ? { "": "The email is invalid." }
+              : {},
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: async ({ value, formApi }) => {
+      setAddError("");
+      const person = newMember(newId, value);
+      const draft = structuredClone(state);
+      draft.team.push(person);
+      const saved = await save(
+        draft,
+        `${person.name} added to the team with a Mon–Fri schedule.`,
+        { onError: setAddError },
+      );
+      if (!saved) return;
+      formApi.reset();
+      addForm.reset();
+      setNewId(idFor("member"));
+      void navigate({
+        to: "/o/$slug/members/$memberId",
+        params: { slug: org, memberId: person.id },
+      });
+    },
+  });
   const showInactive = search.inactive ?? true;
   const setShowInactive = (value: boolean) =>
     void setSearch({
@@ -86,69 +145,48 @@ export function MembersView() {
             <form
               className="flex flex-wrap gap-2"
               {...addForm.formProps}
-              onSubmit={(event) => {
-                event.preventDefault();
-                setAddError("");
-                const form = event.currentTarget;
-                const data = new FormData(form);
-                const name = data.get("name")?.toString().trim() ?? "";
-                if (!name) return;
-                const id = idFor("member");
-                const draft = structuredClone(state);
-                draft.team.push({
-                  id,
-                  name,
-                  email: optionalText(data, "email"),
-                  accountLinked: false,
-                  role: "member",
-                  active: true,
-                  schedule: weeklySchedule(),
-                  weeklyHours: null,
-                  vacationDays: null,
-                });
-                void save(
-                  draft,
-                  `${name} added to the team with a Mon–Fri schedule.`,
-                  { onError: setAddError },
-                ).then((saved) => {
-                  if (!saved) return;
-                  form.reset();
-                  addForm.reset();
-                  void navigate({
-                    to: "/o/$slug/members/$memberId",
-                    params: { slug: org, memberId: id },
-                  });
-                });
-              }}
+              noValidate
+              onSubmit={submitForm(form)}
             >
-              <Input
-                name="name"
-                required
-                maxLength={80}
-                placeholder="Name"
-                aria-label="New member name"
-                className="min-w-48 flex-1 basis-48"
-              />
-              <Input
-                name="email"
-                type="email"
-                placeholder="Email for account link"
-                aria-label="New member email"
-                className="min-w-48 flex-1 basis-48"
-              />
-              <Button
-                variant="primary"
-                type="submit"
-                icon="plus"
-                disabled={saving}
-              >
-                Add member
-              </Button>
-              {addError && (
-                <div className="basis-full">
-                  <FormError>{addError}</FormError>
+              <form.Field name="name">
+                {(field) => (
+                  <Input
+                    name={field.name}
+                    value={field.state.value}
+                    onChange={(event) =>
+                      field.handleChange(event.currentTarget.value)
+                    }
+                    onBlur={field.handleBlur}
+                    placeholder="Name"
+                    aria-label="New member name"
+                    className="min-w-48 flex-1 basis-48"
+                  />
+                )}
+              </form.Field>
+              <form.Field name="email">
+                {(field) => (
+                  <Input
+                    name={field.name}
+                    type="email"
+                    value={field.state.value}
+                    onChange={(event) =>
+                      field.handleChange(event.currentTarget.value)
+                    }
+                    onBlur={field.handleBlur}
+                    placeholder="Email for account link"
+                    aria-label="New member email"
+                    className="min-w-48 flex-1 basis-48"
+                  />
+                )}
+              </form.Field>
+              <form.AppForm>
+                <form.SubmitButton icon="plus" disabled={saving}>
+                  Add member
+                </form.SubmitButton>
+                <div className="basis-full empty:hidden">
+                  <form.FormErrors error={addError} />
                 </div>
-              )}
+              </form.AppForm>
             </form>
           </Panel>
         )}

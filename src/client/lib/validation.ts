@@ -48,6 +48,10 @@ const knownLabels: Record<string, string> = {
   baseUrl: "The address",
   datevConsultant: "The DATEV consultant number",
   datevClient: "The DATEV client number",
+  intervalWeeks: "The repeat interval",
+  currencies: "The list of currencies",
+  body: "The message",
+  issues: "The list of issues",
 };
 
 /** "startDate" → "The start date"; a trailing "Id" is dropped. */

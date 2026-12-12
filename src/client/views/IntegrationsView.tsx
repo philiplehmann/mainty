@@ -1,17 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
+import type { IntegrationConnect } from "../../shared/api/integrations";
 import { providerLabels } from "../../shared/issues";
 import type { Integration, IssueProvider } from "../../shared/types";
 import {
   Button,
   DetailList,
   EmptyState,
-  Field,
   FormActions,
-  FormError,
   FormGrid,
   Hint,
-  Input,
   Notice,
   PageHeader,
   Panel,
@@ -22,7 +20,7 @@ import {
   disconnectIntegration,
   fetchIntegrations,
 } from "../lib/api";
-import { formText } from "../lib/form";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { keys } from "../lib/queries";
 import { useAction } from "../lib/use-action";
 import { errorMessage, type ViewProps } from "./shared";
@@ -53,6 +51,165 @@ function Code({ children }: { children: string }) {
   );
 }
 
+type Connect = (
+  input: IntegrationConnect,
+  onError: (message: string) => void,
+) => Promise<boolean>;
+
+interface ConnectionFormValues {
+  baseUrl: string;
+  email: string;
+  token: string;
+  timeZone: string;
+}
+
+function connectionFromForm(
+  provider: IssueProvider,
+  values: ConnectionFormValues,
+): IntegrationConnect {
+  return {
+    token: values.token.trim(),
+    timeZone: provider === "jira" ? values.timeZone.trim() : browserTimeZone(),
+    ...(provider === "jira"
+      ? { baseUrl: values.baseUrl.trim(), email: values.email.trim() }
+      : {}),
+  };
+}
+
+function connectionErrors(
+  provider: IssueProvider,
+  connected: boolean,
+  values: ConnectionFormValues,
+) {
+  const baseUrl = values.baseUrl.trim();
+  const email = values.email.trim();
+  return {
+    token:
+      connected || values.token.trim()
+        ? undefined
+        : provider === "github"
+          ? "The access token is required."
+          : "The API token is required.",
+    ...(provider === "jira"
+      ? {
+          baseUrl: !baseUrl
+            ? "The Jira site is required."
+            : URL.canParse(baseUrl)
+              ? undefined
+              : "Enter the site's address, like https://your-site.atlassian.net.",
+          email: !email
+            ? "The account email is required."
+            : email.includes("@")
+              ? undefined
+              : "Enter the account's email address.",
+        }
+      : {}),
+  };
+}
+
+/** Connects the tracker, or updates the connection's settings. */
+function ConnectionForm({
+  provider,
+  integration,
+  busy,
+  onConnect,
+}: {
+  provider: IssueProvider;
+  integration: Integration | undefined;
+  busy: boolean;
+  onConnect: Connect;
+}) {
+  const name = providerLabels[provider];
+  const [error, setError] = useState("");
+  const form = useAppForm({
+    defaultValues: {
+      baseUrl: integration?.baseUrl ?? "",
+      email: integration?.email ?? "",
+      token: "",
+      timeZone: integration?.timeZone ?? browserTimeZone(),
+    } as ConnectionFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.IntegrationModel.connect,
+        (values: ConnectionFormValues) => connectionFromForm(provider, values),
+        {
+          check: (values) =>
+            connectionErrors(provider, Boolean(integration), values),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: async ({ value }) => {
+      setError("");
+      if (await onConnect(connectionFromForm(provider, value), setError))
+        form.reset();
+    },
+  });
+  return (
+    <form
+      aria-label={integration ? `Update ${name}` : `Connect ${name}`}
+      noValidate
+      onSubmit={submitForm(form)}
+    >
+      <FormGrid columns={2}>
+        {provider === "jira" && (
+          <>
+            <form.AppField name="baseUrl">
+              {(field) => (
+                <field.TextField
+                  label="Jira site"
+                  type="url"
+                  placeholder="https://your-site.atlassian.net"
+                />
+              )}
+            </form.AppField>
+            <form.AppField name="email">
+              {(field) => (
+                <field.TextField label="Account email" type="email" />
+              )}
+            </form.AppField>
+          </>
+        )}
+        <form.AppField name="token">
+          {(field) => (
+            <field.TextField
+              label={provider === "github" ? "Access token" : "API token"}
+              wide={provider === "github"}
+              hint={
+                integration
+                  ? "Leave empty to keep the current token."
+                  : provider === "github"
+                    ? "A fine-grained token with read access to issues."
+                    : "Create one at id.atlassian.com → Security → API tokens. Worklogs are written as this account."
+              }
+              type="password"
+              autoComplete="off"
+            />
+          )}
+        </form.AppField>
+        {provider === "jira" && (
+          <form.AppField name="timeZone">
+            {(field) => (
+              <field.TextField
+                label="Time zone"
+                hint="Time entries are local times; worklogs start in this zone."
+              />
+            )}
+          </form.AppField>
+        )}
+        <form.AppForm>
+          <form.FormErrors error={error} />
+          <FormActions>
+            <form.SubmitButton disabled={busy}>
+              {integration ? `Update ${name}` : `Connect ${name}`}
+            </form.SubmitButton>
+          </FormActions>
+        </form.AppForm>
+      </FormGrid>
+    </form>
+  );
+}
+
 function ConnectionPanel({
   provider,
   integration,
@@ -63,38 +220,10 @@ function ConnectionPanel({
   provider: IssueProvider;
   integration: Integration | undefined;
   busy: boolean;
-  onConnect: (
-    input: {
-      token: string;
-      baseUrl?: string;
-      email?: string;
-      timeZone: string;
-    },
-    onError: (message: string) => void,
-  ) => Promise<boolean>;
+  onConnect: Connect;
   onDisconnect: () => void;
 }) {
   const name = providerLabels[provider];
-  const [error, setError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    setError("");
-    void onConnect(
-      {
-        token: formText(data, "token"),
-        timeZone: formText(data, "timeZone") || browserTimeZone(),
-        ...(provider === "jira"
-          ? {
-              baseUrl: formText(data, "baseUrl"),
-              email: formText(data, "email"),
-            }
-          : {}),
-      },
-      setError,
-    ).then((saved) => saved && form.reset());
-  }
   return (
     <Panel
       title={name}
@@ -152,7 +281,7 @@ function ConnectionPanel({
             <Hint>{setup[provider]}</Hint>
           </>
         )}
-        <form
+        <ConnectionForm
           key={
             integration
               ? [integration.account, integration.baseUrl, integration.email]
@@ -160,69 +289,11 @@ function ConnectionPanel({
                   .join("|")
               : "new"
           }
-          aria-label={integration ? `Update ${name}` : `Connect ${name}`}
-          onSubmit={submit}
-        >
-          <FormGrid columns={2}>
-            {provider === "jira" && (
-              <>
-                <Field label="Jira site">
-                  <Input
-                    name="baseUrl"
-                    type="url"
-                    required
-                    placeholder="https://your-site.atlassian.net"
-                    defaultValue={integration?.baseUrl ?? ""}
-                  />
-                </Field>
-                <Field label="Account email">
-                  <Input
-                    name="email"
-                    type="email"
-                    required
-                    defaultValue={integration?.email ?? ""}
-                  />
-                </Field>
-              </>
-            )}
-            <Field
-              label={provider === "github" ? "Access token" : "API token"}
-              wide={provider === "github"}
-              hint={
-                integration
-                  ? "Leave empty to keep the current token."
-                  : provider === "github"
-                    ? "A fine-grained token with read access to issues."
-                    : "Create one at id.atlassian.com → Security → API tokens. Worklogs are written as this account."
-              }
-            >
-              <Input
-                name="token"
-                type="password"
-                autoComplete="off"
-                required={!integration}
-              />
-            </Field>
-            {provider === "jira" && (
-              <Field
-                label="Time zone"
-                hint="Time entries are local times; worklogs start in this zone."
-              >
-                <Input
-                  name="timeZone"
-                  required
-                  defaultValue={integration?.timeZone ?? browserTimeZone()}
-                />
-              </Field>
-            )}
-            {error && <FormError>{error}</FormError>}
-            <FormActions>
-              <Button variant="primary" type="submit" disabled={busy}>
-                {integration ? `Update ${name}` : `Connect ${name}`}
-              </Button>
-            </FormActions>
-          </FormGrid>
-        </form>
+          provider={provider}
+          integration={integration}
+          busy={busy}
+          onConnect={onConnect}
+        />
       </Stack>
     </Panel>
   );

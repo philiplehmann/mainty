@@ -1,6 +1,8 @@
+import { useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import type { TimerStart, TimerStop } from "../../shared/api/time";
 import {
   addDaysISO,
   addMonthsISO,
@@ -23,7 +25,6 @@ import {
   ExternalLink,
   Field,
   FormActions,
-  FormError,
   FormGrid,
   formatDate,
   IconButton,
@@ -40,7 +41,6 @@ import {
   Stat,
   StatGrid,
   Table,
-  Textarea,
   Toolbar,
   ToolbarField,
 } from "../components/ui";
@@ -51,6 +51,7 @@ import {
   startTimer,
   stopTimer,
 } from "../lib/api";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { downloadCsv } from "../lib/csv";
 import { keys } from "../lib/queries";
 import { useAction } from "../lib/use-action";
@@ -171,6 +172,46 @@ function BookingSelects({
   );
 }
 
+interface EntryFormValues {
+  memberId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  comment: string;
+  booking: Booking;
+}
+
+function entryFromForm(
+  entry: TimeEntry,
+  running: boolean,
+  values: EntryFormValues,
+): TimeEntry {
+  return {
+    ...entry,
+    memberId: values.memberId,
+    date: values.date,
+    startTime: values.startTime,
+    endTime: running ? null : values.endTime,
+    comment: values.comment.trim(),
+    ...values.booking,
+  };
+}
+
+function entryErrors(running: boolean, values: EntryFormValues) {
+  const { date, startTime, endTime } = values;
+  return {
+    date: date ? undefined : "The date is required.",
+    startTime: startTime ? undefined : "The start time is required.",
+    endTime: running
+      ? undefined
+      : !endTime
+        ? "The end time is required."
+        : startTime && endTime <= startTime
+          ? "The end time must be after the start time."
+          : undefined,
+  };
+}
+
 function EntryEditor({
   entry,
   members,
@@ -189,34 +230,35 @@ function EntryEditor({
   onSave: (entry: TimeEntry, onError: (message: string) => void) => void;
 }) {
   const running = entry.endTime === null && entry.startTime !== "";
-  const [booking, setBooking] = useState<Booking>({
-    projectId: entry.projectId,
-    taskId: entry.taskId,
-  });
+  // A new entry gets its ID here, so the schema check sees a complete entry.
+  const [id] = useState(() => entry.id || `time-${crypto.randomUUID()}`);
   const [error, setError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    const data = new FormData(event.currentTarget);
-    const startTime = String(data.get("startTime"));
-    const endTime = running ? null : String(data.get("endTime"));
-    if (endTime !== null && endTime <= startTime) {
-      setError("The end time must be after the start time.");
-      return;
-    }
-    onSave(
-      {
-        ...entry,
-        memberId: String(data.get("memberId") ?? entry.memberId),
-        date: String(data.get("date")),
-        startTime,
-        endTime,
-        comment: String(data.get("comment") ?? "").trim(),
-        ...booking,
-      },
-      setError,
-    );
-  }
+  const form = useAppForm({
+    defaultValues: {
+      memberId: entry.memberId,
+      date: entry.date,
+      startTime: entry.startTime,
+      endTime: entry.endTime ?? "",
+      comment: entry.comment,
+      booking: { projectId: entry.projectId, taskId: entry.taskId },
+    } as EntryFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.TimeModel.entry,
+        (values: EntryFormValues) =>
+          entryFromForm({ ...entry, id }, running, values),
+        {
+          fields: { projectId: "booking", taskId: "booking" },
+          check: (values) => entryErrors(running, values),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onSave(entryFromForm({ ...entry, id }, running, value), setError);
+    },
+  });
   return (
     <Modal
       title={entry.startTime ? "Edit time" : "Add time"}
@@ -228,67 +270,225 @@ function EntryEditor({
       }
       onClose={onCancel}
     >
-      <form onSubmit={submit}>
+      <form noValidate onSubmit={submitForm(form)}>
         <FormGrid columns={2}>
           {canChooseMember && (
-            <Field label="Person" wide>
-              <Select name="memberId" defaultValue={entry.memberId}>
-                {members.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            <form.AppField name="memberId">
+              {(field) => (
+                <field.SelectField label="Person" wide>
+                  {members.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.name}
+                    </option>
+                  ))}
+                </field.SelectField>
+              )}
+            </form.AppField>
           )}
-          <Field label="Date" wide>
-            <Input name="date" type="date" required defaultValue={entry.date} />
-          </Field>
-          <Field label="Start">
-            <Input
-              name="startTime"
-              type="time"
-              required
-              defaultValue={entry.startTime}
-            />
-          </Field>
+          <form.AppField name="date">
+            {(field) => <field.TextField label="Date" type="date" wide />}
+          </form.AppField>
+          <form.AppField name="startTime">
+            {(field) => <field.TextField label="Start" type="time" />}
+          </form.AppField>
           {!running && (
-            <Field label="End">
-              <Input
-                name="endTime"
-                type="time"
-                required
-                defaultValue={entry.endTime ?? ""}
-              />
-            </Field>
+            <form.AppField name="endTime">
+              {(field) => <field.TextField label="End" type="time" />}
+            </form.AppField>
           )}
           {catalog && catalog.projects.length > 0 && (
-            <BookingSelects
-              catalog={catalog}
-              value={booking}
-              keep={entry}
-              labelled
-              onChange={setBooking}
-            />
+            <form.Field name="booking">
+              {(field) => (
+                <BookingSelects
+                  catalog={catalog}
+                  value={field.state.value}
+                  keep={entry}
+                  labelled
+                  onChange={(value) => field.handleChange(value)}
+                />
+              )}
+            </form.Field>
           )}
-          <Field label="What was done (optional)" wide>
-            <Textarea
-              name="comment"
-              maxLength={500}
-              rows={3}
-              defaultValue={entry.comment}
-            />
-          </Field>
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              Save time
-            </Button>
-          </FormActions>
+          <form.AppField name="comment">
+            {(field) => (
+              <field.TextareaField
+                label="What was done (optional)"
+                wide
+                rows={3}
+              />
+            )}
+          </form.AppField>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <form.SubmitButton disabled={saving}>Save time</form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>
+  );
+}
+
+function stopErrors(running: TimeEntry, { date, time }: TimerStop) {
+  const now = localNow();
+  return {
+    date: !date
+      ? "The end date is required."
+      : date < running.date
+        ? "The end date cannot be before the timer started."
+        : date > addDaysISO(running.date, 1)
+          ? "The end date can be at most one day after the start."
+          : undefined,
+    time: !time
+      ? "The end time is required."
+      : `${date}T${time}` > `${now.date}T${now.time}`
+        ? "The end time cannot be in the future."
+        : undefined,
+  };
+}
+
+/** Sets when a long-running timer ended. */
+function TimerEndEditor({
+  running,
+  initial,
+  saving,
+  onCancel,
+  onSave,
+}: {
+  running: TimeEntry;
+  initial: TimerStop;
+  saving: boolean;
+  onCancel: () => void;
+  onSave: (stop: TimerStop, onError: (message: string) => void) => void;
+}) {
+  const [error, setError] = useState("");
+  const form = useAppForm({
+    defaultValues: initial,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.TimeModel.stop,
+        (values: TimerStop) => values,
+        { check: (values) => stopErrors(running, values) },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onSave(value, setError);
+    },
+  });
+  const discards = useStore(
+    form.store,
+    ({ values }) =>
+      values.date === running.date && values.time === running.startTime,
+  );
+  return (
+    <Modal
+      title="Review timer end"
+      eyebrow="Time tracking"
+      description="Choose when you finished. Overnight work is split at midnight. For longer periods, save this shift and add other days separately."
+      onClose={onCancel}
+    >
+      <form noValidate onSubmit={submitForm(form)}>
+        <FormGrid>
+          <form.AppField name="date">
+            {(field) => <field.TextField label="End date" type="date" />}
+          </form.AppField>
+          <form.AppField name="time">
+            {(field) => <field.TextField label="End time" type="time" />}
+          </form.AppField>
+        </FormGrid>
+        {discards && (
+          <Notice>Stopping at the start time discards this entry.</Notice>
+        )}
+        <form.AppForm>
+          <form.FormErrors error={error} />
+          <FormActions>
+            <Button onClick={onCancel}>Cancel</Button>
+            <form.SubmitButton disabled={saving}>
+              Save end time
+            </form.SubmitButton>
+          </FormActions>
+        </form.AppForm>
+      </form>
+    </Modal>
+  );
+}
+
+interface TimerStartValues {
+  comment: string;
+  booking: Booking;
+}
+
+function timerStartFromForm(values: TimerStartValues): TimerStart {
+  return { ...localNow(), comment: values.comment.trim(), ...values.booking };
+}
+
+/** The comment and booking a new timer starts with. */
+function TimerStartForm({
+  catalog,
+  busy,
+  onStart,
+}: {
+  catalog: ProjectCatalog | undefined;
+  busy: boolean;
+  onStart: (input: TimerStart) => Promise<boolean>;
+}) {
+  const form = useAppForm({
+    defaultValues: { comment: "", booking: noBooking } as TimerStartValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.TimeModel.start,
+        timerStartFromForm,
+        // The bar has no room under the field; show it on the form's line.
+        { fields: { comment: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: async ({ value }) => {
+      if (await onStart(timerStartFromForm(value))) form.reset();
+    },
+  });
+  return (
+    <form
+      className="flex flex-1 flex-wrap items-center justify-end gap-2"
+      noValidate
+      onSubmit={submitForm(form)}
+    >
+      <form.Field name="comment">
+        {(field) => (
+          <Input
+            name="comment"
+            value={field.state.value}
+            onChange={(event) => field.handleChange(event.currentTarget.value)}
+            onBlur={field.handleBlur}
+            aria-label="What are you working on? (optional)"
+            placeholder="What are you working on? (optional)"
+            className="min-w-[220px] flex-1 basis-56"
+          />
+        )}
+      </form.Field>
+      {catalog?.projects.length ? (
+        <form.Field name="booking">
+          {(field) => (
+            <BookingSelects
+              catalog={catalog}
+              value={field.state.value}
+              labelled={false}
+              onChange={(value) => field.handleChange(value)}
+            />
+          )}
+        </form.Field>
+      ) : null}
+      <form.AppForm>
+        <form.SubmitButton icon="timer" disabled={busy}>
+          Start timer
+        </form.SubmitButton>
+        <form.FormErrors />
+      </form.AppForm>
+    </form>
   );
 }
 
@@ -404,9 +604,6 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   const [stopAt, setStopAt] = useState<{ date: string; time: string } | null>(
     null,
   );
-  const [stopError, setStopError] = useState("");
-  const [comment, setComment] = useState("");
-  const [booking, setBooking] = useState<Booking>(noBooking);
   // Without the projects feature, time isn't booked to projects.
   const catalog = useProjects(org, viewer.features.includes("projects")).data;
   const hasProjects = Boolean(catalog?.projects.length);
@@ -551,69 +748,19 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           </Notice>
         )}
       {stopAt && running && (
-        <Modal
-          title="Review timer end"
-          eyebrow="Time tracking"
-          description="Choose when you finished. Overnight work is split at midnight. For longer periods, save this shift and add other days separately."
-          onClose={() => setStopAt(null)}
-        >
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              setStopError("");
-              if (
-                `${stopAt.date}T${stopAt.time}` >
-                `${localNow().date}T${localNow().time}`
-              ) {
-                setStopError("The end time cannot be in the future.");
-                return;
-              }
-              void act(
-                () => stopTimer(org, stopAt),
-                "Timer stopped.",
-                setStopError,
-              ).then((saved) => {
-                if (saved) setStopAt(null);
-              });
-            }}
-          >
-            <FormGrid>
-              <Field label="End date">
-                <Input
-                  type="date"
-                  required
-                  min={running.date}
-                  max={[addDaysISO(running.date, 1), today].sort()[0]}
-                  value={stopAt.date}
-                  onChange={(event) =>
-                    setStopAt({ ...stopAt, date: event.currentTarget.value })
-                  }
-                />
-              </Field>
-              <Field label="End time">
-                <Input
-                  type="time"
-                  required
-                  value={stopAt.time}
-                  onChange={(event) =>
-                    setStopAt({ ...stopAt, time: event.currentTarget.value })
-                  }
-                />
-              </Field>
-            </FormGrid>
-            {stopAt.date === running.date &&
-              stopAt.time === running.startTime && (
-                <Notice>Stopping at the start time discards this entry.</Notice>
-              )}
-            {stopError && <FormError>{stopError}</FormError>}
-            <FormActions>
-              <Button onClick={() => setStopAt(null)}>Cancel</Button>
-              <Button type="submit" variant="primary" disabled={busy}>
-                Save end time
-              </Button>
-            </FormActions>
-          </form>
-        </Modal>
+        <TimerEndEditor
+          running={running}
+          initial={stopAt}
+          saving={busy}
+          onCancel={() => setStopAt(null)}
+          onSave={(stop, onError) =>
+            void act(
+              () => stopTimer(org, stop),
+              "Timer stopped.",
+              onError,
+            ).then((saved) => saved && setStopAt(null))
+          }
+        />
       )}
       <Stack>
         <Panel
@@ -666,50 +813,13 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                 </Button>
               </div>
             ) : (
-              <form
-                className="flex flex-1 flex-wrap items-center justify-end gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void act(
-                    () =>
-                      startTimer(org, {
-                        ...localNow(),
-                        comment: comment.trim(),
-                        ...booking,
-                      }),
-                    "Timer started.",
-                  ).then((started) => {
-                    if (!started) return;
-                    setComment("");
-                    setBooking(noBooking);
-                  });
-                }}
-              >
-                <Input
-                  value={comment}
-                  onChange={(event) => setComment(event.currentTarget.value)}
-                  maxLength={500}
-                  aria-label="What are you working on? (optional)"
-                  placeholder="What are you working on? (optional)"
-                  className="min-w-[220px] flex-1 basis-56"
-                />
-                {catalog && hasProjects && (
-                  <BookingSelects
-                    catalog={catalog}
-                    value={booking}
-                    labelled={false}
-                    onChange={setBooking}
-                  />
-                )}
-                <Button
-                  variant="primary"
-                  icon="timer"
-                  type="submit"
-                  disabled={busy}
-                >
-                  Start timer
-                </Button>
-              </form>
+              <TimerStartForm
+                catalog={catalog}
+                busy={busy}
+                onStart={(input) =>
+                  act(() => startTimer(org, input), "Timer started.")
+                }
+              />
             )}
           </div>
         </Panel>
@@ -1027,14 +1137,9 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           saving={busy}
           onCancel={() => setEditing(null)}
           onSave={(entry, onError) => {
-            const isNew = !entry.id;
+            const isNew = !editing.id;
             void act(
-              () =>
-                saveTimeEntry(
-                  org,
-                  { ...entry, id: entry.id || `time-${crypto.randomUUID()}` },
-                  isNew,
-                ),
+              () => saveTimeEntry(org, entry, isNew),
               isNew ? "Time added." : "Time updated.",
               onError,
             ).then((saved) => saved && setEditing(null));

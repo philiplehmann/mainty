@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import type { FormEvent } from "react";
 import { useState } from "react";
 import type { MaintenanceState } from "../../shared/types";
 import { PeoplePicker } from "../components/people-picker";
@@ -9,18 +8,15 @@ import {
   Card,
   CardGrid,
   CardHeader,
-  Checkbox,
   EmptyState,
-  Field,
   FieldGroup,
   FormActions,
-  FormError,
   FormGrid,
   IconButton,
-  Input,
   Modal,
   PageHeader,
 } from "../components/ui";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { useOrg } from "../org/context";
 import { idFor, memberName } from "../org/format";
 
@@ -113,6 +109,29 @@ function MemberChip({ id, state }: { id: string; state: MaintenanceState }) {
   );
 }
 
+interface TeamFormValues {
+  name: string;
+  shareAbsences: boolean;
+  memberIds: string[];
+}
+
+/** The team with its members in roster order. */
+function teamFromForm(
+  state: MaintenanceState,
+  id: string,
+  values: TeamFormValues,
+): Team {
+  const selected = new Set(values.memberIds);
+  return {
+    id,
+    name: values.name.trim(),
+    shareAbsences: values.shareAbsences,
+    memberIds: state.team
+      .map((person) => person.id)
+      .filter((memberId) => selected.has(memberId)),
+  };
+}
+
 function TeamEditor({
   state,
   team,
@@ -121,37 +140,36 @@ function TeamEditor({
   onSave,
 }: {
   state: MaintenanceState;
-  team?: MaintenanceState["teams"][number];
+  team?: Team;
   saving: boolean;
   onCancel: () => void;
-  onSave: (
-    team: MaintenanceState["teams"][number],
-    onError: (message: string) => void,
-  ) => void;
+  onSave: (team: Team, onError: (message: string) => void) => void;
 }) {
   const [error, setError] = useState("");
-  const [memberIds, setMemberIds] = useState(team?.memberIds ?? []);
+  const [id] = useState(() => team?.id ?? idFor("team"));
   // Keep inactive people who are already in the team so saving doesn't drop them silently.
   const candidates = state.team.filter(
     (person) => person.active || team?.memberIds.includes(person.id),
   );
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    const formData = new FormData(event.currentTarget);
-    const selected = new Set(memberIds);
-    onSave(
-      {
-        id: team?.id ?? idFor("team"),
-        name: String(formData.get("name") ?? "").trim(),
-        shareAbsences: formData.get("shareAbsences") === "on",
-        memberIds: state.team
-          .map((person) => person.id)
-          .filter((id) => selected.has(id)),
-      },
-      setError,
-    );
-  }
+  const form = useAppForm({
+    defaultValues: {
+      name: team?.name ?? "",
+      shareAbsences: team?.shareAbsences ?? true,
+      memberIds: team?.memberIds ?? [],
+    } as TeamFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.StateModel.state.properties.teams.items,
+        (values: TeamFormValues) => teamFromForm(state, id, values),
+        { fields: { memberIds: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setError("");
+      onSave(teamFromForm(state, id, value), setError);
+    },
+  });
   return (
     <Modal
       title={team ? "Edit team" : "Create a team"}
@@ -159,37 +177,38 @@ function TeamEditor({
       description="When sharing is on, team members see each other's absences in their calendar subscription."
       onClose={onCancel}
     >
-      <form onSubmit={submit}>
+      <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
-          <Field label="Team name">
-            <Input
-              name="name"
-              required
-              maxLength={100}
-              defaultValue={team?.name ?? ""}
-            />
-          </Field>
+          <form.AppField name="name">
+            {(field) => <field.TextField label="Team name" />}
+          </form.AppField>
           <FieldGroup legend="Members">
-            <PeoplePicker
-              people={candidates}
-              selected={memberIds}
-              onChange={setMemberIds}
-              kept={team?.memberIds}
-            />
+            <form.Field name="memberIds">
+              {(field) => (
+                <PeoplePicker
+                  people={candidates}
+                  selected={field.state.value}
+                  onChange={(ids) => field.handleChange(ids)}
+                  kept={team?.memberIds}
+                />
+              )}
+            </form.Field>
           </FieldGroup>
-          <Checkbox
-            name="shareAbsences"
-            defaultChecked={team?.shareAbsences ?? true}
-            label="Members can see each other's absences in their calendar"
-            hint="Only the absence type is shared; notes stay private."
-          />
-          {error && <FormError>{error}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              Save team
-            </Button>
-          </FormActions>
+          <form.AppField name="shareAbsences">
+            {(field) => (
+              <field.CheckboxField
+                label="Members can see each other's absences in their calendar"
+                hint="Only the absence type is shared; notes stay private."
+              />
+            )}
+          </form.AppField>
+          <form.AppForm>
+            <form.FormErrors error={error} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <form.SubmitButton disabled={saving}>Save team</form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>

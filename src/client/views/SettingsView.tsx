@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { isAdminRole } from "../../shared/permissions";
-import { isValidSlug, SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../shared/slug";
+import { isValidSlug } from "../../shared/slug";
 import type { MaintenanceState, Viewer } from "../../shared/types";
 import { OrganizationFeaturesPanel } from "../components/features";
 import {
@@ -17,7 +17,6 @@ import {
   Columns,
   FieldWithAction,
   FormActions,
-  FormError,
   Hint,
   Icon,
   Input,
@@ -38,6 +37,7 @@ import {
   updateOrganization,
   uploadLogo,
 } from "../lib/api";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { keys } from "../lib/queries";
 import { useDirtyForm } from "../lib/unsaved";
 import { type ChangeOptions, useOrg } from "../org/context";
@@ -233,6 +233,18 @@ function LogoPanel() {
   );
 }
 
+function nameFromForm(values: { name: string }) {
+  return { name: values.name.trim() };
+}
+
+function slugFromForm(values: { slug: string }) {
+  return { slug: values.slug.trim() };
+}
+
+function transferFromForm(values: { memberId: string }) {
+  return { memberId: values.memberId };
+}
+
 /** Organization name, address, ownership and deletion; owners and admins. */
 function OrganizationPanels({
   state,
@@ -255,8 +267,8 @@ function OrganizationPanels({
   const [nameError, setNameError] = useState("");
   const [slugError, setSlugError] = useState("");
   const [transferError, setTransferError] = useState("");
-  const nameForm = useDirtyForm();
-  const slugForm = useDirtyForm();
+  const nameGuard = useDirtyForm();
+  const slugGuard = useDirtyForm();
   const isOwner = viewer.role === "owner";
   const candidates = state.team.filter(
     (person) =>
@@ -265,6 +277,82 @@ function OrganizationPanels({
   const owners = state.team
     .filter((person) => person.role === "owner")
     .map((person) => person.name);
+
+  const nameForm = useAppForm({
+    defaultValues: { name: viewer.organizationName },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.OrganizationModel.update,
+        nameFromForm,
+        { fields: { name: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setNameError("");
+      const { name } = nameFromForm(value);
+      if (name === viewer.organizationName) {
+        nameGuard.reset();
+        return;
+      }
+      // Saved or not, the field shows what was typed; only a save
+      // clears the unsaved-changes warning.
+      void onRename(name, { onError: setNameError }).then((saved) => {
+        if (!saved) return;
+        nameGuard.reset();
+        nameForm.reset({ name });
+      });
+    },
+  });
+
+  const slugForm = useAppForm({
+    defaultValues: { slug: viewer.organizationSlug },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.OrganizationModel.update,
+        slugFromForm,
+        {
+          fields: { slug: "" },
+          check: (values) => ({
+            "": isValidSlug(slugFromForm(values).slug)
+              ? undefined
+              : "Use lowercase letters, digits and single hyphens.",
+          }),
+        },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setSlugError("");
+      const { slug } = slugFromForm(value);
+      if (slug === viewer.organizationSlug) {
+        slugGuard.reset();
+        return;
+      }
+      // The page moves to the new address once it is saved.
+      slugGuard.reset();
+      void onChangeSlug(slug, { onError: setSlugError });
+    },
+  });
+
+  const transferForm = useAppForm({
+    defaultValues: { memberId: candidates[0]?.id ?? "" },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.OrganizationModel.transfer,
+        transferFromForm,
+        { fields: { memberId: "" } },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      const { memberId } = transferFromForm(value);
+      const member = candidates.find((candidate) => candidate.id === memberId);
+      setTransferError("");
+      if (member) onTransfer(member, { onError: setTransferError });
+    },
+  });
+
   return (
     <>
       <Panel
@@ -273,94 +361,71 @@ function OrganizationPanels({
       >
         <div className="grid gap-5">
           <form
-            {...nameForm.formProps}
-            onSubmit={(event) => {
-              event.preventDefault();
-              setNameError("");
-              const name = String(
-                new FormData(event.currentTarget).get("name") ?? "",
-              ).trim();
-              if (!name || name === viewer.organizationName) {
-                nameForm.reset();
-                return;
-              }
-              // Saved or not, the field shows what was typed; only a save
-              // clears the unsaved-changes warning.
-              void onRename(name, { onError: setNameError }).then(
-                (saved) => saved && nameForm.reset(),
-              );
-            }}
+            {...nameGuard.formProps}
+            noValidate
+            onSubmit={submitForm(nameForm)}
           >
-            <FieldWithAction
-              label="Organization name"
-              action={
-                <Button type="submit" disabled={saving}>
-                  Rename
-                </Button>
-              }
-            >
-              <Input
-                name="name"
-                required
-                maxLength={100}
-                defaultValue={viewer.organizationName}
-                key={viewer.organizationName}
-              />
-            </FieldWithAction>
-            {nameError && (
-              <div className="mt-2">
-                <FormError>{nameError}</FormError>
-              </div>
-            )}
+            <nameForm.Field name="name">
+              {(field) => (
+                <FieldWithAction
+                  label="Organization name"
+                  action={
+                    <Button type="submit" disabled={saving}>
+                      Rename
+                    </Button>
+                  }
+                >
+                  <Input
+                    name={field.name}
+                    value={field.state.value}
+                    onChange={(event) =>
+                      field.handleChange(event.currentTarget.value)
+                    }
+                    onBlur={field.handleBlur}
+                  />
+                </FieldWithAction>
+              )}
+            </nameForm.Field>
+            <div className="mt-2 empty:hidden">
+              <nameForm.AppForm>
+                <nameForm.FormErrors error={nameError} />
+              </nameForm.AppForm>
+            </div>
           </form>
           <form
-            {...slugForm.formProps}
-            onSubmit={(event) => {
-              event.preventDefault();
-              setSlugError("");
-              const slug = String(
-                new FormData(event.currentTarget).get("slug") ?? "",
-              ).trim();
-              if (!isValidSlug(slug)) {
-                setSlugError(
-                  "Use lowercase letters, digits and single hyphens.",
-                );
-                return;
-              }
-              if (slug === viewer.organizationSlug) {
-                slugForm.reset();
-                return;
-              }
-              // The page moves to the new address once it is saved.
-              slugForm.reset();
-              void onChangeSlug(slug, { onError: setSlugError });
-            }}
+            {...slugGuard.formProps}
+            noValidate
+            onSubmit={submitForm(slugForm)}
           >
-            <FieldWithAction
-              label="Organization web address"
-              hint="Links using the old address stop working."
-              action={
-                <Button type="submit" disabled={saving}>
-                  Change address
-                </Button>
-              }
-            >
-              <PrefixedInput
-                prefix="/o/"
-                name="slug"
-                required
-                maxLength={SLUG_MAX_LENGTH}
-                pattern={SLUG_PATTERN}
-                title="Lowercase letters, digits and single hyphens"
-                defaultValue={viewer.organizationSlug}
-                key={viewer.organizationSlug}
-              />
-            </FieldWithAction>
-            {slugError && (
-              <div className="mt-2">
-                <FormError>{slugError}</FormError>
-              </div>
-            )}
+            <slugForm.Field name="slug">
+              {(field) => (
+                <FieldWithAction
+                  label="Organization web address"
+                  hint="Links using the old address stop working."
+                  action={
+                    <Button type="submit" disabled={saving}>
+                      Change address
+                    </Button>
+                  }
+                >
+                  <PrefixedInput
+                    prefix="/o/"
+                    name={field.name}
+                    title="Lowercase letters, digits and single hyphens"
+                    value={field.state.value}
+                    onChange={(event) =>
+                      field.handleChange(event.currentTarget.value)
+                    }
+                    onBlur={field.handleBlur}
+                  />
+                </FieldWithAction>
+              )}
+            </slugForm.Field>
+            <div className="mt-2 empty:hidden">
+              <slugForm.AppForm>
+                <slugForm.FormErrors error={slugError} />
+              </slugForm.AppForm>
+            </div>
           </form>
         </div>
       </Panel>
@@ -380,47 +445,50 @@ function OrganizationPanels({
           title="Ownership"
           subtitle="The owner has every administrator right and can hand over ownership or delete the organization."
         >
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const memberId = String(
-                new FormData(event.currentTarget).get("memberId") ?? "",
-              );
-              const member = candidates.find(
-                (candidate) => candidate.id === memberId,
-              );
-              setTransferError("");
-              if (member) onTransfer(member, { onError: setTransferError });
-            }}
-          >
-            <FieldWithAction
-              label="New owner"
-              hint="You stay on as an administrator. Only active members who have signed in can become owner."
-              action={
-                <Button type="submit" disabled={saving || !candidates.length}>
-                  Transfer ownership
-                </Button>
-              }
-            >
-              <Select name="memberId" required disabled={!candidates.length}>
-                {candidates.length ? (
-                  candidates.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">
-                    No other active member has signed in yet
-                  </option>
-                )}
-              </Select>
-            </FieldWithAction>
-            {transferError && (
-              <div className="mt-2">
-                <FormError>{transferError}</FormError>
-              </div>
-            )}
+          <form noValidate onSubmit={submitForm(transferForm)}>
+            <transferForm.Field name="memberId">
+              {(field) => (
+                <FieldWithAction
+                  label="New owner"
+                  hint="You stay on as an administrator. Only active members who have signed in can become owner."
+                  action={
+                    <Button
+                      type="submit"
+                      disabled={saving || !candidates.length}
+                    >
+                      Transfer ownership
+                    </Button>
+                  }
+                >
+                  <Select
+                    name={field.name}
+                    disabled={!candidates.length}
+                    value={field.state.value}
+                    onChange={(event) =>
+                      field.handleChange(event.currentTarget.value)
+                    }
+                    onBlur={field.handleBlur}
+                  >
+                    {candidates.length ? (
+                      candidates.map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {person.name}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="">
+                        No other active member has signed in yet
+                      </option>
+                    )}
+                  </Select>
+                </FieldWithAction>
+              )}
+            </transferForm.Field>
+            <div className="mt-2 empty:hidden">
+              <transferForm.AppForm>
+                <transferForm.FormErrors error={transferError} />
+              </transferForm.AppForm>
+            </div>
           </form>
         </Panel>
       )}

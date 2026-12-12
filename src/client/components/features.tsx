@@ -1,5 +1,5 @@
+import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import {
   type Feature,
   type FeatureOverrides,
@@ -14,6 +14,7 @@ import {
   saveMemberFeatures,
   saveOrganizationFeatures,
 } from "../lib/api";
+import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { keys } from "../lib/queries";
 import { useOrg } from "../org/context";
 import {
@@ -54,19 +55,9 @@ function useSaveFeatures() {
 
 /** The features members have unless their page says otherwise; administrators. */
 export function OrganizationFeaturesPanel() {
-  const { org, saving } = useOrg();
   const query = useFeatureSettings();
-  const save = useSaveFeatures();
   const saved = query.data?.features;
-  const [draft, setDraft] = useState<Feature[] | null>(null);
-  const chosen = draft ?? saved ?? [];
   const overridden = Object.keys(query.data?.overrides ?? {}).length;
-  const toggle = (feature: Feature, on: boolean) =>
-    setDraft(
-      featureValues.filter((candidate) =>
-        candidate === feature ? on : chosen.includes(candidate),
-      ),
-    );
   return (
     <Panel
       title="Features"
@@ -77,18 +68,51 @@ export function OrganizationFeaturesPanel() {
           {query.isError ? "Could not load the features." : "Loading features…"}
         </EmptyState>
       ) : (
-        <form
-          aria-label="Organization features"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save(
-              () => saveOrganizationFeatures(org, chosen),
-              "Features saved.",
-            ).then((ok) => ok && setDraft(null));
-          }}
-        >
-          <FormGrid columns={2}>
-            {featureValues.map((feature) => {
+        <OrganizationFeaturesForm saved={saved} overridden={overridden} />
+      )}
+    </Panel>
+  );
+}
+
+function OrganizationFeaturesForm({
+  saved,
+  overridden,
+}: {
+  saved: Feature[];
+  /** How many people have their own settings. */
+  overridden: number;
+}) {
+  const { org, saving } = useOrg();
+  const save = useSaveFeatures();
+  const form = useAppForm({
+    defaultValues: { features: saved },
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.OrganizationModel.features,
+        (values: { features: Feature[] }) => values,
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: async ({ value, formApi }) => {
+      const ok = await save(
+        () => saveOrganizationFeatures(org, value.features),
+        "Features saved.",
+      );
+      if (ok) formApi.reset(value);
+    },
+  });
+  const changed = useStore(form.store, (state) => state.isDirty);
+  return (
+    <form
+      aria-label="Organization features"
+      noValidate
+      onSubmit={submitForm(form)}
+    >
+      <FormGrid columns={2}>
+        <form.Field name="features">
+          {(field) => {
+            const chosen = field.state.value;
+            return featureValues.map((feature) => {
               const info = featureInfo[feature];
               const missing = info.requires && !chosen.includes(info.requires);
               return (
@@ -103,37 +127,41 @@ export function OrganizationFeaturesPanel() {
                       : info.description
                   }
                   checked={chosen.includes(feature)}
-                  onChange={(event) =>
-                    toggle(feature, event.currentTarget.checked)
-                  }
+                  onChange={(event) => {
+                    const on = event.currentTarget.checked;
+                    field.handleChange(
+                      featureValues.filter((candidate) =>
+                        candidate === feature ? on : chosen.includes(candidate),
+                      ),
+                    );
+                  }}
                 />
               );
-            })}
-            <FormActions>
-              {overridden > 0 && (
-                <Hint className="mr-auto self-center">
-                  {overridden === 1
-                    ? "1 person has their own settings."
-                    : `${overridden} people have their own settings.`}
-                </Hint>
-              )}
-              {draft && (
-                <Button disabled={saving} onClick={() => setDraft(null)}>
-                  Discard
-                </Button>
-              )}
-              <Button
-                variant="primary"
-                type="submit"
-                disabled={saving || !draft}
-              >
-                Save features
+            });
+          }}
+        </form.Field>
+        <form.AppForm>
+          <form.FormErrors />
+          <FormActions>
+            {overridden > 0 && (
+              <Hint className="mr-auto self-center">
+                {overridden === 1
+                  ? "1 person has their own settings."
+                  : `${overridden} people have their own settings.`}
+              </Hint>
+            )}
+            {changed && (
+              <Button disabled={saving} onClick={() => form.reset()}>
+                Discard
               </Button>
-            </FormActions>
-          </FormGrid>
-        </form>
-      )}
-    </Panel>
+            )}
+            <form.SubmitButton disabled={saving || !changed}>
+              Save features
+            </form.SubmitButton>
+          </FormActions>
+        </form.AppForm>
+      </FormGrid>
+    </form>
   );
 }
 

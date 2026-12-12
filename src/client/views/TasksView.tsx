@@ -1,4 +1,5 @@
-import { type FormEvent, useState } from "react";
+import { useStore } from "@tanstack/react-form";
+import { useState } from "react";
 import { weekdayShort } from "../../shared/availability";
 import { getMondayISO } from "../../shared/dates";
 import type {
@@ -23,19 +24,22 @@ import {
   FormGrid,
   Hint,
   IconButton,
-  Input,
   ListSection,
   Modal,
   PageHeader,
   Panel,
   Select,
   Stack,
-  Textarea,
 } from "../components/ui";
+import {
+  schemaValidator,
+  shownError,
+  submitForm,
+  useAppForm,
+} from "../lib/app-form";
 import { useOrg } from "../org/context";
 import { activeMembers, idFor, memberName, weekdayNames } from "../org/format";
 
-type PolicyFormData = FormData;
 type Task = MaintenanceState["tasks"][number];
 type Group = MaintenanceState["groups"][number];
 
@@ -251,31 +255,51 @@ function newDefaultPolicy(
   };
 }
 
-function createPolicy(
-  formData: PolicyFormData,
-  existing: AssignmentPolicy | null | undefined,
+interface PolicyFormValues {
+  mode: AssignmentPolicy["mode"];
+  rotationMemberIds: string[];
+  primaryMemberId: string;
+  backupMemberIds: string[];
+  rotationCycle: AssignmentPolicy["rotationCycle"];
+}
+
+function policyFormValues(
+  state: MaintenanceState,
+  policy: AssignmentPolicy,
+): PolicyFormValues {
+  const fixed = policy.mode === "fixed";
+  return {
+    mode: policy.mode,
+    rotationMemberIds: fixed ? [] : policy.memberIds,
+    primaryMemberId: fixed
+      ? (policy.memberIds[0] ?? "")
+      : (state.team.find((person) => person.active)?.id ?? ""),
+    backupMemberIds: fixed ? policy.memberIds.slice(1) : [],
+    rotationCycle: policy.rotationCycle,
+  };
+}
+
+function policyFromForm(
+  values: PolicyFormValues,
   anchorDate: string,
 ): AssignmentPolicy {
-  const mode = String(
-    formData.get("policyMode") ?? "rotation",
-  ) as AssignmentPolicy["mode"];
-  const memberIds =
-    mode === "fixed"
-      ? [
-          String(formData.get("primaryMemberId") ?? ""),
-          ...formData.getAll("backupMemberIds").map(String),
-        ].filter((id, index, ids) => id && ids.indexOf(id) === index)
-      : formData.getAll("rotationMemberIds").map(String);
-  if (memberIds.length === 0)
-    throw new Error("Choose at least one eligible person for this assignment.");
   return {
-    mode,
-    memberIds,
-    rotationCycle: String(
-      formData.get("rotationCycle") ?? "week",
-    ) as AssignmentPolicy["rotationCycle"],
-    anchorDate: existing?.anchorDate ?? anchorDate,
+    mode: values.mode,
+    memberIds:
+      values.mode === "fixed"
+        ? [values.primaryMemberId, ...values.backupMemberIds].filter(
+            (id, index, ids) => id && ids.indexOf(id) === index,
+          )
+        : values.rotationMemberIds,
+    rotationCycle: values.rotationCycle,
+    anchorDate,
   };
+}
+
+function policyError(values: PolicyFormValues) {
+  return policyFromForm(values, "").memberIds.length
+    ? undefined
+    : "Choose at least one eligible person for this assignment.";
 }
 
 /** The chosen people in order, with arrows to move them. */
@@ -358,34 +382,31 @@ function SortableRoster({
 
 function PolicyFields({
   state,
-  policy,
+  value,
+  error,
+  onChange,
 }: {
   state: MaintenanceState;
-  policy: AssignmentPolicy;
+  value: PolicyFormValues;
+  error?: string;
+  onChange: (value: PolicyFormValues) => void;
 }) {
-  const [mode, setMode] = useState<AssignmentPolicy["mode"]>(policy.mode);
-  const [rotationOrder, setRotationOrder] = useState(
-    policy.mode === "rotation" ? policy.memberIds : [],
-  );
-  const [primaryMemberId, setPrimaryMemberId] = useState(
-    policy.mode === "fixed"
-      ? (policy.memberIds[0] ?? "")
-      : (state.team.find((person) => person.active)?.id ?? ""),
-  );
-  const [backupOrder, setBackupOrder] = useState(
-    policy.mode === "fixed" ? policy.memberIds.slice(1) : [],
-  );
-  const [rotationCycle, setRotationCycle] = useState(policy.rotationCycle);
+  const { mode, rotationMemberIds, primaryMemberId, rotationCycle } = value;
+  const update = (patch: Partial<PolicyFormValues>) =>
+    onChange({ ...value, ...patch });
   const people = state.team;
-  const availableBackups = backupOrder.filter((id) => id !== primaryMemberId);
+  const availableBackups = value.backupMemberIds.filter(
+    (id) => id !== primaryMemberId,
+  );
   const cycle = (
     <Select
       name="rotationCycle"
       value={rotationCycle}
       onChange={(event) =>
-        setRotationCycle(
-          event.currentTarget.value as AssignmentPolicy["rotationCycle"],
-        )
+        update({
+          rotationCycle:
+            event.currentTarget.value === "occurrence" ? "occurrence" : "week",
+        })
       }
     >
       <option value="week">Weekly — one owner per week</option>
@@ -400,7 +421,10 @@ function PolicyFields({
           name="policyMode"
           value={mode}
           onChange={(event) =>
-            setMode(event.currentTarget.value as AssignmentPolicy["mode"])
+            update({
+              mode:
+                event.currentTarget.value === "fixed" ? "fixed" : "rotation",
+            })
           }
         >
           <option value="rotation">Rotate between people</option>
@@ -412,8 +436,8 @@ function PolicyFields({
           <FieldGroup legend="Rotation roster">
             <PeoplePicker
               people={people}
-              selected={rotationOrder}
-              onChange={setRotationOrder}
+              selected={rotationMemberIds}
+              onChange={(ids) => update({ rotationMemberIds: ids })}
             />
           </FieldGroup>
           <FieldGroup
@@ -421,9 +445,9 @@ function PolicyFields({
             hint="Move people with the arrows."
           >
             <SortableRoster
-              ids={rotationOrder}
+              ids={rotationMemberIds}
               team={people}
-              onChange={setRotationOrder}
+              onChange={(ids) => update({ rotationMemberIds: ids })}
             />
           </FieldGroup>
           <Field label="Rotate assignments">{cycle}</Field>
@@ -435,9 +459,8 @@ function PolicyFields({
               name="primaryMemberId"
               value={primaryMemberId}
               onChange={(event) =>
-                setPrimaryMemberId(event.currentTarget.value)
+                update({ primaryMemberId: event.currentTarget.value })
               }
-              required={people.length > 0}
             >
               {people.map((person) => (
                 <option value={person.id} key={person.id}>
@@ -453,40 +476,57 @@ function PolicyFields({
           >
             <PeoplePicker
               people={people.filter((person) => person.id !== primaryMemberId)}
-              selected={backupOrder}
-              onChange={setBackupOrder}
+              selected={value.backupMemberIds}
+              onChange={(ids) => update({ backupMemberIds: ids })}
             />
             <SortableRoster
               ids={availableBackups}
               team={people}
               onChange={(next) =>
-                setBackupOrder(next.filter((id) => id !== primaryMemberId))
+                update({
+                  backupMemberIds: next.filter((id) => id !== primaryMemberId),
+                })
               }
             />
           </FieldGroup>
           <Field label="Rotation cycle">{cycle}</Field>
         </>
       )}
-      {mode === "rotation" &&
-        rotationOrder.map((id) => (
-          <input
-            key={`rotation-${id}`}
-            type="hidden"
-            name="rotationMemberIds"
-            value={id}
-          />
-        ))}
-      {mode === "fixed" &&
-        availableBackups.map((id) => (
-          <input
-            key={`backup-${id}`}
-            type="hidden"
-            name="backupMemberIds"
-            value={id}
-          />
-        ))}
+      {error && <FormError>{error}</FormError>}
     </FieldGroup>
   );
+}
+
+const allWeekdays: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
+
+interface TaskFormValues {
+  title: string;
+  description: string;
+  groupId: string;
+  weekdays: Weekday[];
+  intervalWeeks: string;
+  startDate: string;
+  time: string;
+  policy: PolicyFormValues;
+}
+
+function taskFromForm(
+  id: string,
+  anchorDate: string,
+  values: TaskFormValues,
+): Task {
+  const groupId = values.groupId || null;
+  return {
+    id,
+    title: values.title.trim(),
+    description: values.description.trim(),
+    groupId,
+    policy: groupId ? null : policyFromForm(values.policy, anchorDate),
+    weekdays: [...values.weekdays].sort((a, b) => a - b),
+    intervalWeeks: Number(values.intervalWeeks),
+    startDate: values.startDate,
+    time: values.time || null,
+  };
 }
 
 function TaskEditor({
@@ -504,45 +544,47 @@ function TaskEditor({
   onCancel: () => void;
   onSave: (task: Task, onError: (message: string) => void) => void;
 }) {
-  // New tasks start standalone; joining a group is a deliberate choice.
-  const [groupId, setGroupId] = useState(task?.groupId ?? "");
   const policy = task?.policy ?? newDefaultPolicy(state, selectedWeek);
-  const selectedDays = task?.weekdays ?? [0, 1, 2, 3, 4];
+  const [id] = useState(() => task?.id ?? idFor("task"));
   const [formError, setFormError] = useState("");
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError("");
-    try {
-      const formData = new FormData(event.currentTarget);
-      const currentGroup = String(formData.get("groupId") ?? "") || null;
-      onSave(
+  const form = useAppForm({
+    defaultValues: {
+      title: task?.title ?? "",
+      description: task?.description ?? "",
+      // New tasks start standalone; joining a group is a deliberate choice.
+      groupId: task?.groupId ?? "",
+      weekdays: task?.weekdays ?? [0, 1, 2, 3, 4],
+      intervalWeeks: String(task?.intervalWeeks ?? 1),
+      startDate: task?.startDate ?? selectedWeek,
+      time: task?.time ?? "",
+      policy: policyFormValues(state, policy),
+    } as TaskFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.StateModel.state.properties.tasks.items,
+        (values: TaskFormValues) => taskFromForm(id, policy.anchorDate, values),
         {
-          id: task?.id ?? idFor("task"),
-          title: String(formData.get("title") ?? "").trim(),
-          description: String(formData.get("description") ?? "").trim(),
-          groupId: currentGroup,
-          policy: currentGroup
-            ? null
-            : createPolicy(formData, task?.policy, selectedWeek),
-          weekdays: formData
-            .getAll("weekdays")
-            .map(Number)
-            .sort((a, b) => a - b) as Weekday[],
-          intervalWeeks: Number(formData.get("intervalWeeks")),
-          startDate: String(formData.get("startDate") ?? ""),
-          time: String(formData.get("time") ?? "") || null,
+          fields: { weekdays: "" },
+          check: (values) => ({
+            startDate: values.startDate
+              ? undefined
+              : "The start date is required.",
+            policy: values.groupId ? undefined : policyError(values.policy),
+          }),
         },
-        setFormError,
-      );
-    } catch (error) {
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : "Check the assignment settings.",
-      );
-    }
-  }
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setFormError("");
+      onSave(taskFromForm(id, policy.anchorDate, value), setFormError);
+    },
+  });
+  const groupId = useStore(form.store, (formState) => formState.values.groupId);
+  const submitted = useStore(
+    form.store,
+    (formState) => formState.submissionAttempts > 0,
+  );
 
   return (
     <Modal
@@ -551,102 +593,123 @@ function TaskEditor({
       description="Choose when it happens and where its assignment comes from."
       onClose={onCancel}
     >
-      <form id="task-form" onSubmit={submit}>
+      <form id="task-form" noValidate onSubmit={submitForm(form)}>
         <FormGrid columns={3}>
-          <Field label="Task name" wide>
-            <Input
-              name="title"
-              required
-              maxLength={160}
-              defaultValue={task?.title ?? ""}
-            />
-          </Field>
-          <Field label="Notes, links or instructions" wide>
-            <Textarea
-              name="description"
-              maxLength={1000}
-              rows={3}
-              defaultValue={task?.description ?? ""}
-            />
-          </Field>
-          <Field
-            wide
-            label="Assignment group"
-            hint="Tasks in a group share its assignment policy."
-          >
-            <Select
-              name="groupId"
-              value={groupId}
-              onChange={(event) => setGroupId(event.currentTarget.value)}
-            >
-              <option value="">Standalone · use this task's policy</option>
-              {state.groups.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <FieldGroup
-            wide
-            legend="Scheduled weekdays"
-            hint="Leave all days unchecked to keep the task unscheduled for now."
-          >
-            <div className="flex flex-wrap gap-1.5">
-              {weekdayNames.map((day, index) => (
-                <ChipCheckbox
-                  key={day}
-                  label={day.slice(0, 3)}
-                  name="weekdays"
-                  value={index}
-                  defaultChecked={selectedDays.includes(index as Weekday)}
-                />
-              ))}
-            </div>
-          </FieldGroup>
-          <Field label="Repeat every (weeks)">
-            <Input
-              name="intervalWeeks"
-              type="number"
-              min={1}
-              max={52}
-              required
-              defaultValue={task?.intervalWeeks ?? 1}
-            />
-          </Field>
-          <Field label="Schedule starts">
-            <Input
-              name="startDate"
-              type="date"
-              required
-              defaultValue={task?.startDate ?? selectedWeek}
-            />
-          </Field>
-          <Field label="Due time (optional)">
-            <Input name="time" type="time" defaultValue={task?.time ?? ""} />
-          </Field>
+          <form.AppField name="title">
+            {(field) => <field.TextField label="Task name" wide />}
+          </form.AppField>
+          <form.AppField name="description">
+            {(field) => (
+              <field.TextareaField
+                label="Notes, links or instructions"
+                wide
+                rows={3}
+              />
+            )}
+          </form.AppField>
+          <form.AppField name="groupId">
+            {(field) => (
+              <field.SelectField
+                wide
+                label="Assignment group"
+                hint="Tasks in a group share its assignment policy."
+              >
+                <option value="">Standalone · use this task's policy</option>
+                {state.groups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                  </option>
+                ))}
+              </field.SelectField>
+            )}
+          </form.AppField>
+          <form.Field name="weekdays">
+            {(field) => (
+              <FieldGroup
+                wide
+                legend="Scheduled weekdays"
+                hint="Leave all days unchecked to keep the task unscheduled for now."
+              >
+                <div className="flex flex-wrap gap-1.5">
+                  {allWeekdays.map((day) => (
+                    <ChipCheckbox
+                      key={day}
+                      label={weekdayNames[day].slice(0, 3)}
+                      name="weekdays"
+                      value={day}
+                      checked={field.state.value.includes(day)}
+                      onChange={(event) =>
+                        field.handleChange(
+                          event.currentTarget.checked
+                            ? [...field.state.value, day]
+                            : field.state.value.filter(
+                                (other) => other !== day,
+                              ),
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              </FieldGroup>
+            )}
+          </form.Field>
+          <form.AppField name="intervalWeeks">
+            {(field) => (
+              <field.TextField label="Repeat every (weeks)" type="number" />
+            )}
+          </form.AppField>
+          <form.AppField name="startDate">
+            {(field) => <field.TextField label="Schedule starts" type="date" />}
+          </form.AppField>
+          <form.AppField name="time">
+            {(field) => (
+              <field.TextField label="Due time (optional)" type="time" />
+            )}
+          </form.AppField>
           <Hint>
             With a due time, only people whose working hours include it are
             assigned.
           </Hint>
           {!groupId && (
-            <PolicyFields
-              key={`task-policy-${task?.id ?? "new"}`}
-              state={state}
-              policy={policy}
-            />
+            <form.Field name="policy">
+              {(field) => (
+                <PolicyFields
+                  state={state}
+                  value={field.state.value}
+                  error={shownError(field.state.meta, submitted)}
+                  onChange={(value) => field.handleChange(value)}
+                />
+              )}
+            </form.Field>
           )}
-          {formError && <FormError>{formError}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              Save task
-            </Button>
-          </FormActions>
+          <form.AppForm>
+            <form.FormErrors error={formError} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <form.SubmitButton disabled={saving}>Save task</form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>
   );
+}
+
+interface GroupFormValues {
+  name: string;
+  policy: PolicyFormValues;
+}
+
+function groupFromForm(
+  id: string,
+  anchorDate: string,
+  values: GroupFormValues,
+): Group {
+  return {
+    id,
+    name: values.name.trim(),
+    policy: policyFromForm(values.policy, anchorDate),
+  };
 }
 
 function GroupEditor({
@@ -665,28 +728,31 @@ function GroupEditor({
   onSave: (group: Group, onError: (message: string) => void) => void;
 }) {
   const policy = group?.policy ?? newDefaultPolicy(state, selectedWeek);
+  const [id] = useState(() => group?.id ?? idFor("group"));
   const [formError, setFormError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError("");
-    try {
-      const formData = new FormData(event.currentTarget);
-      onSave(
-        {
-          id: group?.id ?? idFor("group"),
-          name: String(formData.get("name") ?? "").trim(),
-          policy: createPolicy(formData, group?.policy, selectedWeek),
-        },
-        setFormError,
-      );
-    } catch (error) {
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : "Check the assignment settings.",
-      );
-    }
-  }
+  const form = useAppForm({
+    defaultValues: {
+      name: group?.name ?? "",
+      policy: policyFormValues(state, policy),
+    } as GroupFormValues,
+    validators: {
+      onChangeAsync: schemaValidator(
+        (m) => m.StateModel.state.properties.groups.items,
+        (values: GroupFormValues) =>
+          groupFromForm(id, policy.anchorDate, values),
+        { check: (values) => ({ policy: policyError(values.policy) }) },
+      ),
+      onChangeAsyncDebounceMs: 250,
+    },
+    onSubmit: ({ value }) => {
+      setFormError("");
+      onSave(groupFromForm(id, policy.anchorDate, value), setFormError);
+    },
+  });
+  const submitted = useStore(
+    form.store,
+    (formState) => formState.submissionAttempts > 0,
+  );
   return (
     <Modal
       title={group ? "Edit group" : "Create a task group"}
@@ -694,28 +760,30 @@ function GroupEditor({
       description="Every task in this group uses the same owner rule."
       onClose={onCancel}
     >
-      <form id="group-form" onSubmit={submit}>
+      <form id="group-form" noValidate onSubmit={submitForm(form)}>
         <FormGrid>
-          <Field label="Group name">
-            <Input
-              name="name"
-              required
-              maxLength={100}
-              defaultValue={group?.name ?? ""}
-            />
-          </Field>
-          <PolicyFields
-            key={`group-policy-${group?.id ?? "new"}`}
-            state={state}
-            policy={policy}
-          />
-          {formError && <FormError>{formError}</FormError>}
-          <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={saving}>
-              Save group
-            </Button>
-          </FormActions>
+          <form.AppField name="name">
+            {(field) => <field.TextField label="Group name" />}
+          </form.AppField>
+          <form.Field name="policy">
+            {(field) => (
+              <PolicyFields
+                state={state}
+                value={field.state.value}
+                error={shownError(field.state.meta, submitted)}
+                onChange={(value) => field.handleChange(value)}
+              />
+            )}
+          </form.Field>
+          <form.AppForm>
+            <form.FormErrors error={formError} />
+            <FormActions>
+              <Button onClick={onCancel}>Cancel</Button>
+              <form.SubmitButton disabled={saving}>
+                Save group
+              </form.SubmitButton>
+            </FormActions>
+          </form.AppForm>
         </FormGrid>
       </form>
     </Modal>
