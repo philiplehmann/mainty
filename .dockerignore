@@ -1,25 +1,15 @@
-# Only what the image build needs: sources, configs and migrations. Leaving the
-# rest out keeps unrelated changes (docs, tests, CI) from busting the cache.
-.git
-.github
-.agents
-.claude
-.env*
-!.env.example
-node_modules
-dist
-.output
-coverage
-playwright-report
-test-results
-charts
-docs
-e2e
-keycloak
-garage
-compose*.yaml
-Dockerfile
-*.md
-**/*.test.ts
-**/*.test.tsx
+# The Dockerfile copies only the files it needs. This keeps the rest out of
+# the build context, and keeps tests out of the copied src/ so that changing a
+# test doesn't rebuild the image.
+**
+!package.json
+!bun.lock
+!tsconfig.json
+!vite.config.ts
+!index.html
+!public
+!src
+!drizzle
+src/**/*.test.ts
+src/**/*.test.tsx
 src/client/test

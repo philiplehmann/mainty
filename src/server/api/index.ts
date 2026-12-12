@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { Elysia, StatusMap } from "elysia";
+import { Elysia } from "elysia";
 import { auth } from "../auth";
 import { db } from "../db/connection";
 import { OrganizationNotFoundError } from "../db/repository";
@@ -23,9 +23,35 @@ import { time } from "./modules/time";
 import { webhooks } from "./modules/webhooks";
 import { RequestError } from "./utils/errors";
 
-const requests = new WeakMap<Request, { id: string; started: number }>();
+const requests = new WeakMap<Request, { id: string }>();
 
 let shuttingDown = false;
+
+/**
+ * Handles a request with the API and logs and counts it. The status comes
+ * from the Response itself: handlers that return their own Response (such as
+ * the mounted auth handler's 401s and 429s) don't update Elysia's `set.status`.
+ */
+export async function handle(request: Request): Promise<Response> {
+  const started = performance.now();
+  const response = await app.fetch(request);
+  const durationMs = performance.now() - started;
+  const path = new URL(request.url).pathname;
+  recordRequest(
+    request.method,
+    routeOf(path),
+    response.status,
+    durationMs / 1000,
+  );
+  log.info("request", {
+    requestId: requests.get(request)?.id,
+    method: request.method,
+    path,
+    status: response.status,
+    durationMs: Math.round(durationMs),
+  });
+  return response;
+}
 
 /**
  * Makes /ready answer 503 from now on, so the load balancer stops routing new
@@ -38,27 +64,8 @@ export function markShuttingDown(): void {
 export const app = new Elysia()
   .onRequest(({ request, set }) => {
     const id = crypto.randomUUID();
-    requests.set(request, { id, started: performance.now() });
+    requests.set(request, { id });
     set.headers["x-request-id"] = id;
-  })
-  .onAfterResponse(({ request, set }) => {
-    const context = requests.get(request);
-    const status =
-      typeof set.status === "number"
-        ? set.status
-        : set.status
-          ? StatusMap[set.status]
-          : 200;
-    const durationMs = context ? performance.now() - context.started : 0;
-    const path = new URL(request.url).pathname;
-    recordRequest(request.method, routeOf(path), status, durationMs / 1000);
-    log.info("request", {
-      requestId: context?.id,
-      method: request.method,
-      path,
-      status,
-      durationMs: Math.round(durationMs),
-    });
   })
   .onError(({ code, error, set, request }) => {
     if (error instanceof OrganizationNotFoundError) {
@@ -118,4 +125,8 @@ export const app = new Elysia()
   .use(audit)
   .use(notifications);
 
-setRouteTemplates(app.routes.map((route) => route.path));
+// The auth handler is mounted as a catch-all (`/*`), but better-auth only
+// serves /api/auth/*; label it so, and leave other paths `unmatched`.
+setRouteTemplates(
+  app.routes.map((route) => (route.path === "/*" ? "/api/auth/*" : route.path)),
+);

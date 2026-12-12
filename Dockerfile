@@ -4,8 +4,12 @@ WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
+# Only what the two builds read, so changes to docs, tests, CI or the chart
+# don't invalidate this layer.
 FROM dependencies AS build
-COPY . .
+COPY tsconfig.json vite.config.ts index.html ./
+COPY public ./public
+COPY src ./src
 RUN bun run build && bun run build:server
 
 # The server and migrate script are bundled with their dependencies, so the
@@ -22,7 +26,7 @@ ENV CLIENT_DIR=/app/dist/client
 ENV MIGRATIONS_FOLDER=/app/drizzle
 COPY --from=build /app/dist/server ./server
 COPY --from=build /app/dist/client ./dist/client
-COPY --from=build /app/drizzle ./drizzle
+COPY drizzle ./drizzle
 EXPOSE 3000
 # The official image ships an unprivileged "bun" user; the server needs no root.
 USER bun
