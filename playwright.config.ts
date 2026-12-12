@@ -1,9 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
 import { e2eEnv } from "./e2e/test-env";
 
+const browserUse = {
+  ...devices["Desktop Chrome"],
+  launchOptions: {
+    args: ["--host-resolver-rules=MAP host.docker.internal 127.0.0.1"],
+  },
+};
+
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: "**/*.pw.ts",
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
@@ -14,14 +20,16 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
+    // Browser tests of the UI, mostly happy paths.
+    { name: "chromium", testMatch: "**/*.pw.ts", use: browserUse },
+    // Every API endpoint with its success and error responses (e2e/api). The
+    // browser only signs the accounts in.
+    { name: "api", testMatch: "api/**/*.api.ts", use: browserUse },
+    // Checks that the api project called every route; runs after it.
     {
-      name: "chromium",
-      use: {
-        ...devices["Desktop Chrome"],
-        launchOptions: {
-          args: ["--host-resolver-rules=MAP host.docker.internal 127.0.0.1"],
-        },
-      },
+      name: "api-coverage",
+      testMatch: "api/coverage.check.ts",
+      dependencies: ["api"],
     },
   ],
   webServer: {

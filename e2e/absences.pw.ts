@@ -82,19 +82,6 @@ test("a requested absence is rejected with a message and then approved", {
   );
   if (!absence) throw new Error("The requested absence was not saved.");
   expect(absence.status).toBe("pending");
-  // Team members can't decide on their own requests.
-  expect(
-    (
-      await call(page, `${orgApi}/absences/${absence.id}/review`, "POST", {
-        status: "approved",
-      })
-    ).status,
-  ).toBe(403);
-  // ...nor read the conversation about a colleague's absences.
-  expect(
-    (await call(page, `${orgApi}/absences/messages?memberId=cover-member`)).body
-      .messages,
-  ).toEqual([]);
 
   // The administrator sees the open request and rejects it with a reason.
   await page.context().clearCookies();

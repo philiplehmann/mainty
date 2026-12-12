@@ -53,25 +53,6 @@ for (const { role, label } of roles) {
       });
     });
 
-    test("roles can't be changed in the app", async ({ page }) => {
-      const changeRole = await request(
-        page,
-        `${orgApi}/members/group-member/role`,
-        "PUT",
-        { role: "admin" },
-      );
-      expect(changeRole.status).toBe(role === "member" ? 403 : 409);
-      const transfer = await request(
-        page,
-        `${orgApi}/transfer-ownership`,
-        "POST",
-        { memberId: "group-admin" },
-      );
-      expect(transfer.status).toBe(role === "owner" ? 409 : 403);
-      const mapping = await request(page, `${orgApi}/role-mapping`);
-      expect(mapping.status).toBe(role === "owner" ? 200 : 403);
-    });
-
     if (role === "owner") {
       test("the owner sees the mapping and their groups", async ({ page }) => {
         const { body } = await request(page, `${orgApi}/role-mapping`);
@@ -98,19 +79,6 @@ for (const { role, label } of roles) {
         await expect(
           page.getByRole("button", { name: "Transfer ownership" }),
         ).toHaveCount(0);
-      });
-
-      test("the owner can't map ownership to a group they're not in", async ({
-        page,
-      }) => {
-        const { status, body } = await request(
-          page,
-          `${orgApi}/role-mapping`,
-          "PUT",
-          { ownerGroup: "planner-admins", adminGroup: null },
-        );
-        expect(status).toBe(400);
-        expect(body.error).toContain("planner-admins");
       });
     }
 

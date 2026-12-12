@@ -1,6 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/**/*.test.ts", "e2e/tracker-mock.ts"],
+  "entry": [
+    "src/**/*.test.ts",
+    "e2e/tracker-mock.ts",
+    "e2e/api/list-routes.ts"
+  ],
   "ignore": [".agents/**", "src/client/routeTree.gen.ts"],
   "ignoreIssues": {
     "src/shared/types.ts": ["exports"],
