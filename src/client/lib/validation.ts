@@ -132,7 +132,7 @@ export function fieldErrors(
     const prefix = mapped.find(
       (key) => path === key || path.startsWith(`${key}/`),
     );
-    const name = prefix ? fields[prefix] : (path.split("/")[0] ?? "");
+    const name = (prefix ? fields[prefix] : path.split("/")[0]) ?? "";
     errors[name] ??= describe(issue);
   }
   return errors;

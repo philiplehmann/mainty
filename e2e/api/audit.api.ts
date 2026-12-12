@@ -5,6 +5,7 @@ import {
   expectError,
   expectJson,
   newMember,
+  present,
   type TestOrg,
   test,
   uid,
@@ -169,7 +170,9 @@ test.describe("GET /api/orgs/:org/audit", { tag: "@api" }, () => {
         .user;
       const previous = uid("Before");
       await expectJson(await api.owner.patch(org.path(), { name: previous }));
-      const before = (await readAudit(api, org, { limit: 1 })).events[0].id;
+      const before = present(
+        (await readAudit(api, org, { limit: 1 })).events[0],
+      ).id;
       const name = uid("Renamed");
       await expectJson(await api.admin.patch(org.path(), { name }));
       const { events } = await readAudit(api, org);
@@ -187,13 +190,15 @@ test.describe("GET /api/orgs/:org/audit", { tag: "@api" }, () => {
       });
       // Renaming to the same name records nothing.
       await expectJson(await api.admin.patch(org.path(), { name }));
-      expect((await readAudit(api, org, { limit: 1 })).events[0].id).toBe(
-        added[0].id,
-      );
+      expect(
+        present((await readAudit(api, org, { limit: 1 })).events[0]).id,
+      ).toBe(present(added[0]).id);
     });
 
     test("records added members and role changes", async ({ api }) => {
-      const before = (await readAudit(api, org, { limit: 1 })).events[0].id;
+      const before = present(
+        (await readAudit(api, org, { limit: 1 })).events[0],
+      ).id;
       const memberId = await addMember(api, org, "Audited Person");
       // Only account-linked members can change roles; use the team member.
       await expectJson(
@@ -306,7 +311,7 @@ test.describe("GET /api/orgs/:org/audit", { tag: "@api" }, () => {
           actorUserId: admin.id,
           actorName: "manager@example.com",
         });
-      expect(events[0].action).toBe("organization.renamed");
+      expect(events[0]?.action).toBe("organization.renamed");
 
       const byOwner = await readAudit(api, org, {
         actor: "Playwright Admin",
@@ -324,7 +329,7 @@ test.describe("GET /api/orgs/:org/audit", { tag: "@api" }, () => {
 
     test("by date range", async ({ api }) => {
       const { events } = await readAudit(api, org, { limit: 200 });
-      const newest = events[0];
+      const newest = present(events[0], "audit event");
       const today = day(newest.at);
       const sameDay = events.filter((event) => day(event.at) === today);
 
@@ -376,13 +381,16 @@ test.describe("GET /api/orgs/:org/audit", { tag: "@api" }, () => {
       // A page that ends exactly at the last event has nothing more.
       const lastTwo = await readAudit(api, org, {
         limit: 2,
-        before: all[all.length - 3].id,
+        before: present(all.at(-3)).id,
       });
       expect(lastTwo).toEqual({ events: all.slice(-2), hasMore: false });
       // Nothing comes before the oldest event.
       expect(
-        await readAudit(api, org, { before: all[all.length - 1].id }),
-      ).toEqual({ events: [], hasMore: false });
+        await readAudit(api, org, { before: present(all.at(-1)).id }),
+      ).toEqual({
+        events: [],
+        hasMore: false,
+      });
       expect(await readAudit(api, org, { before: 1 })).toEqual({
         events: [],
         hasMore: false,
@@ -411,7 +419,7 @@ test.describe("GET /api/orgs/:org/audit", { tag: "@api" }, () => {
       const second = await readAudit(api, org, {
         entityType: "member",
         limit: 1,
-        before: first.events[0].id,
+        before: present(first.events[0]).id,
       });
       expect(second).toEqual({ events: events.slice(1, 2), hasMore: true });
     });
@@ -432,7 +440,9 @@ test.describe("GET /api/orgs/:org/audit", { tag: "@api" }, () => {
         events: all.slice(0, 50),
         hasMore: true,
       });
-      expect(await readAudit(api, busy, { before: all[49].id })).toEqual({
+      expect(
+        await readAudit(api, busy, { before: present(all[49]).id }),
+      ).toEqual({
         events: all.slice(50),
         hasMore: false,
       });

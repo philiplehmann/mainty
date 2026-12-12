@@ -118,7 +118,7 @@ describe("pdf text layout", () => {
       expect(textWidth(part, 10)).toBeLessThanOrEqual(40);
     const capped = wrap("one two three four five six", 40, 10, false, 2);
     expect(capped).toHaveLength(2);
-    expect(capped[1].endsWith("…")).toBe(true);
+    expect(capped[1]?.endsWith("…")).toBe(true);
     expect(fit("A very long name indeed", 50, 10).endsWith("…")).toBe(true);
     expect(fit("Short", 50, 10)).toBe("Short");
   });

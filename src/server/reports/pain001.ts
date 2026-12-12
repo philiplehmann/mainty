@@ -46,7 +46,7 @@ export function spsText(text: string, max: number): string {
   const kept = [...text]
     .map((char) => {
       if (isAllowed(char.codePointAt(0) ?? 0)) return char;
-      const base = char.normalize("NFD")[0];
+      const base = char.normalize("NFD")[0] ?? "";
       return isAllowed(base.codePointAt(0) ?? 0) ? base : " ";
     })
     .join("")
@@ -169,12 +169,18 @@ export function pain001(
 
   // One payment group per payment type and currency (SPS requires a separate
   // group per currency).
-  const groups = new Map<string, Transfer[]>();
+  const groups = new Map<
+    string,
+    { type: PaymentType; currency: string; transfers: Transfer[] }
+  >();
   for (const transfer of [...transfers.values()].sort((a, b) =>
     a.name.localeCompare(b.name),
   )) {
-    const key = `${transfer.type}|${transfer.currency}`;
-    groups.set(key, [...(groups.get(key) ?? []), transfer]);
+    const { type, currency } = transfer;
+    const key = `${type}|${currency}`;
+    const group = groups.get(key);
+    if (group) group.transfers.push(transfer);
+    else groups.set(key, { type, currency, transfers: [transfer] });
   }
 
   const at = report.generatedAt;
@@ -189,10 +195,10 @@ export function pain001(
     : `<ClrSysMmbId><ClrSysId><Cd>CHBCC</Cd></ClrSysId><MmbId>${iid}</MmbId></ClrSysMmbId>`;
 
   const paymentGroups = [...groups.values()].map((group, g) => {
-    const { type, currency } = group[0];
+    const { type, currency, transfers: members } = group;
     const groupId = `${messageId}-${g + 1}`;
-    const groupCents = group.reduce((sum, t) => sum + t.cents, 0);
-    const transactions = group.map((transfer, t) => {
+    const groupCents = members.reduce((sum, t) => sum + t.cents, 0);
+    const transactions = members.map((transfer, t) => {
       const name = spsText(transfer.name, type === "S" ? 70 : 140);
       const creditorAgent =
         transfer.payee.bic && (type === "X" || type === "S")
@@ -217,7 +223,7 @@ export function pain001(
       element("PmtInfId", groupId),
       "<PmtMtd>TRF</PmtMtd>",
       "<BtchBookg>true</BtchBookg>",
-      `<NbOfTxs>${group.length}</NbOfTxs>`,
+      `<NbOfTxs>${members.length}</NbOfTxs>`,
       `<CtrlSum>${amount(groupCents)}</CtrlSum>`,
       type === "S" ? "<PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl></PmtTpInf>" : "",
       `<ReqdExctnDt><Dt>${finance.executionDate}</Dt></ReqdExctnDt>`,

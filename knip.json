@@ -9,8 +9,7 @@
   "ignoreIssues": {
     "src/shared/types.ts": ["exports"],
     "src/server/auth.ts": ["exports"],
-    "src/server/db/repository.ts": ["exports"],
-    "src/shared/scheduler.ts": ["exports"]
+    "src/server/db/repository.ts": ["exports"]
   },
   "ignoreBinaries": ["hk"]
 }

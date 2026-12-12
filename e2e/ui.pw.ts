@@ -272,7 +272,7 @@ test("absence requests filter by status, person and date", {
       { id, memberId, date },
     );
   const stamp = Date.now();
-  const ids = [`filter-past-${stamp}`, `filter-future-${stamp}`];
+  const ids = [`filter-past-${stamp}`, `filter-future-${stamp}`] as const;
   expect(await add(ids[0], "cover-member", past)).toBe(200);
   expect(await add(ids[1], "cover-member", future)).toBe(200);
   await page.reload();

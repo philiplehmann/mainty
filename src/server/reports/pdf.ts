@@ -99,16 +99,26 @@ const EXTRA_WIDTHS: Record<string, number> = {
   " ": 278,
 };
 
+/** The width of a printable ASCII character, undefined for anything else. */
+function asciiWidth(
+  table: readonly number[],
+  char: string | undefined,
+): number | undefined {
+  const code = char?.charCodeAt(0) ?? -1;
+  return code >= 32 && code <= 126 ? table[code - 32] : undefined;
+}
+
 function charWidth(char: string, bold: boolean): number {
   const table = bold ? HELVETICA_BOLD : HELVETICA;
-  const code = char.charCodeAt(0);
-  if (code >= 32 && code <= 126) return table[code - 32];
-  if (char in EXTRA_WIDTHS) return EXTRA_WIDTHS[char];
-  // Accented letters are as wide as their base letter ("ä" like "a").
-  const base = char.normalize("NFD")[0];
-  if (base !== char && base.charCodeAt(0) >= 32 && base.charCodeAt(0) <= 126)
-    return table[base.charCodeAt(0) - 32];
-  return winAnsi(char) === QUESTION_MARK ? table[31] : 556; // "?" or a digit-wide glyph
+  return (
+    asciiWidth(table, char) ??
+    EXTRA_WIDTHS[char] ??
+    // Accented letters are as wide as their base letter ("ä" like "a").
+    asciiWidth(table, char.normalize("NFD")[0]) ??
+    // Anything else prints as "?" or a digit-wide glyph.
+    (winAnsi(char) === QUESTION_MARK ? asciiWidth(table, "?") : undefined) ??
+    556
+  );
 }
 
 /** Characters the fonts can't show become "?"; line breaks become spaces. */
@@ -229,7 +239,8 @@ export function pdf(
 ): Uint8Array<ArrayBuffer> {
   // 1 catalog, 2 page tree, 3–4 fonts, 5 info, then a page and its content per page.
   const objects: string[] = [];
-  const pageIds = pages.map((_, i) => 6 + i * 2);
+  const pageId = (index: number) => 6 + index * 2;
+  const pageIds = pages.map((_, i) => pageId(i));
   objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
   objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`;
   objects[3] =
@@ -238,7 +249,7 @@ export function pdf(
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
   objects[5] = `<< /Title ${infoString(info.title)} /Producer (Maintenance planner) >>`;
   pages.forEach((page, i) => {
-    const id = pageIds[i];
+    const id = pageId(i);
     const stream = contentStream(page);
     objects[id] =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.width} ${PAGE.height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${id + 1} 0 R >>`;

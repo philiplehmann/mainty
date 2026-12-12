@@ -3,6 +3,13 @@ import { weeklySchedule } from "../shared/availability";
 import type { MaintenanceState } from "../shared/types";
 import { diffStates } from "./audit-diff";
 
+/** Ada, the only member of `makeState()`. */
+function ada(state: MaintenanceState) {
+  const member = state.team[0];
+  if (!member) throw new Error("Fixture member is required.");
+  return member;
+}
+
 function makeState(): MaintenanceState {
   return {
     schemaVersion: 1,
@@ -52,8 +59,8 @@ describe("diffStates", () => {
 
   test("records changed fields of updated records", () => {
     const next = makeState();
-    next.team[0].weeklyHours = 32;
-    next.team[0].active = false;
+    ada(next).weeklyHours = 32;
+    ada(next).active = false;
     expect(diffStates(makeState(), next)).toEqual([
       {
         action: "member.updated",
@@ -89,12 +96,12 @@ describe("diffStates", () => {
       ["task.deleted", "Removed task “Daily check”"],
       ["absence.created", "Added holiday for Ada (2026-12-01 – 2026-12-03)"],
     ]);
-    expect(events[1].changes).toMatchObject({ after: { note: "Skiing" } });
+    expect(events[1]?.changes).toMatchObject({ after: { note: "Skiing" } });
   });
 
   test("records schedule changes and task completion separately", () => {
     const next = makeState();
-    next.team[0].schedule = weeklySchedule([0, 1]);
+    ada(next).schedule = weeklySchedule([0, 1]);
     next.occurrences["check:2026-10-05"] = {
       completed: true,
       assigneeOverrideId: "ada",

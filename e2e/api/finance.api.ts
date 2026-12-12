@@ -5,6 +5,7 @@ import {
   expectError,
   expectJson,
   newMember,
+  present,
   type TestOrg,
   test,
   uid,
@@ -449,7 +450,7 @@ test.describe("finance settings", { tag: "@api" }, () => {
           accountLength: { from: 4, to: 6 },
         },
       });
-      expect(Object.keys(events[0].changes ?? {}).sort()).toEqual([
+      expect(Object.keys(events[0]?.changes ?? {}).sort()).toEqual([
         "accountLength",
         "iban",
       ]);
@@ -703,7 +704,7 @@ test.describe("finance settings", { tag: "@api" }, () => {
         },
       });
 
-      since = events[0].id;
+      since = present(events[0]).id;
       await expectJson(
         await api.owner.put(target.path("/finance/currencies"), {
           currencies: ["CHF", "EUR", "JPY"],
@@ -720,9 +721,9 @@ test.describe("finance settings", { tag: "@api" }, () => {
           },
         },
       });
-      expect(events[0].changes).not.toHaveProperty("currency");
+      expect(events[0]?.changes).not.toHaveProperty("currency");
 
-      since = events[0].id;
+      since = present(events[0]).id;
       expect(
         await expectJson(
           await api.owner.put(target.path("/finance/currencies"), {
@@ -1041,7 +1042,7 @@ test.describe("member payment details", { tag: "@api" }, () => {
           after: { ...paymentDetails(), iban: IBAN.chMasked },
         },
       });
-      since = events[0].id;
+      since = present(events[0]).id;
       await expectJson(
         await api.owner.put(
           paymentPath(org, memberId),
@@ -1050,7 +1051,7 @@ test.describe("member payment details", { tag: "@api" }, () => {
       );
       events = await auditSince(api, org, since);
       expect(events).toHaveLength(1);
-      expect(events[0].changes).toMatchObject({
+      expect(events[0]?.changes).toMatchObject({
         before: { iban: IBAN.chMasked },
         after: { iban: IBAN.deMasked },
       });

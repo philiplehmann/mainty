@@ -4,6 +4,7 @@ import type {
   SessionResponse,
 } from "../../../../shared/api/session";
 import { authConfig, getAuthSession } from "../../../auth";
+import { config } from "../../../config";
 import {
   linkRosterEntries,
   listOrganizationsForUser,
@@ -58,8 +59,7 @@ export const session = new Elysia({ prefix: "/api" })
   })
   // A fixed stand-in for the exchange-rate service in end-to-end tests.
   .get("/test/exchange-rates/latest", ({ query, status }) => {
-    if (process.env.PLAYWRIGHT_TEST !== "1")
-      return status(404, { error: "Not found." });
+    if (!config.playwrightTest) return status(404, { error: "Not found." });
     const rates: Record<string, number> = { CHF: 1, EUR: 1.25, USD: 1.1 };
     const base = query.base ?? "CHF";
     const unit = rates[base];
@@ -79,8 +79,7 @@ export const session = new Elysia({ prefix: "/api" })
   // image, manager@example.com answers something that isn't one, and nobody
   // else has a Gravatar.
   .get("/test/gravatar/:hash", ({ params, status }) => {
-    if (process.env.PLAYWRIGHT_TEST !== "1")
-      return status(404, { error: "Not found." });
+    if (!config.playwrightTest) return status(404, { error: "Not found." });
     if (params.hash === gravatarHash("member@example.com"))
       return new Response(TEST_PNG, {
         headers: { "Content-Type": "image/png" },
@@ -92,8 +91,7 @@ export const session = new Elysia({ prefix: "/api" })
     return status(404, { error: "Not found." });
   })
   .get("/test/identity", async ({ request, status }) => {
-    if (process.env.PLAYWRIGHT_TEST !== "1")
-      return status(404, { error: "Not found." });
+    if (!config.playwrightTest) return status(404, { error: "Not found." });
     const current = await getAuthSession(request.headers);
     if (!current) return status(401, { error: "No signed-in session." });
     return {

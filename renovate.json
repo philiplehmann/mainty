@@ -1,4 +1,25 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"]
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests",
+    ":pinDevDependencies"
+  ],
+  "rangeStrategy": "pin",
+  "minimumReleaseAge": "3 days",
+  "lockFileMaintenance": { "enabled": true },
+  "packageRules": [
+    {
+      "description": "Bun's version appears in package.json, mise.toml, the Dockerfile and CI; update them together.",
+      "matchPackageNames": ["bun", "oven/bun", "oven-sh/bun", "@types/bun"],
+      "groupName": "bun"
+    },
+    {
+      "description": "Tooling that only runs in CI or locally can merge on its own once checks pass.",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "automerge": true
+    }
+  ]
 }

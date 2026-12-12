@@ -258,6 +258,7 @@ export async function connect(
             ...values,
           })
           .returning();
+    if (!row) throw new Error("Saving the integration returned no row.");
     await recordAudit(tx, orgId, actor, [
       {
         action: existing ? "integration.updated" : "integration.connected",
@@ -292,6 +293,7 @@ export async function rotateWebhookSecret(
       .set({ webhookSecret })
       .where(eq(integrations.id, existing.id))
       .returning();
+    if (!row) throw new Error("The integration disappeared.");
     await recordAudit(tx, orgId, actor, [
       {
         action: "integration.webhook_secret_rotated",

@@ -1,12 +1,23 @@
+import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
+import { config } from "../config";
 import { authSchema } from "./auth-schema";
 import * as appSchema from "./schema";
 
-const databaseUrl =
-  process.env.DATABASE_URL ??
-  "postgres://maintenance:maintenance@localhost:15432/maintenance";
+const { url, poolMax, idleTimeoutSeconds, statementTimeoutMs } =
+  config.database;
 
-export const db = drizzle(databaseUrl, {
+/** The connection pool; closed on shutdown (see `api-listener.ts`). */
+export const sqlClient = new SQL({
+  url,
+  max: poolMax,
+  idleTimeout: idleTimeoutSeconds,
+  // A runaway query is cancelled instead of holding a pooled connection.
+  connection: { statement_timeout: statementTimeoutMs },
+});
+
+export const db = drizzle({
+  client: sqlClient,
   schema: { ...appSchema, ...authSchema },
 });
 

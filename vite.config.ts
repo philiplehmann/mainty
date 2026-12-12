@@ -10,6 +10,8 @@ export default defineConfig({
     tanstackRouter({
       routesDirectory: "./src/client/routes",
       generatedRouteTree: "./src/client/routeTree.gen.ts",
+      // Each route's component loads with its page, not in the initial bundle.
+      autoCodeSplitting: true,
     }),
     react(),
   ],

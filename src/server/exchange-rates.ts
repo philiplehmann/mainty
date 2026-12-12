@@ -1,5 +1,6 @@
 import { type ExchangeRates, isCurrencyCode } from "../shared/currency";
 import { isValidISODate } from "../shared/dates";
+import { log } from "./logger";
 import { optionalServiceUrl } from "./service-url";
 
 /**
@@ -55,7 +56,7 @@ async function download(
     if (!response.ok) return null;
     return parseRates(base, await response.json());
   } catch (error) {
-    console.error("Unable to load exchange rates", error);
+    log.warn("Unable to load exchange rates", { base, error });
     return null;
   }
 }

@@ -128,7 +128,7 @@ export function absenceOn(
 }
 
 export function toMinutes(time: string): number {
-  const [hours, minutes] = time.split(":").map(Number);
+  const [hours = 0, minutes = 0] = time.split(":").map(Number);
   return hours * 60 + minutes;
 }
 
@@ -290,10 +290,11 @@ export const weekdayShort = [
 function formatWeekdays(weekdays: Weekday[]): string {
   const sorted = [...weekdays].sort((left, right) => left - right);
   const consecutive = sorted.every(
-    (day, index) => index === 0 || day === sorted[index - 1] + 1,
+    (day, index) => index === 0 || day === (sorted[index - 1] ?? 0) + 1,
   );
-  if (sorted.length > 2 && consecutive)
-    return `${weekdayShort[sorted[0]]}–${weekdayShort[sorted.at(-1) ?? 0]}`;
+  const [first] = sorted;
+  if (first !== undefined && sorted.length > 2 && consecutive)
+    return `${weekdayShort[first]}–${weekdayShort[sorted.at(-1) ?? 0]}`;
   return sorted.map((day) => weekdayShort[day]).join(", ");
 }
 

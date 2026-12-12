@@ -164,8 +164,10 @@ test.describe("expense requests: access", { tag: "@api" }, () => {
       }),
     );
     try {
-      const [ask, withdraw] = await Promise.all(routes(api.member).slice(0, 2));
-      for (const response of [ask, withdraw])
+      // Asking for a change and withdrawing it.
+      const responses = await Promise.all(routes(api.member).slice(0, 2));
+      expect(responses).toHaveLength(2);
+      for (const response of responses)
         await expectError(
           response,
           403,

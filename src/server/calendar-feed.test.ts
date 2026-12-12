@@ -214,7 +214,9 @@ describe("buildFeedEvents", () => {
 
   test("hides teammates' absences once sharing is turned off", () => {
     const state = makeState();
-    state.teams[0].shareAbsences = false;
+    const [team] = state.teams;
+    if (!team) throw new Error("Fixture team is required.");
+    team.shareAbsences = false;
     expect(uids(state, "ada")).not.toContain("absence-l1@maintenance-planner");
     expect(uids(state, "ada")).toContain("absence-a1@maintenance-planner");
   });

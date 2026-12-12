@@ -191,11 +191,11 @@ describe("DATEV posting batch", () => {
     expect(rows[0]).toBe(
       '"EXTF";700;21;"Buchungsstapel";13;20261210093000000;;;"Maintenance planner";;1001;456;20260101;4;20260301;20260331;"Spesen 20260301-20260331";;1;;0;"CHF";;;;;;;;;',
     );
-    expect(rows[1].split(";")).toHaveLength(125);
+    expect(rows[1]?.split(";")).toHaveLength(125);
     expect(rows[2]).toStartWith(
       '12,50;"S";"CHF";;;;6500;2030;;0203;"a1";;;"Jürg: Café";',
     );
-    expect(rows[2].split(";")).toHaveLength(125);
+    expect(rows[2]?.split(";")).toHaveLength(125);
     expect(rows.at(-1)).toBe("");
     // ü is one byte (0xFC), not UTF-8.
     expect([...(rendered.body as Uint8Array)]).toContain(0xfc);

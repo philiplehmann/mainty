@@ -6,27 +6,15 @@
  * apart: rotating the sign-in secret must not break integrations.
  */
 
+import { config } from "../config";
 import { randomToken } from "../random";
 
 const encoder = new TextEncoder();
 let cachedKey: Promise<CryptoKey> | null = null;
 
-if (
-  process.env.NODE_ENV === "production" &&
-  (process.env.INTEGRATION_SECRET ?? "").length < 32
-)
-  throw new Error(
-    "INTEGRATION_SECRET must contain at least 32 characters in production.",
-  );
-
 function key(): Promise<CryptoKey> {
   cachedKey ??= (async () => {
-    const secret =
-      process.env.INTEGRATION_SECRET ?? process.env.BETTER_AUTH_SECRET;
-    if (!secret || secret.length < 32)
-      throw new Error(
-        "Set INTEGRATION_SECRET (or BETTER_AUTH_SECRET) to at least 32 characters.",
-      );
+    const secret = config.integrationSecret;
     const digest = await crypto.subtle.digest(
       "SHA-256",
       encoder.encode(`mainty-integrations:${secret}`),

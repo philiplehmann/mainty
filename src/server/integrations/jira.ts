@@ -1,5 +1,6 @@
 import { JIRA_ISSUE_KEY, jiraIssueLink } from "../../shared/issues";
 import type { IssueDetails, IssueLink } from "../../shared/types";
+import { config } from "../config";
 import { trackerJson } from "./http";
 
 export interface JiraCredentials {
@@ -36,14 +37,13 @@ function details(issue: JiraIssue): IssueDetails | null {
  * Jira sites the server may call: Atlassian Cloud (`*.atlassian.net`) and the
  * hosts in `JIRA_ALLOWED_HOSTS` (comma-separated, e.g. a Data Center server).
  */
-export function jiraSiteAllowed(baseUrl: string): boolean {
+export function jiraSiteAllowed(
+  baseUrl: string,
+  allowedHosts: readonly string[] = config.jiraAllowedHosts,
+): boolean {
   const { protocol, host, hostname } = new URL(baseUrl);
   if (protocol !== "https:") return false;
-  const allowed = (process.env.JIRA_ALLOWED_HOSTS ?? "")
-    .split(",")
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
-  return hostname.endsWith(".atlassian.net") || allowed.includes(host);
+  return hostname.endsWith(".atlassian.net") || allowedHosts.includes(host);
 }
 
 /** The display name of the account behind the credentials. */

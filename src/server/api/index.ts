@@ -1,8 +1,10 @@
 import { sql } from "drizzle-orm";
-import { Elysia } from "elysia";
+import { Elysia, StatusMap } from "elysia";
 import { auth } from "../auth";
 import { db } from "../db/connection";
 import { OrganizationNotFoundError } from "../db/repository";
+import { log } from "../logger";
+import { recordRequest, routeOf, setRouteTemplates } from "../metrics";
 import { absences } from "./modules/absences";
 import { audit } from "./modules/audit";
 import { calendar } from "./modules/calendar";
@@ -23,6 +25,16 @@ import { RequestError } from "./utils/errors";
 
 const requests = new WeakMap<Request, { id: string; started: number }>();
 
+let shuttingDown = false;
+
+/**
+ * Makes /ready answer 503 from now on, so the load balancer stops routing new
+ * requests here while the process finishes the ones it has.
+ */
+export function markShuttingDown(): void {
+  shuttingDown = true;
+}
+
 export const app = new Elysia()
   .onRequest(({ request, set }) => {
     const id = crypto.randomUUID();
@@ -31,18 +43,22 @@ export const app = new Elysia()
   })
   .onAfterResponse(({ request, set }) => {
     const context = requests.get(request);
-    console.info(
-      JSON.stringify({
-        event: "request",
-        requestId: context?.id,
-        method: request.method,
-        path: new URL(request.url).pathname,
-        status: set.status ?? 200,
-        durationMs: context
-          ? Math.round(performance.now() - context.started)
-          : undefined,
-      }),
-    );
+    const status =
+      typeof set.status === "number"
+        ? set.status
+        : set.status
+          ? StatusMap[set.status]
+          : 200;
+    const durationMs = context ? performance.now() - context.started : 0;
+    const path = new URL(request.url).pathname;
+    recordRequest(request.method, routeOf(path), status, durationMs / 1000);
+    log.info("request", {
+      requestId: context?.id,
+      method: request.method,
+      path,
+      status,
+      durationMs: Math.round(durationMs),
+    });
   })
   .onError(({ code, error, set, request }) => {
     if (error instanceof OrganizationNotFoundError) {
@@ -57,7 +73,10 @@ export const app = new Elysia()
     if (code === "VALIDATION") return;
     // A thrown `status(...)`, e.g. a failed access check: send it as it is.
     if (typeof code === "number") return;
-    console.error("Request failed:", requests.get(request)?.id, error);
+    log.error("Request failed", {
+      requestId: requests.get(request)?.id,
+      error,
+    });
     set.status = code === "NOT_FOUND" ? 404 : 500;
     // Unexpected errors can carry database or library details; keep them in the log.
     return {
@@ -66,6 +85,10 @@ export const app = new Elysia()
   })
   .get("/health", () => ({ status: "ok" }))
   .get("/ready", async ({ set }) => {
+    if (shuttingDown) {
+      set.status = 503;
+      return { status: "shutting down" };
+    }
     try {
       await db.transaction(async (tx) => {
         await tx.execute(sql`SET LOCAL statement_timeout = '2000ms'`);
@@ -94,3 +117,5 @@ export const app = new Elysia()
   .use(files)
   .use(audit)
   .use(notifications);
+
+setRouteTemplates(app.routes.map((route) => route.path));

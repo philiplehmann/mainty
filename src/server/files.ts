@@ -13,31 +13,17 @@ import type { Feature } from "../shared/features";
 import { canManageMember } from "../shared/permissions";
 import type { fileKindValues, Viewer } from "../shared/types";
 import { RequestError } from "./api/utils/errors";
+import { config } from "./config";
 import { db, type Executor } from "./db/connection";
 import { files } from "./db/schema";
+import { log } from "./logger";
 
 let client: S3Client | null | undefined;
 
 /** Object storage, or null when S3 isn't configured. */
 function objectStorage(): S3Client | null {
   if (client !== undefined) return client;
-  const {
-    S3_ENDPOINT,
-    S3_REGION,
-    S3_BUCKET,
-    S3_ACCESS_KEY_ID,
-    S3_SECRET_ACCESS_KEY,
-  } = process.env;
-  client =
-    S3_BUCKET && S3_ACCESS_KEY_ID && S3_SECRET_ACCESS_KEY
-      ? new S3Client({
-          endpoint: S3_ENDPOINT,
-          region: S3_REGION,
-          bucket: S3_BUCKET,
-          accessKeyId: S3_ACCESS_KEY_ID,
-          secretAccessKey: S3_SECRET_ACCESS_KEY,
-        })
-      : null;
+  client = config.s3 ? new S3Client(config.s3) : null;
   return client;
 }
 
@@ -192,7 +178,7 @@ export async function removeObjects(
     try {
       await objectStorage()?.delete(key);
     } catch (error) {
-      console.error("Unable to delete stored file", key, error);
+      log.error("Unable to delete stored file", { key, error });
     }
   }
 }

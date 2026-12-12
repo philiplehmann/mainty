@@ -1,0 +1,4 @@
+[test]
+# A browser DOM and Testing Library for the React component tests
+# (*.test.tsx). The DOM must exist before Testing Library loads.
+preload = ["./src/client/test/dom.ts", "./src/client/test/testing-library.ts"]

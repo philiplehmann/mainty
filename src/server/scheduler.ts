@@ -122,11 +122,14 @@ function chooseAvailableMember(
   date: string,
   time: string | null,
 ): string | null {
-  for (let offset = 0; offset < roster.length; offset += 1) {
-    const memberId = roster[(startingIndex + offset) % roster.length];
-    if (!unavailability(context, memberId, date, time)) return memberId;
-  }
-  return null;
+  // Try everyone once, in roster order starting at `startingIndex`.
+  const start = startingIndex % roster.length;
+  const rotated = [...roster.slice(start), ...roster.slice(0, start)];
+  return (
+    rotated.find(
+      (memberId) => !unavailability(context, memberId, date, time),
+    ) ?? null
+  );
 }
 
 /** Whether a task is scheduled on `date` (ignoring who would take it). */
@@ -202,6 +205,9 @@ export function buildPlan(
               ) % roster.length;
       const plannedIndex = rotationIndex % roster.length;
       const plannedMemberId = roster[plannedIndex];
+      // The roster isn't empty and the index is taken modulo its length.
+      if (plannedMemberId === undefined)
+        throw new Error("The rotation index is outside the roster.");
       const id = occurrenceId(task.id, date);
       const record = state.occurrences[id];
       // Overrides pointing at removed or inactive people fall back to the plan.

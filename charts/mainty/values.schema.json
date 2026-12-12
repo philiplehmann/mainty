@@ -223,6 +223,10 @@
         "HOST": {
           "not": {},
           "description": "Set by the chart."
+        },
+        "METRICS_PORT": {
+          "not": {},
+          "description": "Set by the chart from metrics.port."
         }
       },
       "propertyNames": {
@@ -251,6 +255,21 @@
       "additionalProperties": false,
       "properties": {
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "not": { "const": 3000 },
+          "description": "Container port for /metrics; must differ from the app's port 3000."
+        }
       }
     },
     "resources": { "type": "object" },

@@ -361,7 +361,7 @@ test.describe("time", { tag: "@api" }, () => {
         }),
       );
       expect(plain.entries.map(({ id }: { id: string }) => id)).toEqual([
-        entries[3].id,
+        entries[3]?.id,
       ]);
       expect(plain.balances).toBeUndefined();
       expect(plain.todayWorked).toBeUndefined();

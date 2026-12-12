@@ -294,7 +294,9 @@ test("time booked to a Jira issue is logged, updated and removed as a worklog", 
       comment: "Playwright Member: Pressure test (Mainty)",
     },
   ]);
-  const [{ id }] = await worklogs();
+  const [worklog] = await worklogs();
+  if (!worklog) throw new Error("Expected the entry's worklog.");
+  const { id } = worklog;
 
   // Editing the entry updates the same worklog.
   await entry.getByTestId("time-entry-edit").click();

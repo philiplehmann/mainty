@@ -1,7 +1,25 @@
+# Only what the image build needs: sources, configs and migrations. Leaving the
+# rest out keeps unrelated changes (docs, tests, CI) from busting the cache.
 .git
+.github
+.agents
+.claude
 .env*
 !.env.example
 node_modules
+dist
 .output
+coverage
 playwright-report
 test-results
+charts
+docs
+e2e
+keycloak
+garage
+compose*.yaml
+Dockerfile
+*.md
+**/*.test.ts
+**/*.test.tsx
+src/client/test
