@@ -1,7 +1,5 @@
-import {
-  type AbsenceInput,
-  withReview,
-} from "../../../../shared/absence-review";
+import { withReview } from "../../../../shared/absence-review";
+import type { AbsenceInput } from "../../../../shared/api/absences";
 import { splitOccurrenceId } from "../../../../shared/occurrences";
 import { canManageMember } from "../../../../shared/permissions";
 import type { Actor, MaintenanceState, Viewer } from "../../../../shared/types";

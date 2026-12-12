@@ -1,13 +1,13 @@
 import { and, asc, eq } from "drizzle-orm";
-import {
-  type AbsenceInput,
-  withReview,
-} from "../../../../shared/absence-review";
+import { withReview } from "../../../../shared/absence-review";
+import type {
+  AbsenceInput,
+  AbsenceReview,
+} from "../../../../shared/api/absences";
 import { canManageMember } from "../../../../shared/permissions";
 import type {
   Absence,
   AbsenceMessage,
-  AbsenceStatus,
   Viewer,
 } from "../../../../shared/types";
 import { actorOf } from "../../../db/audit";
@@ -120,7 +120,7 @@ export async function reviewAbsence(
   orgId: string,
   viewer: Viewer,
   absenceId: string,
-  review: { status: AbsenceStatus; message?: string },
+  review: AbsenceReview,
 ) {
   const message = review.message?.trim() ?? "";
   if (message.length > MAX_MESSAGE)

@@ -1,8 +1,9 @@
 import { t } from "elysia";
-import { orgRoleValues } from "../../../../shared/types";
+import { absenceTypeValues, orgRoleValues } from "../../../../shared/types";
 import { STATE_LIMITS } from "../../../limits";
 import {
   clock,
+  endClock,
   id,
   intervalWeeks,
   isoDate,
@@ -10,10 +11,26 @@ import {
   policySchema,
   weekdays,
 } from "../../utils/schema";
-import { AbsenceModel } from "../absences/model";
 import { memberFields } from "../team/model";
 
+/**
+ * Same rules as `AbsenceModel.absence` in `shared/api/absences.ts`. It stays in
+ * TypeBox until the state model moves to Zod, since Elysia can't nest a Zod
+ * schema inside a TypeBox one. `absences/model.test.ts` keeps the two in step.
+ */
+const absence = t.Object({
+  id,
+  memberId: id,
+  type: oneOf(absenceTypeValues),
+  startDate: isoDate,
+  endDate: isoDate,
+  startTime: t.Union([clock, t.Null()]),
+  endTime: t.Union([endClock, t.Null()]),
+  note: t.String({ maxLength: 180 }),
+});
+
 export const StateModel = {
+  absence,
   state: t.Object({
     schemaVersion: t.Literal(1),
     revision: t.Integer({ minimum: 0 }),
@@ -63,7 +80,7 @@ export const StateModel = {
       }),
       { maxItems: STATE_LIMITS.teams },
     ),
-    absences: t.Array(AbsenceModel.absence, {
+    absences: t.Array(absence, {
       maxItems: STATE_LIMITS.absences,
     }),
     occurrences: t.Record(
