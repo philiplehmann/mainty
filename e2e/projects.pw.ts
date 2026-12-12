@@ -101,9 +101,9 @@ test("time is booked to a project task linked to a GitHub issue", {
   ).toHaveCount(0);
 });
 
-test("the project form explains bad input next to each field", async ({
-  page,
-}) => {
+test("the project form explains bad input next to each field", {
+  tag: "@owner",
+}, async ({ page }) => {
   await signIn(page, "owner");
   await openPage(page, "Projects");
   await page.getByRole("button", { name: "New project" }).click();
