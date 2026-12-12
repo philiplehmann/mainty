@@ -9,6 +9,8 @@ services:
       TRACKER_API_OVERRIDE: http://tracker-mock:4000
       # Fixed rates served by the app itself, so tests don't depend on the internet.
       EXCHANGE_RATES_URL: http://127.0.0.1:3000/api/test/exchange-rates
+      # A fixed Gravatar stand-in served by the app itself, for the same reason.
+      GRAVATAR_URL: http://127.0.0.1:3000/api/test/gravatar
     ports:
       - "127.0.0.1:3100:3000"
     depends_on:

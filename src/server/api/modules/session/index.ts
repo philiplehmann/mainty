@@ -5,6 +5,13 @@ import {
   listOrganizationsForUser,
 } from "../../../db/organizations";
 import { applyStoredGroups } from "../../../db/role-mapping";
+import { gravatarHash } from "../../../gravatar";
+
+/** A 1×1 PNG for the test Gravatar stand-in. */
+const TEST_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 export const session = new Elysia({ prefix: "/api" })
   .get("/config", () => ({
@@ -38,6 +45,22 @@ export const session = new Elysia({ prefix: "/api" })
           .map(([code, rate]) => [code, rate / unit]),
       ),
     };
+  })
+  // A stand-in for Gravatar in end-to-end tests: member@example.com has an
+  // image, manager@example.com answers something that isn't one, and nobody
+  // else has a Gravatar.
+  .get("/test/gravatar/:hash", ({ params, status }) => {
+    if (process.env.PLAYWRIGHT_TEST !== "1")
+      return status(404, { error: "Not found." });
+    if (params.hash === gravatarHash("member@example.com"))
+      return new Response(TEST_PNG, {
+        headers: { "Content-Type": "image/png" },
+      });
+    if (params.hash === gravatarHash("manager@example.com"))
+      return new Response("<html><script>alert(1)</script></html>", {
+        headers: { "Content-Type": "image/png" },
+      });
+    return status(404, { error: "Not found." });
   })
   .get("/test/identity", async ({ request, status }) => {
     if (process.env.PLAYWRIGHT_TEST !== "1")

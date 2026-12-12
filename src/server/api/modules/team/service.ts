@@ -8,6 +8,7 @@ import { recordAudit } from "../../../db/audit";
 import { db } from "../../../db/connection";
 import { calendarFeeds, organizations, teamMembers } from "../../../db/schema";
 import { changeFiles, uploadFile } from "../../../files";
+import { gravatarFor } from "../../../gravatar";
 import { RequestError } from "../../utils/errors";
 import { type ChangeResult, reject, saveChange } from "../state/service";
 
@@ -138,5 +139,33 @@ export async function setAvatar(
       },
     ]);
     return { result: undefined, release: [row.avatarFileId] };
+  });
+}
+
+/**
+ * The member's Gravatar, fetched by the server (see `src/server/gravatar.ts`).
+ * 404 when they have no email or no Gravatar; browsers then show initials.
+ */
+export async function openGravatar(
+  orgId: string,
+  memberId: string,
+): Promise<Response> {
+  const [member] = await db
+    .select({ email: teamMembers.email })
+    .from(teamMembers)
+    .where(
+      and(eq(teamMembers.id, memberId), eq(teamMembers.organizationId, orgId)),
+    );
+  if (!member) throw new RequestError(404, "Team member not found.");
+  const image = member.email ? await gravatarFor(member.email) : null;
+  if (!image) throw new RequestError(404, "No Gravatar for this member.");
+  return new Response(image.bytes, {
+    headers: {
+      "Content-Type": image.type,
+      // The address or the Gravatar may change; check again within the hour.
+      "Cache-Control": "private, max-age=3600",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "X-Content-Type-Options": "nosniff",
+    },
   });
 }

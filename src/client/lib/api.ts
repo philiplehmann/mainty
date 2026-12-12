@@ -581,12 +581,19 @@ export function fileUrl(
   return fileId ? orgPath(org, `/files/${encodeURIComponent(fileId)}`) : null;
 }
 
-/** A member's uploaded photo, or null without one. */
+/**
+ * A member's avatar image: their uploaded photo, else their Gravatar (fetched
+ * by the server, so browsers never contact Gravatar), else null for initials.
+ * The Gravatar answers 404 when there is none, and the avatar shows initials.
+ */
 export function avatarUrl(
   org: string,
-  member: { avatarFileId?: string | null },
+  member: { id: string; email: string | null; avatarFileId?: string | null },
 ): string | null {
-  return fileUrl(org, member.avatarFileId);
+  if (member.avatarFileId) return fileUrl(org, member.avatarFileId);
+  return member.email
+    ? orgPath(org, `/team/${encodeURIComponent(member.id)}/gravatar`)
+    : null;
 }
 
 function imageForm(file: File): FormData {

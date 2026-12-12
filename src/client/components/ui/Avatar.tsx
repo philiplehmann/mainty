@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { cx } from "./cx";
 
 const avatarSizes = {
@@ -6,14 +6,6 @@ const avatarSizes = {
   md: "h-10 w-10 rounded-xl text-sm",
   lg: "h-14 w-14 rounded-2xl text-lg",
   xl: "h-24 w-24 rounded-3xl text-3xl",
-};
-
-/** Pixels requested from Gravatar: twice the displayed size, for sharp screens. */
-const avatarPixels: Record<keyof typeof avatarSizes, number> = {
-  sm: 56,
-  md: 80,
-  lg: 112,
-  xl: 192,
 };
 
 const avatarTones = {
@@ -30,46 +22,6 @@ function initialsOf(name: string): string {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
-}
-
-const hashes = new Map<string, Promise<string | null>>();
-
-/** Gravatar's SHA-256 of the trimmed, lowercased address; null without Web Crypto. */
-function gravatarHash(email: string): Promise<string | null> {
-  const normalized = email.trim().toLowerCase();
-  let hash = hashes.get(normalized);
-  if (!hash) {
-    hash = globalThis.crypto?.subtle
-      ? crypto.subtle
-          .digest("SHA-256", new TextEncoder().encode(normalized))
-          .then((digest) =>
-            [...new Uint8Array(digest)]
-              .map((byte) => byte.toString(16).padStart(2, "0"))
-              .join(""),
-          )
-          .catch(() => null)
-      : Promise.resolve(null);
-    hashes.set(normalized, hash);
-  }
-  return hash;
-}
-
-/** The Gravatar URL for an email, or null; `d=404` lets people without one fall back to initials. */
-function useGravatar(email: string | null | undefined, pixels: number) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    setUrl(null);
-    if (!email) return;
-    let current = true;
-    void gravatarHash(email).then((hash) => {
-      if (current && hash)
-        setUrl(`https://gravatar.com/avatar/${hash}?s=${pixels}&d=404`);
-    });
-    return () => {
-      current = false;
-    };
-  }, [email, pixels]);
-  return url;
 }
 
 /** An image over a fallback; the fallback stays if the image fails to load. */
@@ -103,28 +55,21 @@ function ImageOr({
   );
 }
 
-/**
- * A person's uploaded photo, else their Gravatar, else their initials in a
- * colored square or circle.
- */
+/** A person's photo, or their initials in a colored square or circle when there is none or it fails to load. */
 export function Avatar({
   name,
   src,
-  email,
   size = "md",
   tone = "green",
   className,
 }: {
   name: string;
-  /** The uploaded photo, which takes precedence over Gravatar. */
+  /** The photo; initials show while it loads and if it fails. */
   src?: string | null;
-  /** Looks up a Gravatar when there is no uploaded photo. */
-  email?: string | null;
   size?: keyof typeof avatarSizes;
   tone?: keyof typeof avatarTones;
   className?: string;
 }) {
-  const gravatar = useGravatar(src ? null : email, avatarPixels[size]);
   return (
     <span
       aria-hidden
@@ -135,7 +80,7 @@ export function Avatar({
         className,
       )}
     >
-      <ImageOr src={src ?? gravatar}>{initialsOf(name)}</ImageOr>
+      <ImageOr src={src ?? null}>{initialsOf(name)}</ImageOr>
     </span>
   );
 }

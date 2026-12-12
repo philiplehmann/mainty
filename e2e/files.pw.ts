@@ -49,13 +49,19 @@ test("a team member uploads and removes their own photo", {
   await signIn(page, "member");
   await page.getByRole("link", { name: /My profile/ }).click();
   const panel = page.getByRole("region", { name: "Photo" });
+  // Without a photo, the Gravatar shows, fetched through the server.
+  const avatar = panel.locator("img");
+  await expect(avatar).toHaveAttribute(
+    "src",
+    /\/api\/orgs\/playwright-org\/team\/playwright-member\/gravatar$/,
+  );
   await panel.getByLabel("Upload your photo").setInputFiles({
     name: "me.png",
     mimeType: "image/png",
     buffer: png,
   });
   await expect(page.getByRole("status").last()).toHaveText("Photo updated.");
-  await expect(panel.locator('img[src*="/api/orgs/"]')).toHaveAttribute(
+  await expect(avatar).toHaveAttribute(
     "src",
     /\/api\/orgs\/playwright-org\/files\//,
   );
@@ -63,4 +69,5 @@ test("a team member uploads and removes their own photo", {
   await panel.getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("status").last()).toHaveText("Photo removed.");
   await expect(panel.getByRole("button", { name: "Remove" })).toHaveCount(0);
+  await expect(avatar).toHaveAttribute("src", /\/gravatar$/);
 });

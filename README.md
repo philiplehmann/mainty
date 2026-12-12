@@ -111,7 +111,9 @@ An owner can let the identity provider decide roles under *Administration → Or
 
 Administrators can upload an organization logo under *Administration → Organization* (`PUT`/`DELETE /api/orgs/:org/logo`). It replaces the default icon in the navigation and appears next to the organization in the organization list.
 
-Each roster entry can have a photo, uploaded on the member's page by the member or an administrator (`PUT`/`DELETE /api/orgs/:org/team/:memberId/avatar`). Photos belong to the roster entry, so someone in several organizations has one per organization. Without a photo, the browser loads the [Gravatar](https://gravatar.com/) for the member's email (a SHA-256 hash of the address is sent to gravatar.com, never the address itself), and falls back to initials when there is none.
+Each roster entry can have a photo, uploaded on the member's page by the member or an administrator (`PUT`/`DELETE /api/orgs/:org/team/:memberId/avatar`). Photos belong to the roster entry, so someone in several organizations has one per organization. Without a photo, the member's [Gravatar](https://gravatar.com/) is shown, and initials when there is none.
+
+Browsers never contact Gravatar: they load `GET /api/orgs/:org/team/:memberId/gravatar`, and the server fetches the image (by the SHA-256 hash of the address, never the address itself), checks that it is a raster image like an upload, and caches it for an hour. The page therefore needs no outside image source in its content security policy, and Gravatar learns nothing about who is looking. Set `GRAVATAR_URL` to another service with the same interface, or to `off` to show initials only.
 
 ## Files
 
@@ -120,11 +122,11 @@ Uploads are handled in one place, `src/server/files.ts`: it checks each file's t
 | Use | Formats | Size | Who can download it |
 | --- | --- | --- | --- |
 | Logo, photo | PNG, JPEG, WebP, GIF (no SVG, which can carry scripts) | 2 MB | Everyone in the organization |
-| Receipt | PDF, JPEG, PNG, WebP, HEIC | 10 MB | The member who submitted it and administrators |
+| Receipt | PDF, JPEG, PNG, WebP, HEIC | 10 MB | The member who submitted it and administrators, if they have the expenses feature themselves |
 
 Uploads go through the record that uses the file (the logo and photo endpoints above and the expense form), so the file and its link are saved in the same transaction: a failed change removes the new upload, and a replaced or removed file is deleted once the change is saved. Removing a member or an expense, or deleting the organization, deletes their files too.
 
-Every file is downloaded from `GET /api/orgs/:org/files/:fileId`; anyone else gets a 404. A new upload always gets a new ID, so files everyone may see are cached by browsers, while receipts are never cached. Images are served with a sandboxing content security policy and `nosniff`.
+Every file is downloaded from `GET /api/orgs/:org/files/:fileId`; anyone else gets a 404. Receipts need the viewer's own expenses feature: an administrator who has expenses turned off still sees the expenses other members submit (to review them), but not their receipts. A new upload always gets a new ID, so files everyone may see are cached by browsers, while receipts are never cached. Images are served with a sandboxing content security policy and `nosniff`.
 
 ## Availability and scheduling
 
