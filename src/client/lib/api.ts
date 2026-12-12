@@ -1,3 +1,4 @@
+import type { TSchema } from "@sinclair/typebox";
 import type {
   AbsenceMessageResponse,
   AbsenceMessagesResponse,
@@ -76,6 +77,7 @@ import type {
   SyncResult,
   TimeEntry,
 } from "../../shared/types";
+import type { Models } from "./validation";
 
 const serverApiOrigin =
   (typeof process !== "undefined" && process.env.API_ORIGIN) ||
@@ -150,14 +152,36 @@ export function putMaintenanceState(
   org: string,
   state: MaintenanceState,
 ): Promise<ChangeResponse> {
-  return sendChange(orgPath(org, "/state"), "PUT", state);
+  return sendChange(
+    orgPath(org, "/state"),
+    "PUT",
+    state,
+    (m) => m.StateModel.state,
+  );
 }
 
-function jsonRequest<T>(
+/** Picks the route's shared request schema; see `models` in ./validation. */
+export type SchemaPick = (models: Models) => TSchema;
+
+/**
+ * Throws the message a form shows when `body` breaks the route's shared
+ * schema, so bad input fails before the request instead of with a 422. The
+ * validator and schemas load on the first request that sends data.
+ */
+async function assertInput(pick: SchemaPick | undefined, body: unknown) {
+  if (!pick) return;
+  const { inputError, models } = await import("./validation");
+  const error = inputError(pick(models), body);
+  if (error) throw new Error(error);
+}
+
+async function jsonRequest<T>(
   path: string,
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   body?: unknown,
+  schema?: SchemaPick,
 ): Promise<T> {
+  await assertInput(schema, body);
   return request<T>(path, {
     method,
     ...(body === undefined
@@ -172,14 +196,24 @@ function jsonRequest<T>(
 export function createOrganization(
   name: string,
 ): Promise<CreatedOrganizationResponse> {
-  return jsonRequest("/api/orgs", "POST", { name });
+  return jsonRequest(
+    "/api/orgs",
+    "POST",
+    { name },
+    (m) => m.OrganizationModel.name,
+  );
 }
 
 export function updateOrganization(
   org: string,
   changes: OrganizationUpdate,
 ): Promise<OrganizationUpdateResponse> {
-  return jsonRequest(orgPath(org), "PATCH", changes);
+  return jsonRequest(
+    orgPath(org),
+    "PATCH",
+    changes,
+    (m) => m.OrganizationModel.update,
+  );
 }
 
 export function deleteOrganization(org: string): Promise<DeletedResponse> {
@@ -195,6 +229,7 @@ export function setMemberRole(
     orgPath(org, `/members/${encodeURIComponent(memberId)}/role`),
     "PUT",
     { role },
+    (m) => m.OrganizationModel.role,
   );
 }
 
@@ -202,9 +237,12 @@ export function transferOwnership(
   org: string,
   memberId: string,
 ): Promise<StateResponse> {
-  return jsonRequest(orgPath(org, "/transfer-ownership"), "POST", {
-    memberId,
-  });
+  return jsonRequest(
+    orgPath(org, "/transfer-ownership"),
+    "POST",
+    { memberId },
+    (m) => m.OrganizationModel.transfer,
+  );
 }
 
 export function fetchRoleMapping(org: string): Promise<RoleMappingSettings> {
@@ -215,7 +253,12 @@ export function saveRoleMapping(
   org: string,
   mapping: RoleMappingInput,
 ): Promise<RoleMappingResponse> {
-  return jsonRequest(orgPath(org, "/role-mapping"), "PUT", mapping);
+  return jsonRequest(
+    orgPath(org, "/role-mapping"),
+    "PUT",
+    mapping,
+    (m) => m.OrganizationModel.roleMapping,
+  );
 }
 
 export function fetchFeatureSettings(org: string): Promise<FeatureSettings> {
@@ -226,7 +269,12 @@ export function saveOrganizationFeatures(
   org: string,
   features: string[],
 ): Promise<FeatureSettings> {
-  return jsonRequest(orgPath(org, "/features"), "PUT", { features });
+  return jsonRequest(
+    orgPath(org, "/features"),
+    "PUT",
+    { features },
+    (m) => m.OrganizationModel.features,
+  );
 }
 
 export function saveMemberFeatures(
@@ -238,6 +286,7 @@ export function saveMemberFeatures(
     orgPath(org, `/members/${encodeURIComponent(memberId)}/features`),
     "PUT",
     overrides,
+    (m) => m.OrganizationModel.memberFeatures,
   );
 }
 
@@ -246,7 +295,9 @@ export async function sendChange(
   path: string,
   method: "POST" | "PUT" | "DELETE",
   body?: unknown,
+  schema?: SchemaPick,
 ): Promise<ChangeResponse> {
+  await assertInput(schema, body);
   const response = await fetch(apiUrl(path), {
     method,
     credentials: "include",
@@ -288,11 +339,17 @@ export function saveTimeEntry(
   isNew: boolean,
 ): Promise<TimeEntryResponse> {
   return isNew
-    ? jsonRequest(orgPath(org, "/time"), "POST", entry)
+    ? jsonRequest(
+        orgPath(org, "/time"),
+        "POST",
+        entry,
+        (m) => m.TimeModel.entry,
+      )
     : jsonRequest(
         orgPath(org, `/time/${encodeURIComponent(entry.id)}`),
         "PUT",
         entry,
+        (m) => m.TimeModel.entry,
       );
 }
 
@@ -307,7 +364,12 @@ export function startTimer(
   org: string,
   input: TimerStart,
 ): Promise<TimeEntryResponse> {
-  return jsonRequest(orgPath(org, "/time/start"), "POST", input);
+  return jsonRequest(
+    orgPath(org, "/time/start"),
+    "POST",
+    input,
+    (m) => m.TimeModel.start,
+  );
 }
 
 export function fetchProjects(org: string): Promise<ProjectCatalog> {
@@ -320,11 +382,17 @@ export function saveProject(
   isNew: boolean,
 ): Promise<ProjectResponse> {
   return isNew
-    ? jsonRequest(orgPath(org, "/projects"), "POST", project)
+    ? jsonRequest(
+        orgPath(org, "/projects"),
+        "POST",
+        project,
+        (m) => m.ProjectModel.project,
+      )
     : jsonRequest(
         orgPath(org, `/projects/${encodeURIComponent(project.id)}`),
         "PUT",
         project,
+        (m) => m.ProjectModel.project,
       );
 }
 
@@ -346,11 +414,12 @@ export function saveProjectTask(
 ): Promise<ProjectTaskResponse> {
   const base = `/projects/${encodeURIComponent(projectId)}/tasks`;
   return isNew
-    ? jsonRequest(orgPath(org, base), "POST", task)
+    ? jsonRequest(orgPath(org, base), "POST", task, (m) => m.ProjectModel.task)
     : jsonRequest(
         orgPath(org, `${base}/${encodeURIComponent(task.id)}`),
         "PUT",
         task,
+        (m) => m.ProjectModel.task,
       );
 }
 
@@ -373,14 +442,24 @@ export function lookupIssue(
   org: string,
   input: IssueLookupInput,
 ): Promise<IssueLookupResponse> {
-  return jsonRequest(orgPath(org, "/projects/issue-lookup"), "POST", input);
+  return jsonRequest(
+    orgPath(org, "/projects/issue-lookup"),
+    "POST",
+    input,
+    (m) => m.ProjectModel.lookup,
+  );
 }
 
 export function stopTimer(
   org: string,
   input: TimerStop,
 ): Promise<TimerStopResponse> {
-  return jsonRequest(orgPath(org, "/time/stop"), "POST", input);
+  return jsonRequest(
+    orgPath(org, "/time/stop"),
+    "POST",
+    input,
+    (m) => m.TimeModel.stop,
+  );
 }
 
 export function fetchExpenses(org: string): Promise<ExpensesResponse> {
@@ -388,11 +467,13 @@ export function fetchExpenses(org: string): Promise<ExpensesResponse> {
 }
 
 /** Creates (no id) or updates an expense from its form, including the receipt file. */
-export function saveExpense(
+export async function saveExpense(
   org: string,
   form: FormData,
   id?: string,
 ): Promise<ExpenseResponse> {
+  // The receipt is a file; the other fields follow the shared form schema.
+  await assertInput((m) => m.ExpenseModel.form, Object.fromEntries(form));
   return request(
     orgPath(org, id ? `/expenses/${encodeURIComponent(id)}` : "/expenses"),
     { method: id ? "PUT" : "POST", body: form },
@@ -418,6 +499,7 @@ export function reviewExpense(
     orgPath(org, `/expenses/${encodeURIComponent(id)}/review`),
     "POST",
     review,
+    (m) => m.ExpenseModel.review,
   );
 }
 
@@ -430,7 +512,12 @@ export function requestExpenseChange(
   id: string,
   body: ExpenseChangeRequest,
 ): Promise<ExpenseResponse> {
-  return jsonRequest(expensePath(org, id, "/requests"), "POST", body);
+  return jsonRequest(
+    expensePath(org, id, "/requests"),
+    "POST",
+    body,
+    (m) => m.ExpenseModel.changeRequest,
+  );
 }
 
 export function withdrawExpenseRequest(
@@ -455,6 +542,7 @@ export function decideExpenseRequest(
     expensePath(org, id, `/requests/${encodeURIComponent(requestId)}/decision`),
     "POST",
     decision,
+    (m) => m.ExpenseModel.decision,
   );
 }
 
@@ -514,7 +602,12 @@ export function saveFinanceSettings(
   org: string,
   settings: FinanceSettings,
 ): Promise<FinanceSettingsResponse> {
-  return jsonRequest(orgPath(org, "/finance"), "PUT", settings);
+  return jsonRequest(
+    orgPath(org, "/finance"),
+    "PUT",
+    settings,
+    (m) => m.FinanceModel.settings,
+  );
 }
 
 /** Changes the default expense currency and/or the currencies offered. */
@@ -522,7 +615,12 @@ export function saveCurrencySettings(
   org: string,
   change: CurrencyChange,
 ): Promise<CurrencySettings> {
-  return jsonRequest(orgPath(org, "/finance/currencies"), "PUT", change);
+  return jsonRequest(
+    orgPath(org, "/finance/currencies"),
+    "PUT",
+    change,
+    (m) => m.FinanceModel.currencies,
+  );
 }
 
 function paymentDetailsPath(org: string, memberId: string): string {
@@ -544,7 +642,12 @@ export function savePaymentDetails(
   memberId: string,
   details: PaymentDetails,
 ): Promise<SavedPaymentDetailsResponse> {
-  return jsonRequest(paymentDetailsPath(org, memberId), "PUT", details);
+  return jsonRequest(
+    paymentDetailsPath(org, memberId),
+    "PUT",
+    details,
+    (m) => m.FinanceModel.paymentDetails,
+  );
 }
 
 export function deletePaymentDetails(
@@ -660,6 +763,7 @@ export function postAbsenceMessage(
     orgPath(org, `/absences/${encodeURIComponent(absenceId)}/messages`),
     "POST",
     { body },
+    (m) => m.AbsenceModel.message,
   );
 }
 
@@ -673,6 +777,7 @@ export function reviewAbsence(
     orgPath(org, `/absences/${encodeURIComponent(absenceId)}/review`),
     "POST",
     review,
+    (m) => m.AbsenceModel.review,
   );
 }
 
@@ -709,7 +814,12 @@ export function connectIntegration(
   provider: IssueProvider,
   input: IntegrationConnect,
 ): Promise<IntegrationResponse> {
-  return jsonRequest(orgPath(org, `/integrations/${provider}`), "PUT", input);
+  return jsonRequest(
+    orgPath(org, `/integrations/${provider}`),
+    "PUT",
+    input,
+    (m) => m.IntegrationModel.connect,
+  );
 }
 
 export function disconnectIntegration(
@@ -737,6 +847,7 @@ export function importTrackerIssues(
     orgPath(org, `/projects/${encodeURIComponent(projectId)}/import`),
     "POST",
     { issues },
+    (m) => m.ProjectModel.import,
   );
 }
 

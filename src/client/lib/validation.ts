@@ -1,10 +1,37 @@
 import type { Static, TSchema } from "@sinclair/typebox";
 import { type TypeCheck, TypeCompiler } from "@sinclair/typebox/compiler";
 import { ValueErrorType } from "@sinclair/typebox/errors";
+import { AbsenceModel } from "../../shared/api/absences";
+import { ExpenseModel } from "../../shared/api/expenses";
+import { FinanceModel } from "../../shared/api/finance";
+import { IntegrationModel } from "../../shared/api/integrations";
+import { OrganizationModel } from "../../shared/api/organizations";
+import { ProjectModel } from "../../shared/api/projects";
+import { StateModel } from "../../shared/api/state";
+import { TeamModel } from "../../shared/api/team";
+import { TimeModel } from "../../shared/api/time";
+
+/**
+ * The shared request schemas. They load with this module, on the first
+ * request that sends data, to keep TypeBox out of the initial bundle.
+ */
+export const models = {
+  AbsenceModel,
+  ExpenseModel,
+  FinanceModel,
+  IntegrationModel,
+  OrganizationModel,
+  ProjectModel,
+  StateModel,
+  TeamModel,
+  TimeModel,
+};
+
+export type Models = typeof models;
 
 const checks = new WeakMap<TSchema, TypeCheck<TSchema>>();
 
-/** The shared schema compiled once, like the server does ahead of time. */
+/** The shared schema compiled once, as the server does ahead of time. */
 function compiled<T extends TSchema>(schema: T): TypeCheck<T> {
   let check = checks.get(schema);
   if (!check) {
@@ -14,32 +41,72 @@ function compiled<T extends TSchema>(schema: T): TypeCheck<T> {
   return check as TypeCheck<T>;
 }
 
-export type Checked<T> = { value: T } | { error: string };
+/** Field names that don't read well when split into words. */
+const knownLabels: Record<string, string> = {
+  iban: "The IBAN",
+  bic: "The BIC",
+  baseUrl: "The address",
+  datevConsultant: "The DATEV consultant number",
+  datevClient: "The DATEV client number",
+};
+
+/** "startDate" → "The start date"; a trailing "Id" is dropped. */
+function fieldLabel(field: string): string {
+  if (!field) return "A field";
+  const known = knownLabels[field];
+  if (known) return known;
+  const words = field
+    .replace(/Id$/, "")
+    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .toLowerCase();
+  return `The ${words}`;
+}
 
 /**
- * Checks input against a shared request schema before it is sent, so the form
- * shows what the server would reject. On failure, the error names the first
- * bad field by its label in the form.
+ * Why `input` doesn't match a shared request schema, as a sentence for the
+ * form's error line; null when it does. `labels` names fields as the form
+ * shows them, by property name; others are named from the property.
  */
-export function checkInput<T extends TSchema>(
-  schema: T,
+export function inputError(
+  schema: TSchema,
   input: unknown,
-  labels: Record<string, string>,
-): Checked<Static<T>> {
+  labels: Record<string, string> = {},
+): string | null {
   const check = compiled(schema);
-  if (check.Check(input)) return { value: input };
+  if (check.Check(input)) return null;
   const issue = check.Errors(input).First();
-  const field = issue?.path.split("/")[1] ?? "";
-  const label = labels[field] ?? "A field";
+  // The innermost named property: "/rules/0/startTime" → "startTime".
+  const field =
+    issue?.path
+      .split("/")
+      .filter((part) => part && !/^\d+$/.test(part))
+      .at(-1) ?? "";
+  const label = labels[field] ?? fieldLabel(field);
   switch (issue?.type) {
     case ValueErrorType.StringMaxLength:
     case ValueErrorType.ArrayMaxItems:
-      return { error: `${label} is too long.` };
+      return `${label} is too long.`;
     case ValueErrorType.StringMinLength:
     case ValueErrorType.ArrayMinItems:
     case ValueErrorType.ObjectRequiredProperty:
-      return { error: `${label} is required.` };
+      return `${label} is required.`;
+    case ValueErrorType.NumberMaximum:
+    case ValueErrorType.IntegerMaximum:
+      return `${label} is too large.`;
+    case ValueErrorType.NumberMinimum:
+    case ValueErrorType.IntegerMinimum:
+      return `${label} is too small.`;
     default:
-      return { error: `${label} is invalid.` };
+      return `${label} is invalid.`;
   }
+}
+
+/** `input` typed by the schema when it matches, else the error to show. */
+export function checkInput<T extends TSchema>(
+  schema: T,
+  input: unknown,
+  labels?: Record<string, string>,
+): { value: Static<T> } | { error: string } {
+  const error = inputError(schema, input, labels);
+  return error === null ? { value: input as Static<T> } : { error };
 }

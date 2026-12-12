@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { isEffective } from "../../shared/absence-review";
-import { type AbsenceInput, AbsenceModel } from "../../shared/api/absences";
+import type { AbsenceInput } from "../../shared/api/absences";
 import {
   absenceTypeLabel,
   absenceTypes,
@@ -28,7 +28,6 @@ import {
 import { useUnsavedChangesGuard } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
-import { checkInput } from "../lib/validation";
 import { useOrg } from "../org/context";
 import {
   absenceHours,
@@ -217,8 +216,14 @@ export function AbsenceEditor({
                     orgPath(org, `/absences/${encodeURIComponent(absence.id)}`),
                     "PUT",
                     input,
+                    (m) => m.AbsenceModel.absence,
                   )
-                : sendChange(orgPath(org, "/absences"), "POST", input),
+                : sendChange(
+                    orgPath(org, "/absences"),
+                    "POST",
+                    input,
+                    (m) => m.AbsenceModel.absence,
+                  ),
             absence
               ? "Absence updated."
               : ownRequest
@@ -650,32 +655,17 @@ function readAbsenceForm(
     : viewer.teamMemberId;
   if (!memberId)
     return "Link a team member account before recording an absence.";
-  const checked = checkInput(
-    AbsenceModel.absence,
-    {
-      id,
-      memberId,
-      type: data.get("type"),
-      startDate,
-      endDate,
-      startTime,
-      endTime,
-      note: String(data.get("note") ?? "").trim(),
-    },
-    absenceFieldLabels,
-  );
-  return "value" in checked ? checked.value : checked.error;
+  return {
+    id,
+    memberId,
+    type: String(data.get("type") ?? "other") as AbsenceType,
+    startDate,
+    endDate,
+    startTime,
+    endTime,
+    note: String(data.get("note") ?? "").trim(),
+  };
 }
-
-const absenceFieldLabels: Record<string, string> = {
-  memberId: "The person",
-  type: "The reason",
-  startDate: "The start date",
-  endDate: "The end date",
-  startTime: "The start time",
-  endTime: "The end time",
-  note: "The note",
-};
 
 function AbsenceFields({
   members,

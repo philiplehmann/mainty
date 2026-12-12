@@ -402,6 +402,7 @@ function SchedulePanel({ person }: { person: Member }) {
                   ),
                   "PUT",
                   schedule,
+                  (m) => m.TeamModel.schedule,
                 ),
               `Working schedule saved for ${person.name}.`,
               { onError },
