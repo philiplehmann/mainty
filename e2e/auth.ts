@@ -60,10 +60,9 @@ export async function signInWith(
   { email, password }: { email: string; password: string },
 ) {
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Continue with organization SSO" })
-    .click();
+  await page.getByTestId("sign-in-sso").click();
   await page.waitForURL("**/realms/maintenance/protocol/openid-connect/auth**");
+  // Keycloak's sign-in page has no test IDs; its stable element IDs stand in.
   await page.locator("#username").fill(email);
   await page.locator("#password").fill(password);
   await page.locator("#kc-login").click();
@@ -75,5 +74,5 @@ export async function signInWith(
       ),
     )
     .toBe(200);
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByTestId("sign-out")).toBeVisible();
 }

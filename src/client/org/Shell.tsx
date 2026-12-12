@@ -53,7 +53,12 @@ function NavLink({
 }) {
   const { org } = useOrg();
   return (
-    <NavItem to={to} params={{ slug: org }} activeOptions={{ exact }}>
+    <NavItem
+      to={to}
+      params={{ slug: org }}
+      activeOptions={{ exact }}
+      data-testid={`nav-${to === "/o/$slug" ? "plan" : to.slice("/o/$slug/".length)}`}
+    >
       <Icon name={icon} size={17} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <CountBadge count={badge} label="waiting" />
@@ -98,12 +103,16 @@ export function Shell() {
       ).length
     : 0;
   return (
-    <div className="planner-shell min-h-screen grid grid-cols-[248px_minmax(0,1fr)] bg-stone-50 text-slate-800">
+    <div
+      data-testid="org-shell"
+      className="planner-shell min-h-screen grid grid-cols-[248px_minmax(0,1fr)] bg-stone-50 text-slate-800"
+    >
       <aside className="planner-sidebar sticky top-0 flex h-screen min-h-screen flex-col overflow-y-auto bg-emerald-950 px-4 py-6 text-emerald-50 max-[850px]:py-3">
         <div className="mb-8 flex items-center gap-3 px-2 max-[850px]:mb-0">
           <Logo
             src={fileUrl(org, viewer.organizationLogoFileId)}
             className="planner-logo h-10 w-10 rounded-xl bg-emerald-800 text-emerald-100"
+            testId="nav-logo"
           >
             <Icon name="tasks" size={21} />
           </Logo>
@@ -116,6 +125,7 @@ export function Shell() {
           <button
             type="button"
             aria-expanded={menuOpen}
+            data-testid="nav-menu"
             aria-controls={menuId}
             onClick={() => setMenuOpen((open) => !open)}
             className="ml-auto hidden items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-emerald-50 hover:bg-white/[.06] max-[850px]:inline-flex"
@@ -206,6 +216,7 @@ export function Shell() {
             to="/o/$slug/members/$memberId"
             params={{ slug: org, memberId: viewer.teamMemberId }}
             className="mt-auto border border-white/10"
+            data-testid="nav-my-profile"
           >
             <Avatar
               name={me?.name ?? viewer.name}
@@ -214,7 +225,10 @@ export function Shell() {
             />
             <span className="min-w-0">
               <span className="block truncate">My profile</span>
-              <span className="block truncate text-[10px] font-normal opacity-60">
+              <span
+                data-testid="nav-my-profile-role"
+                className="block truncate text-[10px] font-normal opacity-60"
+              >
                 {roleLabels[viewer.role]}
               </span>
             </span>
@@ -237,11 +251,15 @@ export function Shell() {
               notify={notify}
             />
           )}
-          <span className="text-xs text-stone-500 max-[850px]:hidden">
+          <span
+            data-testid="header-viewer"
+            className="text-xs text-stone-500 max-[850px]:hidden"
+          >
             {viewer.name} · {roleLabels[viewer.role]}
           </span>
           <Button
             size="sm"
+            data-testid="sign-out"
             onClick={async () => {
               await fetch("/api/auth/sign-out", {
                 method: "POST",
@@ -304,6 +322,7 @@ function OrganizationSwitcher({
       <Select
         size="sm"
         aria-label="Switch organization"
+        data-testid="org-switcher"
         value={current}
         onChange={(event) => {
           const value = event.currentTarget.value;

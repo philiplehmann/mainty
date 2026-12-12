@@ -104,53 +104,57 @@ test("an organization with 50 members stays practical", {
     ]) {
       const started = Date.now();
       await page.goto(`${org}${path}`);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByTestId("page-title")).toBeVisible();
       expect(Date.now() - started, `${path} load time`).toBeLessThan(5_000);
     }
 
     // The member list can be searched, and the search is kept in the URL.
     await page.goto(`${org}/members`);
-    const members = page.getByRole("list", { name: "Members" });
-    await expect(members.getByRole("listitem")).toHaveCount(MEMBERS + 1);
-    await page.getByLabel("Find a member by name or email").fill("Person 4");
-    await expect(members.getByRole("listitem")).toHaveCount(10);
+    // Each member's card is `member-card-<member id>`.
+    const cards = page.getByTestId("member-list").getByTestId(/^member-card-/);
+    await expect(cards).toHaveCount(MEMBERS + 1);
+    await page.getByTestId("member-search").fill("Person 4");
+    await expect(cards).toHaveCount(10);
     await expect(page).toHaveURL(/[?&]q=Person(\+|%20)4/);
     await page.reload();
-    await expect(members.getByRole("listitem")).toHaveCount(10);
+    await expect(cards).toHaveCount(10);
 
     // A group's rotation: find people, add them at once and move one to the
     // front without clicking through every position.
     await page.goto(`${org}/tasks`);
-    await page
-      .getByRole("region", { name: "Group Area 1" })
-      .getByRole("button", { name: "Edit group" })
-      .click();
-    const dialog = page.getByRole("dialog", { name: "Edit group" });
-    await dialog.getByLabel("Find a person").fill("Person 4");
-    await dialog.getByRole("button", { name: "Select shown" }).click();
+    const group = page.getByTestId("group-card-Area 1");
+    await group.getByTestId("group-edit").click();
+    const dialog = page.getByTestId("group-dialog");
+    await expect(dialog).toHaveAccessibleName("Edit group");
+    await dialog.getByTestId("people-filter").fill("Person 4");
+    await expect(dialog.getByTestId("people-select")).toHaveText(
+      "Select shown",
+    );
+    await dialog.getByTestId("people-select").click();
     await dialog
-      .getByRole("combobox", { name: `Position of ${name(45)}` })
+      .getByTestId("roster-member-scale-45")
+      .getByTestId("roster-position")
       .selectOption("0");
-    await expect(dialog.getByRole("listitem").first()).toContainText(name(45));
+    // The rotation order is what's under test: rows are `roster-member-<member id>`.
+    await expect(dialog.getByTestId(/^roster-member-/).first()).toContainText(
+      name(45),
+    );
     // The save button stays in view however long the dialog is.
-    await expect(
-      dialog.getByRole("button", { name: "Save group" }),
-    ).toBeInViewport();
-    await dialog.getByRole("button", { name: "Save group" }).click();
+    await expect(dialog.getByTestId("group-save")).toBeInViewport();
+    await dialog.getByTestId("group-save").click();
     await expect(dialog).toBeHidden();
-    await expect(
-      page.getByRole("region", { name: "Group Area 1" }),
-    ).toContainText(`20 people: ${name(45)}`);
+    await expect(group).toContainText(`20 people: ${name(45)}`);
 
     // A team keeps members that are filtered out of view when it is saved.
     await page.goto(`${org}/teams`);
-    await page.getByRole("button", { name: "Edit Crew 1" }).click();
-    const teamDialog = page.getByRole("dialog", { name: "Edit team" });
-    await teamDialog.getByLabel("Find a person").fill(name(10));
-    await teamDialog.getByLabel(name(10)).uncheck();
-    await teamDialog.getByRole("button", { name: "Save team" }).click();
+    const crew = page.getByTestId("team-card-Crew 1");
+    await crew.getByTestId("team-edit").click();
+    const teamDialog = page.getByTestId("team-dialog");
+    await expect(teamDialog).toHaveAccessibleName("Edit team");
+    await teamDialog.getByTestId("people-filter").fill(name(10));
+    await teamDialog.getByTestId("people-option-scale-10").uncheck();
+    await teamDialog.getByTestId("team-save").click();
     await expect(teamDialog).toBeHidden();
-    const crew = page.getByRole("article", { name: "Crew 1" });
     await expect(crew).not.toContainText(name(10));
     await expect(crew).toContainText(name(11));
     await expect(crew).toContainText(name(19));

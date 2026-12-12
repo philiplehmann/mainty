@@ -62,15 +62,19 @@ export function ExternalLink({
   href,
   children,
   label,
+  testId,
 }: {
   href: string;
   children: ReactNode;
   /** Accessible name when the text alone is ambiguous. */
   label?: string;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <TextAnchor
       href={href}
+      data-testid={testId}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={label}
@@ -96,13 +100,17 @@ export const NavItem = createLink(NavAnchor);
 export function Tabs({
   label,
   children,
+  testId,
 }: {
   label: string;
   children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <nav
       aria-label={label}
+      data-testid={testId}
       className="mb-6 flex gap-6 overflow-x-auto border-b border-stone-200"
     >
       {children}
@@ -115,6 +123,7 @@ export function Breadcrumbs({ children }: { children: ReactNode }) {
   return (
     <nav
       aria-label="Breadcrumb"
+      data-testid="breadcrumbs"
       className="mb-4 flex items-center gap-1.5 text-xs text-stone-500 [&>*+*]:before:mr-1.5 [&>*+*]:before:content-['/']"
     >
       {children}
@@ -128,19 +137,28 @@ export function FilterTabs<T extends string>({
   options,
   value,
   onChange,
+  testId,
 }: {
   label: string;
   options: { value: T; label: string; count?: number }[];
   value: T;
   onChange: (value: T) => void;
+  /** The list's `data-testid`; each tab gets `<testId>-<value>`. */
+  testId?: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="flex flex-wrap gap-1">
+    <div
+      role="tablist"
+      aria-label={label}
+      data-testid={testId}
+      className="flex flex-wrap gap-1"
+    >
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           role="tab"
+          data-testid={testId && `${testId}-${option.value}`}
           aria-selected={value === option.value}
           onClick={() => onChange(option.value)}
           className={cx(

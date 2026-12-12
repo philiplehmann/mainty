@@ -11,26 +11,40 @@ export function PeriodSwitcher({
   unit = "month",
   onPrevious,
   onNext,
+  testId = "period",
 }: {
   label: string;
   hint?: string;
   unit?: "month" | "week";
   onPrevious: () => void;
   onNext: () => void;
+  /** Prefix of the `data-testid`s: `<testId>-previous`, `-label`, `-next`. */
+  testId?: string;
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <IconButton icon="left" label={`Previous ${unit}`} onClick={onPrevious} />
+      <IconButton
+        icon="left"
+        label={`Previous ${unit}`}
+        onClick={onPrevious}
+        testId={`${testId}-previous`}
+      />
       <div className="min-w-36 text-center">
         <strong
           aria-live="polite"
+          data-testid={`${testId}-label`}
           className="block text-xs font-bold text-slate-700"
         >
           {label}
         </strong>
         {hint && <span className="text-[10px] text-stone-500">{hint}</span>}
       </div>
-      <IconButton icon="right" label={`Next ${unit}`} onClick={onNext} />
+      <IconButton
+        icon="right"
+        label={`Next ${unit}`}
+        onClick={onNext}
+        testId={`${testId}-next`}
+      />
     </div>
   );
 }

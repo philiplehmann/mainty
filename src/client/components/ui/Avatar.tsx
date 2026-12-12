@@ -29,10 +29,12 @@ function ImageOr({
   src,
   fit = "cover",
   children,
+  testId,
 }: {
   src: string | null;
   fit?: "cover" | "contain";
   children: ReactNode;
+  testId?: string;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   return (
@@ -41,6 +43,7 @@ function ImageOr({
       {src && failed !== src && (
         <img
           src={src}
+          data-testid={testId}
           alt=""
           loading="lazy"
           referrerPolicy="no-referrer"
@@ -62,6 +65,7 @@ export function Avatar({
   size = "md",
   tone = "green",
   className,
+  testId,
 }: {
   name: string;
   /** The photo; initials show while it loads and if it fails. */
@@ -69,6 +73,8 @@ export function Avatar({
   size?: keyof typeof avatarSizes;
   tone?: keyof typeof avatarTones;
   className?: string;
+  /** The photo's `data-testid` (only while a photo shows), for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <span
@@ -80,7 +86,9 @@ export function Avatar({
         className,
       )}
     >
-      <ImageOr src={src ?? null}>{initialsOf(name)}</ImageOr>
+      <ImageOr src={src ?? null} testId={testId}>
+        {initialsOf(name)}
+      </ImageOr>
     </span>
   );
 }
@@ -90,11 +98,14 @@ export function Logo({
   src,
   className,
   children,
+  testId,
 }: {
   src: string | null;
   className?: string;
   /** Shown without a logo, e.g. an icon or initials. */
   children: ReactNode;
+  /** The logo image's `data-testid` (only while a logo shows), for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <span
@@ -104,7 +115,7 @@ export function Logo({
         className,
       )}
     >
-      <ImageOr src={src} fit="contain">
+      <ImageOr src={src} fit="contain" testId={testId}>
         {children}
       </ImageOr>
     </span>

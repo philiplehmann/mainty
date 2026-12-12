@@ -42,6 +42,7 @@ export function PeoplePicker({
       {long && (
         <ListFilter
           label="Find a person"
+          testId="people-filter"
           value={filter}
           onChange={setFilter}
           shown={shown.length}
@@ -50,6 +51,7 @@ export function PeoplePicker({
             <>
               <Button
                 size="sm"
+                data-testid="people-select"
                 disabled={!addable.length}
                 onClick={() =>
                   onChange([...selected, ...addable.map((person) => person.id)])
@@ -82,6 +84,7 @@ export function PeoplePicker({
           return (
             <Checkbox
               key={person.id}
+              data-testid={`people-option-${person.id}`}
               label={`${person.name}${person.active ? "" : " (inactive)"}`}
               checked={checked}
               disabled={!choosable(person) && !checked}

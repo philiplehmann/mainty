@@ -154,14 +154,27 @@ function ProjectEditor({
       eyebrow="Projects"
       description="People book their time to a project and, optionally, one of its tasks."
       onClose={onCancel}
+      testId="project-dialog"
     >
       <form noValidate onSubmit={submitForm(form)}>
         <FormGrid columns={2}>
           <form.AppField name="name">
-            {(field) => <field.TextField label="Project name" wide />}
+            {(field) => (
+              <field.TextField
+                label="Project name"
+                wide
+                testId="project-form-name"
+              />
+            )}
           </form.AppField>
           <form.AppField name="client">
-            {(field) => <field.TextField label="Client (optional)" wide />}
+            {(field) => (
+              <field.TextField
+                label="Client (optional)"
+                wide
+                testId="project-form-client"
+              />
+            )}
           </form.AppField>
           <form.AppField name="description">
             {(field) => (
@@ -169,6 +182,7 @@ function ProjectEditor({
                 label="Description (optional)"
                 wide
                 rows={2}
+                testId="project-form-description"
               />
             )}
           </form.AppField>
@@ -177,6 +191,7 @@ function ProjectEditor({
               <field.SelectField
                 label="Issue tracker"
                 wide
+                testId="project-form-provider"
                 hint="Lets you link tasks by issue number or key instead of the full URL."
               >
                 <option value="">None</option>
@@ -192,6 +207,7 @@ function ProjectEditor({
                   label="Repository"
                   wide
                   placeholder="owner/repository"
+                  testId="project-form-issue-project"
                 />
               )}
             </form.AppField>
@@ -204,12 +220,17 @@ function ProjectEditor({
                     label="Jira site"
                     type="url"
                     placeholder="https://your-site.atlassian.net"
+                    testId="project-form-issue-base-url"
                   />
                 )}
               </form.AppField>
               <form.AppField name="issueProject">
                 {(field) => (
-                  <field.TextField label="Project key" placeholder="OPS" />
+                  <field.TextField
+                    label="Project key"
+                    placeholder="OPS"
+                    testId="project-form-issue-project"
+                  />
                 )}
               </form.AppField>
             </>
@@ -219,6 +240,7 @@ function ProjectEditor({
               {(field) => (
                 <field.CheckboxField
                   label="Import new issues automatically"
+                  data-testid="project-form-auto-import"
                   hint="Sync and webhooks add new open issues as tasks."
                 />
               )}
@@ -229,6 +251,7 @@ function ProjectEditor({
               {(field) => (
                 <field.CheckboxField
                   label="Log time in Jira"
+                  data-testid="project-form-log-work"
                   hint="Time booked to a task's issue becomes a worklog on it."
                 />
               )}
@@ -239,16 +262,19 @@ function ProjectEditor({
               {(field) => (
                 <field.CheckboxField
                   label="Archived"
+                  data-testid="project-form-archived"
                   hint="Archived projects keep their time but take no new entries."
                 />
               )}
             </form.AppField>
           )}
           <form.AppForm>
-            <form.FormErrors error={error} />
+            <form.FormErrors error={error} testId="project-form-error" />
             <FormActions>
-              <Button onClick={onCancel}>Cancel</Button>
-              <form.SubmitButton disabled={saving}>
+              <Button onClick={onCancel} data-testid="project-form-cancel">
+                Cancel
+              </Button>
+              <form.SubmitButton disabled={saving} testId="project-form-save">
                 Save project
               </form.SubmitButton>
             </FormActions>
@@ -343,6 +369,7 @@ function TaskEditor({
       eyebrow={project.name}
       description="Link a GitHub or Jira issue to see the work behind the time."
       onClose={onCancel}
+      testId="task-dialog"
     >
       <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
@@ -350,6 +377,7 @@ function TaskEditor({
             {(field) => (
               <FieldWithAction
                 label="Issue (optional)"
+                testId="task-form-issue"
                 hint={
                   lookup.message ??
                   (issue.trim()
@@ -363,6 +391,7 @@ function TaskEditor({
                 action={
                   <Button
                     size="sm"
+                    data-testid="task-form-fetch-title"
                     disabled={!parsed || lookup.busy}
                     onClick={() => void fetchTitle()}
                   >
@@ -371,6 +400,7 @@ function TaskEditor({
                 }
               >
                 <Input
+                  data-testid="task-form-issue-input"
                   value={field.state.value}
                   onChange={(event) => {
                     field.handleChange(event.currentTarget.value);
@@ -382,7 +412,9 @@ function TaskEditor({
             )}
           </form.Field>
           <form.AppField name="name">
-            {(field) => <field.TextField label="Task name" />}
+            {(field) => (
+              <field.TextField label="Task name" testId="task-form-name" />
+            )}
           </form.AppField>
           {task && (
             <form.AppField name="done">
@@ -395,10 +427,14 @@ function TaskEditor({
             </form.AppField>
           )}
           <form.AppForm>
-            <form.FormErrors error={error} />
+            <form.FormErrors error={error} testId="task-form-error" />
             <FormActions>
-              <Button onClick={onCancel}>Cancel</Button>
-              <form.SubmitButton disabled={saving}>Save task</form.SubmitButton>
+              <Button onClick={onCancel} data-testid="task-form-cancel">
+                Cancel
+              </Button>
+              <form.SubmitButton disabled={saving} testId="task-form-save">
+                Save task
+              </form.SubmitButton>
             </FormActions>
           </form.AppForm>
         </FormGrid>
@@ -440,6 +476,8 @@ function ProjectCard({
       as="article"
       aria-label={project.name}
       tone={project.archived ? "muted" : "default"}
+      // Keyed by name: tests know the names of the projects they create.
+      testId={`project-card-${project.name}`}
     >
       <CardHeader
         title={project.name}
@@ -466,21 +504,34 @@ function ProjectCard({
                     icon="link"
                     label={`Import issues from ${tracker}`}
                     onClick={onImport}
+                    testId="project-import"
                   />
                   <IconButton
                     icon="repeat"
                     label={`Sync with ${tracker}`}
                     onClick={onSync}
+                    testId="project-sync"
                   />
                 </>
               )}
-              <IconButton icon="plus" label="Add task" onClick={onAddTask} />
-              <IconButton icon="edit" label="Edit project" onClick={onEdit} />
+              <IconButton
+                icon="plus"
+                label="Add task"
+                onClick={onAddTask}
+                testId="project-add-task"
+              />
+              <IconButton
+                icon="edit"
+                label="Edit project"
+                onClick={onEdit}
+                testId="project-edit"
+              />
               <IconButton
                 icon="trash"
                 label="Delete project"
                 danger
                 onClick={onDelete}
+                testId="project-delete"
               />
             </>
           )
@@ -492,10 +543,12 @@ function ProjectCard({
       </CardHeader>
       {tasks.length > 0 && (
         <div className="mt-3">
-          <ItemList label={`Tasks of ${project.name}`}>
+          <ItemList label={`Tasks of ${project.name}`} testId="project-tasks">
             {tasks.map((task) => (
               <Item
                 key={task.id}
+                // Keyed by name: tests know the names of the tasks they add.
+                testId={`project-task-${task.name}`}
                 icon={task.done ? "check" : "tasks"}
                 meta={
                   <span className="flex flex-wrap items-center justify-end gap-2">
@@ -503,6 +556,7 @@ function ProjectCard({
                       <ExternalLink
                         href={task.issue.url}
                         label={`Open ${task.issue.key} in ${providerLabels[task.issue.provider]}`}
+                        testId="project-task-issue"
                       >
                         {task.issue.key}
                       </ExternalLink>
@@ -520,12 +574,14 @@ function ProjectCard({
                           icon="edit"
                           label={`Edit task ${task.name}`}
                           onClick={() => onEditTask(task)}
+                          testId="project-task-edit"
                         />
                         <IconButton
                           icon="trash"
                           label={`Remove task ${task.name}`}
                           danger
                           onClick={() => onDeleteTask(task)}
+                          testId="project-task-remove"
                         />
                       </>
                     )}
@@ -602,6 +658,7 @@ function ImportDialog({
       eyebrow={project.name}
       description={`Open issues in ${tracker}. Each becomes a task named after the issue.`}
       onClose={onCancel}
+      testId="project-import-dialog"
     >
       <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
@@ -610,6 +667,7 @@ function ImportDialog({
               value={filter}
               onChange={(event) => setFilter(event.currentTarget.value)}
               placeholder="Title or key"
+              data-testid="project-import-filter"
             />
           </Field>
           {query.isLoading ? (
@@ -623,6 +681,8 @@ function ImportDialog({
                   {issues.map((found) => (
                     <Checkbox
                       key={found.issue.url}
+                      // Keyed by the issue's key, e.g. acme/pumps#1 or OPS-7.
+                      data-testid={`project-import-issue-${found.issue.key}`}
                       checked={
                         Boolean(found.taskId) ||
                         field.state.value.includes(found.issue.url)
@@ -652,7 +712,10 @@ function ImportDialog({
             <form.FormErrors error={error} />
             <FormActions>
               <Button onClick={onCancel}>Cancel</Button>
-              <form.SubmitButton disabled={saving || !count}>
+              <form.SubmitButton
+                disabled={saving || !count}
+                testId="project-import-submit"
+              >
                 Import {count || ""} issue{count === 1 ? "" : "s"}
               </form.SubmitButton>
             </FormActions>
@@ -724,6 +787,7 @@ export function ProjectsView({ org, viewer, notify }: ViewProps) {
             <Button
               variant="primary"
               icon="plus"
+              data-testid="project-new"
               onClick={() => setProjectDialog({})}
             >
               New project
@@ -734,6 +798,7 @@ export function ProjectsView({ org, viewer, notify }: ViewProps) {
       <Toolbar>
         <FilterTabs
           label="Projects to show"
+          testId="projects-show"
           value={showArchived ? "archived" : "active"}
           options={[
             {

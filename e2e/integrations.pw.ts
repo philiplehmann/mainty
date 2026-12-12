@@ -27,11 +27,10 @@ async function worklogs(): Promise<
   return (await trackerCall("/_state")).worklogs;
 }
 
-async function openPage(page: Page, name: string, heading = name) {
-  await page.getByRole("link", { name, exact: true }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: heading }),
-  ).toBeVisible();
+/** Opens a page from the sidebar, e.g. `nav-projects`, and waits for its title. */
+async function openPage(page: Page, nav: string, title: string) {
+  await page.getByTestId(nav).click();
+  await expect(page.getByTestId("page-title")).toHaveText(title);
 }
 
 async function integration(page: Page, provider: "github" | "jira") {
@@ -66,11 +65,11 @@ async function deliver(
   return { status: response.status, body: await response.json() };
 }
 
+/** A task in a project's card; both are keyed by name. */
 function task(page: Page, project: string, name: string) {
   return page
-    .getByRole("list", { name: `Tasks of ${project}` })
-    .getByRole("listitem")
-    .filter({ hasText: name });
+    .getByTestId(`project-card-${project}`)
+    .getByTestId(`project-task-${name}`);
 }
 
 test.beforeAll(async () => {
@@ -81,17 +80,18 @@ test("GitHub issues are imported as tasks and kept in step by sync and webhooks"
   tag: "@admin",
 }, async ({ page }) => {
   await signIn(page, "admin");
-  await openPage(page, "Integrations");
-  const form = page.getByRole("form", { name: "Connect GitHub" });
-  await form.getByLabel("Access token").fill("ghp_wrong");
-  await form.getByRole("button", { name: "Connect GitHub" }).click();
-  await expect(form.getByRole("alert")).toHaveText(
+  await openPage(page, "nav-integrations", "Integrations");
+  const panel = page.getByTestId("integration-github");
+  const connect = panel.getByTestId("integration-github-connect");
+  await expect(connect).toHaveText("Connect GitHub");
+  await panel.getByTestId("integration-github-token-input").fill("ghp_wrong");
+  await connect.click();
+  await expect(panel.getByTestId("integration-github-form-error")).toHaveText(
     "GitHub rejected the credentials.",
   );
-  await form.getByLabel("Access token").fill("ghp_valid");
-  await form.getByRole("button", { name: "Connect GitHub" }).click();
-  await expect(page.getByRole("status").last()).toHaveText("GitHub connected.");
-  const panel = page.getByRole("region", { name: "GitHub" });
+  await panel.getByTestId("integration-github-token-input").fill("ghp_valid");
+  await connect.click();
+  await expect(page.getByTestId("toast")).toHaveText("GitHub connected.");
   await expect(panel).toContainText("mock-bot");
   const hook = await integration(page, "github");
   await expect(panel).toContainText(`${app}${hook.webhookPath}`);
@@ -99,26 +99,36 @@ test("GitHub issues are imported as tasks and kept in step by sync and webhooks"
   // The token never leaves the server.
   expect(JSON.stringify(hook)).not.toContain("ghp_valid");
 
-  await openPage(page, "Projects");
-  await page.getByRole("button", { name: "New project" }).click();
-  let dialog = page.getByRole("dialog", { name: "Create a project" });
-  await dialog.getByLabel("Project name").fill("Pumps sync");
-  await dialog.getByLabel("Issue tracker").selectOption("github");
-  await dialog.getByLabel("Repository", { exact: true }).fill("acme/pumps");
-  await dialog.getByRole("button", { name: "Save project" }).click();
-  const project = page.getByRole("article", { name: "Pumps sync" });
+  await openPage(page, "nav-projects", "Projects");
+  await page.getByTestId("project-new").click();
+  let dialog = page.getByTestId("project-dialog");
+  await dialog.getByTestId("project-form-name-input").fill("Pumps sync");
+  await dialog
+    .getByTestId("project-form-provider-input")
+    .selectOption("github");
+  await dialog
+    .getByTestId("project-form-issue-project-input")
+    .fill("acme/pumps");
+  await dialog.getByTestId("project-form-save").click();
+  const project = page.getByTestId("project-card-Pumps sync");
 
   // Only open issues are offered, not pull requests or closed issues.
-  await project
-    .getByRole("button", { name: "Import issues from GitHub" })
-    .click();
-  dialog = page.getByRole("dialog", { name: "Import issues" });
-  await expect(dialog.getByRole("checkbox")).toHaveCount(2);
+  await expect(project.getByTestId("project-import")).toHaveAttribute(
+    "aria-label",
+    "Import issues from GitHub",
+  );
+  await project.getByTestId("project-import").click();
+  dialog = page.getByTestId("project-import-dialog");
+  await expect(dialog.getByTestId(/^project-import-issue-/)).toHaveCount(2);
   await expect(dialog).not.toContainText("Bump dependencies");
   await expect(dialog).not.toContainText("Old bug");
-  await dialog.getByLabel("acme/pumps#1 · Leaking valve").check();
-  await dialog.getByRole("button", { name: "Import 1 issue" }).click();
-  await expect(page.getByRole("status").last()).toHaveText("Imported 1 issue.");
+  await expect(dialog).toContainText("acme/pumps#1 · Leaking valve");
+  await dialog.getByTestId("project-import-issue-acme/pumps#1").check();
+  await expect(dialog.getByTestId("project-import-submit")).toHaveText(
+    "Import 1 issue",
+  );
+  await dialog.getByTestId("project-import-submit").click();
+  await expect(page.getByTestId("toast")).toHaveText("Imported 1 issue.");
   await expect(task(page, "Pumps sync", "Leaking valve")).toContainText("open");
 
   // Signed webhooks update linked tasks.
@@ -143,13 +153,18 @@ test("GitHub issues are imported as tasks and kept in step by sync and webhooks"
   await expect(task(page, "Pumps sync", "Leaking valve")).toContainText("Done");
 
   // With automatic import, sync adds the other open issue…
-  await project.getByRole("button", { name: "Edit project" }).click();
-  dialog = page.getByRole("dialog", { name: "Edit project" });
-  await dialog.getByLabel("Import new issues automatically").check();
-  await dialog.getByRole("button", { name: "Save project" }).click();
+  await project.getByTestId("project-edit").click();
+  dialog = page.getByTestId("project-dialog");
+  await expect(dialog).toHaveAccessibleName("Edit project");
+  await dialog.getByTestId("project-form-auto-import").check();
+  await dialog.getByTestId("project-form-save").click();
   await expect(project).toContainText("Auto-import");
-  await project.getByRole("button", { name: "Sync with GitHub" }).click();
-  await expect(page.getByRole("status").last()).toHaveText(
+  await expect(project.getByTestId("project-sync")).toHaveAttribute(
+    "aria-label",
+    "Sync with GitHub",
+  );
+  await project.getByTestId("project-sync").click();
+  await expect(page.getByTestId("toast")).toHaveText(
     "Synced: 1 imported, 0 updated.",
   );
   await expect(task(page, "Pumps sync", "Noisy motor")).toBeVisible();
@@ -174,19 +189,23 @@ test("GitHub issues are imported as tasks and kept in step by sync and webhooks"
     ).body,
   ).toEqual({ ok: true, updated: 0, created: 1 });
   await page.reload();
-  await expect(
-    task(page, "Pumps sync", "New gasket").getByRole("link", {
-      name: "Open acme/pumps#5 in GitHub",
-    }),
-  ).toHaveAttribute("href", "https://github.com/acme/pumps/issues/5");
+  const issueLink = task(page, "Pumps sync", "New gasket").getByTestId(
+    "project-task-issue",
+  );
+  await expect(issueLink).toHaveAttribute(
+    "aria-label",
+    "Open acme/pumps#5 in GitHub",
+  );
+  await expect(issueLink).toHaveAttribute(
+    "href",
+    "https://github.com/acme/pumps/issues/5",
+  );
 
   // Integrations are for administrators only.
   const member = await page.context().browser()?.newPage();
   if (!member) throw new Error("No browser");
   await signIn(member, "member");
-  await expect(
-    member.getByRole("link", { name: "Integrations", exact: true }),
-  ).toHaveCount(0);
+  await expect(member.getByTestId("nav-integrations")).toHaveCount(0);
   await member.close();
 });
 
@@ -195,36 +214,51 @@ test("time booked to a Jira issue is logged, updated and removed as a worklog", 
 }, async ({ browser }) => {
   const admin = await browser.newPage();
   await signIn(admin, "owner");
-  await openPage(admin, "Integrations");
-  const form = admin.getByRole("form", { name: "Connect Jira" });
-  await form.getByLabel("Jira site").fill("https://acme.atlassian.net");
-  await form.getByLabel("Account email").fill("bot@example.com");
-  await form.getByLabel("API token").fill("jira-token");
-  await form.getByLabel("Time zone").fill("Europe/Zurich");
-  await form.getByRole("button", { name: "Connect Jira" }).click();
-  await expect(admin.getByRole("status").last()).toHaveText("Jira connected.");
-  await expect(admin.getByRole("region", { name: "Jira" })).toContainText(
-    "Mock Jira",
+  await openPage(admin, "nav-integrations", "Integrations");
+  const jira = admin.getByTestId("integration-jira");
+  await jira
+    .getByTestId("integration-jira-base-url-input")
+    .fill("https://acme.atlassian.net");
+  await jira
+    .getByTestId("integration-jira-email-input")
+    .fill("bot@example.com");
+  await jira.getByTestId("integration-jira-token-input").fill("jira-token");
+  await jira
+    .getByTestId("integration-jira-time-zone-input")
+    .fill("Europe/Zurich");
+  await expect(jira.getByTestId("integration-jira-connect")).toHaveText(
+    "Connect Jira",
   );
+  await jira.getByTestId("integration-jira-connect").click();
+  await expect(admin.getByTestId("toast")).toHaveText("Jira connected.");
+  await expect(jira).toContainText("Mock Jira");
 
-  await openPage(admin, "Projects");
-  await admin.getByRole("button", { name: "New project" }).click();
-  let dialog = admin.getByRole("dialog", { name: "Create a project" });
-  await dialog.getByLabel("Project name").fill("Ops desk");
-  await dialog.getByLabel("Issue tracker").selectOption("jira");
-  await dialog.getByLabel("Jira site").fill("https://acme.atlassian.net");
-  await dialog.getByLabel("Project key").fill("OPS");
-  await dialog.getByLabel("Log time in Jira").check();
-  await dialog.getByRole("button", { name: "Save project" }).click();
-  const project = admin.getByRole("article", { name: "Ops desk" });
+  await openPage(admin, "nav-projects", "Projects");
+  await admin.getByTestId("project-new").click();
+  let dialog = admin.getByTestId("project-dialog");
+  await dialog.getByTestId("project-form-name-input").fill("Ops desk");
+  await dialog.getByTestId("project-form-provider-input").selectOption("jira");
+  await dialog
+    .getByTestId("project-form-issue-base-url-input")
+    .fill("https://acme.atlassian.net");
+  await dialog.getByTestId("project-form-issue-project-input").fill("OPS");
+  await dialog.getByTestId("project-form-log-work").check();
+  await dialog.getByTestId("project-form-save").click();
+  const project = admin.getByTestId("project-card-Ops desk");
   await expect(project).toContainText("Logs time in Jira");
-  await project
-    .getByRole("button", { name: "Import issues from Jira" })
-    .click();
-  dialog = admin.getByRole("dialog", { name: "Import issues" });
-  await expect(dialog.getByRole("checkbox")).toHaveCount(2);
-  await dialog.getByLabel("OPS-7 · Check boiler").check();
-  await dialog.getByRole("button", { name: "Import 1 issue" }).click();
+  await expect(project.getByTestId("project-import")).toHaveAttribute(
+    "aria-label",
+    "Import issues from Jira",
+  );
+  await project.getByTestId("project-import").click();
+  dialog = admin.getByTestId("project-import-dialog");
+  await expect(dialog.getByTestId(/^project-import-issue-/)).toHaveCount(2);
+  await expect(dialog).toContainText("OPS-7 · Check boiler");
+  await dialog.getByTestId("project-import-issue-OPS-7").check();
+  await expect(dialog.getByTestId("project-import-submit")).toHaveText(
+    "Import 1 issue",
+  );
+  await dialog.getByTestId("project-import-submit").click();
   await expect(task(admin, "Ops desk", "Check boiler")).toContainText(
     "In Progress",
   );
@@ -233,20 +267,22 @@ test("time booked to a Jira issue is logged, updated and removed as a worklog", 
   await signIn(member, "member");
   await member.clock.install({ time: new Date("2026-03-05T12:00:00") });
   await member.reload();
-  await openPage(member, "Time tracking");
-  await member.getByRole("button", { name: "Add time" }).click();
-  dialog = member.getByRole("dialog", { name: "Add time" });
-  await dialog.getByLabel("Start").fill("09:00");
-  await dialog.getByLabel("End").fill("10:30");
-  await dialog.getByLabel("Project").selectOption({
+  await openPage(member, "nav-time", "Time tracking");
+  await member.getByTestId("time-add").click();
+  dialog = member.getByTestId("time-add-dialog");
+  await dialog.getByTestId("time-entry-start-input").fill("09:00");
+  await dialog.getByTestId("time-entry-end-input").fill("10:30");
+  await dialog.getByTestId("time-entry-project").selectOption({
     label: "Ops desk",
   });
-  await dialog.getByLabel("Task").selectOption({
+  await dialog.getByTestId("time-entry-task").selectOption({
     label: "OPS-7 · Check boiler",
   });
-  await dialog.getByLabel("What was done (optional)").fill("Pressure test");
-  await dialog.getByRole("button", { name: "Save time" }).click();
-  let entry = member.getByRole("article", { name: "2026-03-05 09:00–10:30" });
+  await dialog.getByTestId("time-entry-comment-input").fill("Pressure test");
+  await dialog.getByTestId("time-entry-save").click();
+  // Entries are keyed by date and start time.
+  let entry = member.getByTestId("time-entry-2026-03-05-09:00");
+  await expect(entry).toContainText("09:00–10:30");
   await expect(entry).toContainText("Logged in Jira · OPS-7");
   // Jira gets the local start time with the connection's time zone offset.
   expect(await worklogs()).toEqual([
@@ -261,27 +297,32 @@ test("time booked to a Jira issue is logged, updated and removed as a worklog", 
   const [{ id }] = await worklogs();
 
   // Editing the entry updates the same worklog.
-  await entry.getByRole("button", { name: "Edit time" }).click();
-  dialog = member.getByRole("dialog", { name: "Edit time" });
-  await dialog.getByLabel("End").fill("11:00");
-  await dialog.getByRole("button", { name: "Save time" }).click();
-  entry = member.getByRole("article", { name: "2026-03-05 09:00–11:00" });
+  await entry.getByTestId("time-entry-edit").click();
+  dialog = member.getByTestId("time-edit-dialog");
+  await dialog.getByTestId("time-entry-end-input").fill("11:00");
+  await dialog.getByTestId("time-entry-save").click();
+  await expect(entry).toContainText("09:00–11:00");
   await expect(entry).toContainText("Logged in Jira");
   expect(await worklogs()).toMatchObject([{ id, timeSpentSeconds: 7200 }]);
 
   // When Jira fails, the entry says so and the next sync catches up.
   await trackerCall("/_jira/fail", { fail: true });
-  await entry.getByRole("button", { name: "Edit time" }).click();
-  dialog = member.getByRole("dialog", { name: "Edit time" });
-  await dialog.getByLabel("Start").fill("08:30");
-  await dialog.getByRole("button", { name: "Save time" }).click();
-  entry = member.getByRole("article", { name: "2026-03-05 08:30–11:00" });
+  await entry.getByTestId("time-entry-edit").click();
+  dialog = member.getByTestId("time-edit-dialog");
+  await dialog.getByTestId("time-entry-start-input").fill("08:30");
+  await dialog.getByTestId("time-entry-save").click();
+  entry = member.getByTestId("time-entry-2026-03-05-08:30");
+  await expect(entry).toContainText("08:30–11:00");
   await expect(entry).toContainText("Not logged in Jira");
   await expect(entry).toContainText("Jira answered with an error (500).");
   await trackerCall("/_jira/fail", { fail: false });
   await admin.reload();
-  await project.getByRole("button", { name: "Sync with Jira" }).click();
-  await expect(admin.getByRole("status").last()).toHaveText(
+  await expect(project.getByTestId("project-sync")).toHaveAttribute(
+    "aria-label",
+    "Sync with Jira",
+  );
+  await project.getByTestId("project-sync").click();
+  await expect(admin.getByTestId("toast")).toHaveText(
     "Synced: 0 imported, 0 updated, 1 worklogs logged.",
   );
   await member.reload();
@@ -320,7 +361,7 @@ test("time booked to a Jira issue is logged, updated and removed as a worklog", 
 
   // Removing the entry removes the worklog.
   member.once("dialog", (confirm) => void confirm.accept());
-  await entry.getByRole("button", { name: "Remove time" }).click();
+  await entry.getByTestId("time-entry-remove").click();
   await expect(entry).toHaveCount(0);
   await expect.poll(worklogs).toEqual([]);
 });

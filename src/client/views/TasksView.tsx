@@ -128,13 +128,18 @@ export function TasksView() {
         actions={
           viewer.isAdmin && (
             <>
-              <Button icon="plus" onClick={() => setDialog({ kind: "group" })}>
+              <Button
+                icon="plus"
+                onClick={() => setDialog({ kind: "group" })}
+                data-testid="group-new"
+              >
                 New group
               </Button>
               <Button
                 variant="primary"
                 icon="plus"
                 onClick={() => setDialog({ kind: "task" })}
+                data-testid="task-new"
               >
                 New task
               </Button>
@@ -166,7 +171,7 @@ export function TasksView() {
           </EmptyState>
         )}
         {standalone.length > 0 && (
-          <ListSection title="Standalone tasks">
+          <ListSection title="Standalone tasks" testId="standalone-tasks">
             <CardGrid>
               {standalone.map((task) => (
                 <TaskCard
@@ -331,6 +336,8 @@ function SortableRoster({
         return (
           <li
             key={id}
+            // Keyed by the person's ID.
+            data-testid={`roster-member-${id}`}
             className="flex list-none items-center justify-between rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-600"
           >
             <span className="min-w-0 truncate">
@@ -343,6 +350,7 @@ function SortableRoster({
                 <Select
                   size="xs"
                   aria-label={`Position of ${person.name}`}
+                  data-testid="roster-position"
                   value={index}
                   onChange={(event) => {
                     const target = Number(event.currentTarget.value);
@@ -419,6 +427,7 @@ function PolicyFields({
       <Field label="Assignment type">
         <Select
           name="policyMode"
+          data-testid="policy-mode"
           value={mode}
           onChange={(event) =>
             update({
@@ -457,6 +466,7 @@ function PolicyFields({
           <Field label="Primary owner">
             <Select
               name="primaryMemberId"
+              data-testid="policy-primary-owner"
               value={primaryMemberId}
               onChange={(event) =>
                 update({ primaryMemberId: event.currentTarget.value })
@@ -589,6 +599,7 @@ function TaskEditor({
   return (
     <Modal
       title={task ? "Edit task" : "Create a task"}
+      testId="task-editor"
       eyebrow="Task configuration"
       description="Choose when it happens and where its assignment comes from."
       onClose={onCancel}
@@ -596,7 +607,13 @@ function TaskEditor({
       <form id="task-form" noValidate onSubmit={submitForm(form)}>
         <FormGrid columns={3}>
           <form.AppField name="title">
-            {(field) => <field.TextField label="Task name" wide />}
+            {(field) => (
+              <field.TextField
+                label="Task name"
+                wide
+                testId="task-editor-name"
+              />
+            )}
           </form.AppField>
           <form.AppField name="description">
             {(field) => (
@@ -612,6 +629,7 @@ function TaskEditor({
               <field.SelectField
                 wide
                 label="Assignment group"
+                testId="task-editor-group"
                 hint="Tasks in a group share its assignment policy."
               >
                 <option value="">Standalone · use this task's policy</option>
@@ -635,6 +653,7 @@ function TaskEditor({
                     <ChipCheckbox
                       key={day}
                       label={weekdayNames[day].slice(0, 3)}
+                      testId={`task-editor-day-${weekdayNames[day].slice(0, 3).toLowerCase()}`}
                       name="weekdays"
                       value={day}
                       checked={field.state.value.includes(day)}
@@ -686,7 +705,9 @@ function TaskEditor({
             <form.FormErrors error={formError} />
             <FormActions>
               <Button onClick={onCancel}>Cancel</Button>
-              <form.SubmitButton disabled={saving}>Save task</form.SubmitButton>
+              <form.SubmitButton disabled={saving} testId="task-editor-save">
+                Save task
+              </form.SubmitButton>
             </FormActions>
           </form.AppForm>
         </FormGrid>
@@ -756,6 +777,7 @@ function GroupEditor({
   return (
     <Modal
       title={group ? "Edit group" : "Create a task group"}
+      testId="group-dialog"
       eyebrow="Shared responsibility"
       description="Every task in this group uses the same owner rule."
       onClose={onCancel}
@@ -763,7 +785,9 @@ function GroupEditor({
       <form id="group-form" noValidate onSubmit={submitForm(form)}>
         <FormGrid>
           <form.AppField name="name">
-            {(field) => <field.TextField label="Group name" />}
+            {(field) => (
+              <field.TextField label="Group name" testId="group-name" />
+            )}
           </form.AppField>
           <form.Field name="policy">
             {(field) => (
@@ -779,7 +803,7 @@ function GroupEditor({
             <form.FormErrors error={formError} />
             <FormActions>
               <Button onClick={onCancel}>Cancel</Button>
-              <form.SubmitButton disabled={saving}>
+              <form.SubmitButton disabled={saving} testId="group-save">
                 Save group
               </form.SubmitButton>
             </FormActions>
@@ -822,6 +846,8 @@ function GroupPanel({
     <Panel
       title={group.name}
       label={`Group ${group.name}`}
+      // Keyed by name: tests know the names of the groups they create.
+      testId={`group-card-${group.name}`}
       subtitle={
         <span className="flex flex-wrap items-center gap-1.5">
           <Badge tone="green">
@@ -834,11 +860,17 @@ function GroupPanel({
       actions={
         canEdit && (
           <>
-            <IconButton icon="edit" label="Edit group" onClick={edit} />
+            <IconButton
+              icon="edit"
+              label="Edit group"
+              onClick={edit}
+              testId="group-edit"
+            />
             <IconButton
               icon="trash"
               label="Delete group"
               onClick={deleteGroup}
+              testId="group-delete"
               danger
             />
           </>
@@ -880,7 +912,13 @@ function TaskCard({
   remove: () => void;
 }) {
   return (
-    <Card as="article" padding="sm" aria-label={task.title}>
+    <Card
+      as="article"
+      padding="sm"
+      aria-label={task.title}
+      // Keyed by title: tests know the titles of the tasks they create.
+      testId={`task-card-${task.title}`}
+    >
       <CardHeader
         title={<span className="text-xs">{task.title}</span>}
         badges={
@@ -889,11 +927,17 @@ function TaskCard({
         actions={
           canEdit && (
             <>
-              <IconButton icon="edit" label="Edit task" onClick={edit} />
+              <IconButton
+                icon="edit"
+                label="Edit task"
+                onClick={edit}
+                testId="task-edit"
+              />
               <IconButton
                 icon="trash"
                 label="Delete task"
                 onClick={remove}
+                testId="task-delete"
                 danger
               />
             </>

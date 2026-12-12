@@ -16,6 +16,7 @@ export function ImagePicker({
   disabled = false,
   onUpload,
   onRemove,
+  testId,
 }: {
   /** Accessible name of the file picker, e.g. "Upload a logo". */
   label: string;
@@ -29,6 +30,8 @@ export function ImagePicker({
     onError: (message: string) => void,
   ) => Promise<boolean>;
   onRemove: (onError: (message: string) => void) => Promise<boolean>;
+  /** Prefix for the picker's `data-testid`s (`<testId>-upload`, `<testId>-remove`), for end-to-end tests. */
+  testId?: string;
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,6 +57,7 @@ export function ImagePicker({
         <FileInput
           key={inputKey}
           aria-label={label}
+          data-testid={testId && `${testId}-upload`}
           aria-describedby={hintId}
           accept="image/png,image/jpeg,image/webp,image/gif"
           disabled={disabled || busy}
@@ -76,6 +80,7 @@ export function ImagePicker({
             <Button
               size="sm"
               icon="trash"
+              data-testid={testId && `${testId}-remove`}
               disabled={disabled || busy}
               onClick={() => void attempt(() => onRemove(setError))}
             >

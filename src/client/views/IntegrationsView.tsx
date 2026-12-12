@@ -158,6 +158,7 @@ function ConnectionForm({
               {(field) => (
                 <field.TextField
                   label="Jira site"
+                  testId="integration-jira-base-url"
                   type="url"
                   placeholder="https://your-site.atlassian.net"
                 />
@@ -165,7 +166,11 @@ function ConnectionForm({
             </form.AppField>
             <form.AppField name="email">
               {(field) => (
-                <field.TextField label="Account email" type="email" />
+                <field.TextField
+                  label="Account email"
+                  testId="integration-jira-email"
+                  type="email"
+                />
               )}
             </form.AppField>
           </>
@@ -174,6 +179,7 @@ function ConnectionForm({
           {(field) => (
             <field.TextField
               label={provider === "github" ? "Access token" : "API token"}
+              testId={`integration-${provider}-token`}
               wide={provider === "github"}
               hint={
                 integration
@@ -192,15 +198,22 @@ function ConnectionForm({
             {(field) => (
               <field.TextField
                 label="Time zone"
+                testId="integration-jira-time-zone"
                 hint="Time entries are local times; worklogs start in this zone."
               />
             )}
           </form.AppField>
         )}
         <form.AppForm>
-          <form.FormErrors error={error} />
+          <form.FormErrors
+            error={error}
+            testId={`integration-${provider}-form-error`}
+          />
           <FormActions>
-            <form.SubmitButton disabled={busy}>
+            <form.SubmitButton
+              disabled={busy}
+              testId={`integration-${provider}-connect`}
+            >
               {integration ? `Update ${name}` : `Connect ${name}`}
             </form.SubmitButton>
           </FormActions>
@@ -227,6 +240,7 @@ function ConnectionPanel({
   return (
     <Panel
       title={name}
+      testId={`integration-${provider}`}
       subtitle={
         provider === "github"
           ? "Import issues as tasks and keep their titles and status in step. Public repositories work without a connection; a token adds private ones and higher rate limits."

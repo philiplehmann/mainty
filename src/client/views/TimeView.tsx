@@ -124,6 +124,7 @@ function BookingSelects({
     <Select
       size={labelled ? "md" : "sm"}
       aria-label={labelled ? undefined : "Project"}
+      data-testid={labelled ? "time-entry-project" : "timer-project"}
       value={value.projectId ?? ""}
       onChange={(event) =>
         onChange({ projectId: event.currentTarget.value || null, taskId: null })
@@ -142,6 +143,7 @@ function BookingSelects({
     <Select
       size={labelled ? "md" : "sm"}
       aria-label={labelled ? undefined : "Task"}
+      data-testid={labelled ? "time-entry-task" : "timer-task"}
       disabled={!value.projectId || !tasks.length}
       value={value.taskId ?? ""}
       onChange={(event) =>
@@ -262,6 +264,7 @@ function EntryEditor({
   return (
     <Modal
       title={entry.startTime ? "Edit time" : "Add time"}
+      testId={entry.startTime ? "time-edit-dialog" : "time-add-dialog"}
       eyebrow="Time tracking"
       description={
         running
@@ -275,7 +278,11 @@ function EntryEditor({
           {canChooseMember && (
             <form.AppField name="memberId">
               {(field) => (
-                <field.SelectField label="Person" wide>
+                <field.SelectField
+                  label="Person"
+                  wide
+                  testId="time-entry-person"
+                >
                   {members.map((member) => (
                     <option key={member.id} value={member.id}>
                       {member.name}
@@ -286,14 +293,33 @@ function EntryEditor({
             </form.AppField>
           )}
           <form.AppField name="date">
-            {(field) => <field.TextField label="Date" type="date" wide />}
+            {(field) => (
+              <field.TextField
+                label="Date"
+                type="date"
+                wide
+                testId="time-entry-date"
+              />
+            )}
           </form.AppField>
           <form.AppField name="startTime">
-            {(field) => <field.TextField label="Start" type="time" />}
+            {(field) => (
+              <field.TextField
+                label="Start"
+                type="time"
+                testId="time-entry-start"
+              />
+            )}
           </form.AppField>
           {!running && (
             <form.AppField name="endTime">
-              {(field) => <field.TextField label="End" type="time" />}
+              {(field) => (
+                <field.TextField
+                  label="End"
+                  type="time"
+                  testId="time-entry-end"
+                />
+              )}
             </form.AppField>
           )}
           {catalog && catalog.projects.length > 0 && (
@@ -315,14 +341,19 @@ function EntryEditor({
                 label="What was done (optional)"
                 wide
                 rows={3}
+                testId="time-entry-comment"
               />
             )}
           </form.AppField>
           <form.AppForm>
-            <form.FormErrors error={error} />
+            <form.FormErrors error={error} testId="time-entry-error" />
             <FormActions>
-              <Button onClick={onCancel}>Cancel</Button>
-              <form.SubmitButton disabled={saving}>Save time</form.SubmitButton>
+              <Button data-testid="time-entry-cancel" onClick={onCancel}>
+                Cancel
+              </Button>
+              <form.SubmitButton disabled={saving} testId="time-entry-save">
+                Save time
+              </form.SubmitButton>
             </FormActions>
           </form.AppForm>
         </FormGrid>
@@ -387,6 +418,7 @@ function TimerEndEditor({
   return (
     <Modal
       title="Review timer end"
+      testId="timer-review-dialog"
       eyebrow="Time tracking"
       description="Choose when you finished. Overnight work is split at midnight. For longer periods, save this shift and add other days separately."
       onClose={onCancel}
@@ -394,10 +426,22 @@ function TimerEndEditor({
       <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
           <form.AppField name="date">
-            {(field) => <field.TextField label="End date" type="date" />}
+            {(field) => (
+              <field.TextField
+                label="End date"
+                type="date"
+                testId="timer-review-date"
+              />
+            )}
           </form.AppField>
           <form.AppField name="time">
-            {(field) => <field.TextField label="End time" type="time" />}
+            {(field) => (
+              <field.TextField
+                label="End time"
+                type="time"
+                testId="timer-review-time"
+              />
+            )}
           </form.AppField>
         </FormGrid>
         {discards && (
@@ -406,8 +450,10 @@ function TimerEndEditor({
         <form.AppForm>
           <form.FormErrors error={error} />
           <FormActions>
-            <Button onClick={onCancel}>Cancel</Button>
-            <form.SubmitButton disabled={saving}>
+            <Button data-testid="timer-review-cancel" onClick={onCancel}>
+              Cancel
+            </Button>
+            <form.SubmitButton disabled={saving} testId="timer-review-save">
               Save end time
             </form.SubmitButton>
           </FormActions>
@@ -466,6 +512,7 @@ function TimerStartForm({
             onBlur={field.handleBlur}
             aria-label="What are you working on? (optional)"
             placeholder="What are you working on? (optional)"
+            data-testid="timer-comment"
             className="min-w-[220px] flex-1 basis-56"
           />
         )}
@@ -483,7 +530,7 @@ function TimerStartForm({
         </form.Field>
       ) : null}
       <form.AppForm>
-        <form.SubmitButton icon="timer" disabled={busy}>
+        <form.SubmitButton icon="timer" disabled={busy} testId="timer-start">
           Start timer
         </form.SubmitButton>
         <form.FormErrors />
@@ -510,6 +557,7 @@ function BookingLine({
         <ExternalLink
           href={task.issue.url}
           label={`Open ${task.issue.key} in ${providerLabels[task.issue.provider]}`}
+          testId="booking-issue"
         >
           {task.issue.key}
         </ExternalLink>
@@ -551,10 +599,15 @@ function ProjectSummary({
     <Panel
       title="By project"
       subtitle="Finished time this month, per project and task."
+      testId="time-by-project"
     >
       <Table minWidth={420} headers={["Project", "Task", "Issue", "Hours"]}>
         {rows.map((row) => (
-          <Row key={row.key}>
+          <Row
+            key={row.key}
+            // Keyed by names, e.g. "Pump station/Replace seals"; "" if none.
+            testId={`time-by-project-${row.project?.name ?? ""}/${row.task?.name ?? ""}`}
+          >
             <Cell strong>{row.project?.name ?? "No project"}</Cell>
             <Cell tone="muted">{row.task?.name ?? "–"}</Cell>
             <Cell>
@@ -768,7 +821,11 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           subtitle={`Today, ${formatDate(today, { weekday: "long", month: "long", day: "numeric" })}`}
         >
           <div className="flex flex-wrap items-center gap-4">
-            <section aria-label="Today" className="min-w-[180px]">
+            <section
+              aria-label="Today"
+              data-testid="time-today"
+              className="min-w-[180px]"
+            >
               <div className="font-mono text-3xl font-bold tracking-tight text-slate-800">
                 {formatMinutes(todayWorked)} h
               </div>
@@ -780,7 +837,11 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
             </section>
             {running ? (
               <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
-                <span role="status" aria-label="Timer running">
+                <span
+                  role="status"
+                  aria-label="Timer running"
+                  data-testid="timer-running"
+                >
                   <Badge tone="green">
                     <span className="mr-1.5 h-2 w-2 animate-pulse rounded-full bg-emerald-600" />
                     Running since {running.startTime}
@@ -796,6 +857,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                 <Button
                   variant="primary"
                   disabled={busy}
+                  data-testid="timer-stop"
                   onClick={() =>
                     running.date !== today ||
                     runningMinutes(running, now) >= 12 * 60
@@ -846,6 +908,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                   <Select
                     size="sm"
                     aria-label="Person"
+                    data-testid="time-person"
                     value={memberId}
                     onChange={(event) => setMemberId(event.currentTarget.value)}
                   >
@@ -912,7 +975,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                 />
               </StatGrid>
               {member.weeklyHours === null && (
-                <Notice tone="warning">
+                <Notice tone="warning" testId="time-no-weekly-hours">
                   {member.name} has no weekly hours yet. Set the contract hours
                   on their member page to calculate overtime.
                 </Notice>
@@ -932,6 +995,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
             <div className="mt-5">
               <Table
                 minWidth={560}
+                testId="time-team"
                 caption={`Team · ${formatDate(monthStart, { month: "long", year: "numeric" })}`}
                 headers={[
                   "Person",
@@ -944,7 +1008,10 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
               >
                 {teamRows.map(({ candidate, row }) => {
                   return (
-                    <Row key={candidate.id}>
+                    <Row
+                      key={candidate.id}
+                      testId={`time-team-${candidate.id}`}
+                    >
                       <Cell strong>{candidate.name}</Cell>
                       <Cell tone="muted">
                         {candidate.weeklyHours === null
@@ -982,6 +1049,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
             <Button
               variant="primary"
               icon="plus"
+              data-testid="time-add"
               onClick={() =>
                 setEditing({
                   id: "",
@@ -1032,6 +1100,8 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                         padding="sm"
                         key={entry.id}
                         aria-label={`${entry.date} ${entry.startTime}–${entry.endTime ?? "running"}`}
+                        // Keyed by date and start: a person's entries don't overlap.
+                        testId={`time-entry-${entry.date}-${entry.startTime}`}
                       >
                         <CardHeader
                           title={
@@ -1071,11 +1141,13 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                               <IconButton
                                 icon="edit"
                                 label="Edit time"
+                                testId="time-entry-edit"
                                 onClick={() => setEditing(entry)}
                               />
                               <IconButton
                                 icon="trash"
                                 label="Remove time"
+                                testId="time-entry-remove"
                                 danger
                                 onClick={() => {
                                   if (

@@ -34,12 +34,12 @@ test("loads the planner shell and renders sign-in when unauthenticated", {
   page.on("pageerror", (error) => consoleErrors.push(error.message));
 
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Sign in to continue" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Continue with organization SSO" }),
-  ).toBeVisible();
+  await expect(page.getByTestId("page-title")).toHaveText(
+    "Sign in to continue",
+  );
+  await expect(page.getByTestId("sign-in-sso")).toHaveText(
+    "Continue with organization SSO",
+  );
   await expect.poll(() => consoleErrors).toEqual([]);
 });
 
@@ -47,9 +47,7 @@ test("unknown routes show the app not-found page", { tag: "@member" }, async ({
   page,
 }) => {
   await page.goto("/route-that-does-not-exist");
-  await expect(
-    page.getByRole("heading", { name: "Page not found" }),
-  ).toBeVisible();
+  await expect(page.getByTestId("page-title")).toHaveText("Page not found");
 });
 
 test("the seeded owner signs in and reaches the planner", {
@@ -57,13 +55,9 @@ test("the seeded owner signs in and reaches the planner", {
 }, async ({ page }) => {
   await signIn(page, "owner");
   await page.waitForURL("**/o/playwright-org");
-  await expect(page.getByText("Owner", { exact: false }).first()).toBeVisible();
-  await expect(
-    page.getByRole("combobox", { name: "Switch organization" }),
-  ).toHaveValue("playwright-org");
-  await expect(
-    page.getByRole("combobox", { name: "Show plan for" }),
-  ).toHaveValue("playwright-admin");
+  await expect(page.getByTestId("nav-my-profile-role")).toHaveText("Owner");
+  await expect(page.getByTestId("org-switcher")).toHaveValue("playwright-org");
+  await expect(page.getByTestId("plan-member")).toHaveValue("playwright-admin");
 
   const session = await call(page, "/api/session");
   expect(session.body.organizations).toEqual([
@@ -85,19 +79,19 @@ test("verified roster email links the member to their organization only", {
 }, async ({ page }) => {
   await signIn(page, "member");
   await page.waitForURL("**/o/playwright-org");
+  await expect(page.getByTestId("nav-my-profile-role")).toHaveText(
+    "Team member",
+  );
+  const planFor = page.getByTestId("plan-member");
+  await expect(planFor).toHaveValue("playwright-member");
+  await planFor.selectOption("all");
+  await expect(planFor).toHaveValue("all");
   await expect(
-    page.getByText("Team member", { exact: false }).first(),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("combobox", { name: "Show plan for" }),
-  ).toHaveValue("playwright-member");
-  await page
-    .getByRole("combobox", { name: "Show plan for" })
-    .selectOption("all");
-  await expect(
-    page.getByRole("combobox", { name: "Show plan for" }),
-  ).toHaveValue("all");
-  await expect(page.getByText("Other org secret task")).toHaveCount(0);
+    page.getByTestId("occurrence-Other org secret task"),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("org-shell")).not.toContainText(
+    "Other org secret task",
+  );
 
   const session = await call(page, "/api/session");
   expect(session.body.organizations).toEqual([
@@ -117,24 +111,26 @@ test("verified roster email links the member to their organization only", {
 
   // Another organization stays out of reach.
   await page.goto("/o/other-org");
-  await expect(
-    page.getByText(
-      "This organization doesn’t exist or you’re not a member of it.",
-    ),
-  ).toBeVisible();
+  await expect(page.getByTestId("org-unavailable-error")).toHaveText(
+    "This organization doesn’t exist or you’re not a member of it.",
+  );
 });
 
 test("team members can record their own absence but cannot manage the roster", {
   tag: "@member",
 }, async ({ page }) => {
   await signIn(page, "member");
-  await page.getByRole("link", { name: "Members" }).click();
-  await expect(page.getByRole("heading", { name: "Members" })).toBeVisible();
-  await expect(page.getByLabel("New member name")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Organization" })).toHaveCount(0);
-  await page.getByRole("link", { name: "My absences" }).click();
+  await page.getByTestId("nav-members").click();
+  await expect(page.getByTestId("page-title")).toHaveText("Members");
+  await expect(page.getByTestId("member-new-name")).toHaveCount(0);
+  await expect(page.getByTestId("nav-settings")).toHaveCount(0);
+  const absencesLink = page.getByTestId("nav-absences");
+  await expect(absencesLink).toHaveText("My absences");
+  await absencesLink.click();
   await page.waitForURL("**/members/playwright-member/absences");
-  await page.getByRole("button", { name: "Request time off" }).click();
+  const request = page.getByTestId("absence-new");
+  await expect(request).toHaveText("Request time off");
+  await request.click();
 
   const absenceCount = async () =>
     (
@@ -143,9 +139,10 @@ test("team members can record their own absence but cannot manage the roster", {
       }
     ).absences.length;
   const before = await absenceCount();
-  await page.locator('input[name="startDate"]').fill("2026-10-12");
-  await page.locator('input[name="endDate"]').fill("2026-10-12");
-  await expect(page.locator('input[name="memberId"]')).toHaveValue(
+  const dialog = page.getByTestId("absence-dialog");
+  await dialog.getByTestId("date-range-start").fill("2026-10-12");
+  await dialog.getByTestId("date-range-end").fill("2026-10-12");
+  await expect(dialog.getByTestId("absence-form-member")).toHaveValue(
     "playwright-member",
   );
   const saveResponse = page.waitForResponse(
@@ -153,7 +150,9 @@ test("team members can record their own absence but cannot manage the roster", {
       response.url().endsWith(`${orgApi}/absences`) &&
       response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Send request" }).click();
+  const send = dialog.getByTestId("absence-form-save");
+  await expect(send).toHaveText("Send request");
+  await send.click();
   const saved = await saveResponse;
   expect(saved.status(), await saved.text()).toBe(200);
   await expect.poll(absenceCount).toBe(before + 1);
@@ -163,19 +162,17 @@ test("any user can create an organization and becomes its owner", {
   tag: "@owner",
 }, async ({ page }) => {
   await signIn(page, "member");
-  await page
-    .getByRole("combobox", { name: "Switch organization" })
-    .selectOption("__choose");
-  await expect(
-    page.getByRole("heading", { name: "Choose an organization" }),
-  ).toBeVisible();
+  await page.getByTestId("org-switcher").selectOption("__choose");
+  await expect(page.getByTestId("page-title")).toHaveText(
+    "Choose an organization",
+  );
   const stamp = Date.now();
   const name = `Member Org ${stamp}`;
   const slug = `member-org-${stamp}`;
-  await page.getByLabel("New organization").fill(name);
-  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByTestId("org-create-name").fill(name);
+  await page.getByTestId("org-create").click();
   await page.waitForURL(`**/o/${slug}`);
-  await expect(page.getByText("Owner", { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId("nav-my-profile-role")).toHaveText("Owner");
 
   const own = await call(page, `/api/orgs/${slug}/state`);
   const ownState = own.body.state as {
@@ -203,27 +200,27 @@ test("any user can create an organization and becomes its owner", {
   );
 
   // The owner can change the web address; taken addresses are refused.
-  await page.getByRole("link", { name: "Organization" }).click();
-  const address = page.getByLabel("Organization web address");
+  await page.getByTestId("nav-settings").click();
+  const address = page.getByTestId("org-slug");
   await address.fill("playwright-org");
-  await page.getByRole("button", { name: "Change address" }).click();
-  await expect(
-    page.getByText("That web address is already taken."),
-  ).toBeVisible();
+  await page.getByTestId("org-slug-change").click();
+  await expect(page.getByTestId("org-slug-error")).toHaveText(
+    "That web address is already taken.",
+  );
   expect(new URL(page.url()).pathname).toBe(`/o/${slug}/settings`);
   const moved = `${slug}-moved`;
   await address.fill(moved);
-  await page.getByRole("button", { name: "Change address" }).click();
+  await page.getByTestId("org-slug-change").click();
   await page.waitForURL(`**/o/${moved}/settings`);
-  await expect(page.getByText("Web address changed.")).toBeVisible();
+  await expect(page.getByTestId("toast")).toHaveText("Web address changed.");
   expect((await call(page, `/api/orgs/${slug}/state`)).status).toBe(404);
   expect((await call(page, `/api/orgs/${moved}/state`)).status).toBe(200);
 
   page.once("dialog", (dialog) => dialog.accept(name));
-  await page.getByRole("button", { name: "Delete organization" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Choose an organization" }),
-  ).toBeVisible();
+  await page.getByTestId("delete-organization").click();
+  await expect(page.getByTestId("page-title")).toHaveText(
+    "Choose an organization",
+  );
   expect((await call(page, `/api/orgs/${moved}/state`)).status).toBe(404);
 });
 
@@ -257,29 +254,25 @@ test("the owner changes roles and transfers ownership", {
   ).toBe(200);
 
   await page.reload();
-  await page.getByRole("link", { name: "Members" }).click();
-  await page.getByRole("link", { name: "Open Playwright Member" }).click();
+  await page.getByTestId("nav-members").click();
+  await page.getByTestId("member-card-playwright-member").click();
   page.once("dialog", (confirm) => void confirm.accept());
-  await page
-    .getByRole("combobox", { name: "Playwright Member role" })
-    .selectOption("admin");
-  await expect(
-    page.getByText("Playwright Member is now an administrator."),
-  ).toBeVisible();
+  await page.getByTestId("member-role").selectOption("admin");
+  await expect(page.getByTestId("toast")).toHaveText(
+    "Playwright Member is now an administrator.",
+  );
 
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("link", { name: "Organization" }).click();
-  await page
-    .getByRole("combobox", { name: "New owner" })
-    .selectOption("playwright-member");
-  await page.getByRole("button", { name: "Transfer ownership" }).click();
-  await expect(
-    page.getByText("Playwright Member now owns the organization."),
-  ).toBeVisible();
-  await expect(page.getByText(/ · Administrator$/)).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Delete organization" }),
-  ).toHaveCount(0);
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("new-owner").selectOption("playwright-member");
+  await page.getByTestId("transfer-ownership").click();
+  await expect(page.getByTestId("toast")).toHaveText(
+    "Playwright Member now owns the organization.",
+  );
+  await expect(page.getByTestId("header-viewer")).toHaveText(
+    / · Administrator$/,
+  );
+  await expect(page.getByTestId("delete-organization")).toHaveCount(0);
 
   // Hand ownership back so the other tests keep their seeded roles.
   await page.context().clearCookies();
@@ -304,7 +297,7 @@ test("an administrator renames the organization", {
   tag: "@admin",
 }, async ({ page }) => {
   await signIn(page, "admin");
-  await page.getByRole("link", { name: "Organization" }).click();
+  await page.getByTestId("nav-settings").click();
   const organizationName = async () =>
     (
       (await call(page, "/api/session")).body.organizations as {
@@ -312,9 +305,9 @@ test("an administrator renames the organization", {
       }[]
     )[0]?.name;
   const rename = async (name: string) => {
-    await page.getByLabel("Organization name").fill(name);
-    await page.getByRole("button", { name: "Rename" }).click();
-    await expect(page.getByText("Organization renamed.")).toBeVisible();
+    await page.getByTestId("org-name").fill(name);
+    await page.getByTestId("org-rename").click();
+    await expect(page.getByTestId("toast")).toHaveText("Organization renamed.");
     await expect.poll(organizationName).toBe(name);
   };
   await rename("Playwright Org Renamed");
@@ -347,18 +340,18 @@ test("a team member completes a task while a colleague is away", {
   const member = await browser.newPage();
   await signIn(member, "member");
   await member.goto("/o/playwright-org");
-  const toggle = async (name: string) => {
+  const toggle = async (testId: string) => {
     const saved = member.waitForResponse(
       (response) =>
         response.url().endsWith(`${orgApi}/state`) &&
         response.request().method() === "PUT",
     );
-    await member.getByRole("button", { name }).first().click();
+    await member.getByTestId(testId).first().click();
     const response = await saved;
     expect(response.status(), await response.text()).toBe(200);
   };
-  await toggle("Mark complete");
-  await toggle("Mark incomplete");
+  await toggle("occurrence-mark-complete");
+  await toggle("occurrence-mark-incomplete");
   await member.close();
 
   await call(admin, `${orgApi}/absences/${absenceId}`, "DELETE");

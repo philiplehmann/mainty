@@ -78,12 +78,22 @@ function useVisibleError() {
   };
 }
 
-type LabelProps = { label: string; hint?: ReactNode; wide?: boolean };
+type LabelProps = {
+  label: string;
+  hint?: ReactNode;
+  wide?: boolean;
+  /**
+   * The field's `data-testid`, for end-to-end tests; the control gets
+   * `<testId>-input` and the error `<testId>-error`.
+   */
+  testId?: string;
+};
 
 function TextField({
   label,
   hint,
   wide,
+  testId,
   ...props
 }: LabelProps &
   Omit<ComponentProps<typeof Input>, "value" | "onChange" | "name">) {
@@ -96,8 +106,10 @@ function TextField({
       wide={wide}
       error={error}
       errorId={errorId}
+      testId={testId}
     >
       <Input
+        data-testid={testId && `${testId}-input`}
         {...props}
         name={field.name}
         value={field.state.value}
@@ -113,6 +125,7 @@ function TextareaField({
   label,
   hint,
   wide,
+  testId,
   ...props
 }: LabelProps &
   Omit<ComponentProps<typeof Textarea>, "value" | "onChange" | "name">) {
@@ -125,8 +138,10 @@ function TextareaField({
       wide={wide}
       error={error}
       errorId={errorId}
+      testId={testId}
     >
       <Textarea
+        data-testid={testId && `${testId}-input`}
         {...props}
         name={field.name}
         value={field.state.value}
@@ -142,6 +157,7 @@ function SelectField({
   label,
   hint,
   wide,
+  testId,
   children,
   ...props
 }: LabelProps &
@@ -155,8 +171,10 @@ function SelectField({
       wide={wide}
       error={error}
       errorId={errorId}
+      testId={testId}
     >
       <Select
+        data-testid={testId && `${testId}-input`}
         {...props}
         name={field.name}
         value={field.state.value}
@@ -194,11 +212,14 @@ function SubmitButton({
   disabled,
   icon,
   variant = "primary",
+  testId,
 }: {
   children: ReactNode;
   disabled?: boolean;
   icon?: ComponentProps<typeof Button>["icon"];
   variant?: ComponentProps<typeof Button>["variant"];
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   const form = useFormContext();
   const submitting = useStore(form.store, (state) => state.isSubmitting);
@@ -208,6 +229,7 @@ function SubmitButton({
       type="submit"
       icon={icon}
       disabled={disabled || submitting}
+      data-testid={testId}
     >
       {children}
     </Button>
@@ -218,7 +240,14 @@ function SubmitButton({
  * The form's error line: `error` from the server, else a validation error
  * about the whole form, once the user tried to submit.
  */
-function FormErrors({ error }: { error?: string }) {
+function FormErrors({
+  error,
+  testId,
+}: {
+  error?: string;
+  /** The error line's `data-testid`, for end-to-end tests. */
+  testId?: string;
+}) {
   const form = useFormContext();
   const formError = useStore(form.store, (state) =>
     state.submissionAttempts > 0
@@ -226,7 +255,7 @@ function FormErrors({ error }: { error?: string }) {
       : undefined,
   );
   const message = error || formError;
-  return message ? <FormError>{message}</FormError> : null;
+  return message ? <FormError testId={testId}>{message}</FormError> : null;
 }
 
 /**

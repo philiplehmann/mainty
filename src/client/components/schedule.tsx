@@ -114,6 +114,7 @@ export function DateRangePicker({
         <Field label="From">
           <Input
             name="startDate"
+            data-testid="date-range-start"
             type="date"
             required
             value={startDate}
@@ -131,6 +132,7 @@ export function DateRangePicker({
         <Field label="Through">
           <Input
             name="endDate"
+            data-testid="date-range-end"
             type="date"
             required
             min={startDate || undefined}
@@ -146,6 +148,7 @@ export function DateRangePicker({
         <PeriodSwitcher
           label={formatDate(month, { month: "long", year: "numeric" })}
           hint={anchor ? "Select the last day" : "Select the first day"}
+          testId="date-range-month"
           onPrevious={() => setMonth(addMonthsISO(month, -1))}
           onNext={() => setMonth(addMonthsISO(month, 1))}
         />
@@ -162,6 +165,7 @@ export function DateRangePicker({
               <button
                 key={date}
                 type="button"
+                data-testid={`date-range-day-${date}`}
                 aria-label={longDate(date)}
                 aria-pressed={edge || inside}
                 onClick={() => pick(date)}
@@ -185,6 +189,7 @@ export function TimeRangeFields({
   startLabel = "From",
   endLabel = "To",
   allDayLabel = "All day",
+  testId = "hours",
   onChange,
 }: {
   startTime: string | null;
@@ -192,6 +197,8 @@ export function TimeRangeFields({
   startLabel?: string;
   endLabel?: string;
   allDayLabel?: string;
+  /** Prefix of the `data-testid`s: `<testId>-all-day`, `-start`, `-end`. */
+  testId?: string;
   onChange: (range: {
     startTime: string | null;
     endTime: string | null;
@@ -201,6 +208,7 @@ export function TimeRangeFields({
   return (
     <div className="flex flex-wrap items-end gap-3">
       <Checkbox
+        data-testid={`${testId}-all-day`}
         label={allDayLabel}
         // Only as tall as the time fields when they are shown beside it.
         className={allDay ? "font-semibold" : "h-10 items-center font-semibold"}
@@ -217,6 +225,7 @@ export function TimeRangeFields({
         <>
           <Field label={startLabel}>
             <Input
+              data-testid={`${testId}-start`}
               type="time"
               required
               value={startTime ?? ""}
@@ -230,6 +239,7 @@ export function TimeRangeFields({
           </Field>
           <Field label={endLabel}>
             <Input
+              data-testid={`${testId}-end`}
               type="time"
               required
               value={endTime ?? ""}
@@ -259,12 +269,17 @@ function RuleFields({
   onRemove: () => void;
 }) {
   return (
-    <FieldGroup boxed legend={`Pattern ${index + 1} · ${describeRule(rule)}`}>
+    <FieldGroup
+      boxed
+      legend={`Pattern ${index + 1} · ${describeRule(rule)}`}
+      testId={`schedule-pattern-${index + 1}`}
+    >
       <div className="flex flex-wrap gap-1.5">
         {weekdayShort.map((label, day) => (
           <ChipCheckbox
             key={label}
             label={label}
+            testId={`schedule-weekday-${label}`}
             checked={rule.weekdays.includes(day as Weekday)}
             onChange={(event) =>
               onChange({
@@ -281,11 +296,13 @@ function RuleFields({
       <TimeRangeFields
         startTime={rule.startTime}
         endTime={rule.endTime}
+        testId="schedule-pattern-hours"
         onChange={onChange}
       />
       <FormGrid columns={3}>
         <Field label="Repeat every (weeks)">
           <Input
+            data-testid="schedule-pattern-interval"
             type="number"
             min={1}
             max={52}
@@ -298,6 +315,7 @@ function RuleFields({
         </Field>
         <Field label="Valid from">
           <Input
+            data-testid="schedule-pattern-start"
             type="date"
             required
             value={rule.startDate}
@@ -308,6 +326,7 @@ function RuleFields({
         </Field>
         <Field label="Valid until (optional)">
           <Input
+            data-testid="schedule-pattern-end"
             type="date"
             value={rule.endDate ?? ""}
             onChange={(event) =>
@@ -322,7 +341,12 @@ function RuleFields({
             ? `Works in the week of ${formatDate(getMondayISO(rule.startDate))} and every ${rule.intervalWeeks} weeks after it.`
             : "Repeats every week."}
         </Hint>
-        <Button size="sm" variant="danger" onClick={onRemove}>
+        <Button
+          size="sm"
+          variant="danger"
+          data-testid="schedule-pattern-remove"
+          onClick={onRemove}
+        >
           Remove pattern
         </Button>
       </div>
@@ -371,6 +395,7 @@ function ScheduleCalendar({
             label={formatDate(month, { month: "long", year: "numeric" })}
             onPrevious={() => setMonth(addMonthsISO(month, -1))}
             onNext={() => setMonth(addMonthsISO(month, 1))}
+            testId="schedule-month"
           />
         }
       />
@@ -395,6 +420,7 @@ function ScheduleCalendar({
             <button
               key={date}
               type="button"
+              data-testid={`schedule-day-${date}`}
               aria-label={longDate(date)}
               aria-pressed={selected === date}
               onClick={() => setSelected(date)}
@@ -428,6 +454,7 @@ function ScheduleCalendar({
           <div className="flex flex-wrap gap-4">
             <Radio
               name="calendar-day-mode"
+              data-testid="schedule-day-pattern"
               checked={selectedMode === "pattern"}
               onChange={() => onChange(selected, null)}
               label={`Follow pattern (${
@@ -439,6 +466,7 @@ function ScheduleCalendar({
             <Radio
               label="Working"
               name="calendar-day-mode"
+              data-testid="schedule-day-working"
               checked={selectedMode === "working"}
               onChange={() =>
                 onChange(selected, {
@@ -452,6 +480,7 @@ function ScheduleCalendar({
             <Radio
               label="Day off"
               name="calendar-day-mode"
+              data-testid="schedule-day-off"
               checked={selectedMode === "off"}
               onChange={() =>
                 onChange(selected, {
@@ -467,6 +496,7 @@ function ScheduleCalendar({
             <TimeRangeFields
               startTime={selectedException.startTime}
               endTime={selectedException.endTime}
+              testId="schedule-day-hours"
               onChange={(range) =>
                 onChange(selected, { ...selectedException, ...range })
               }
@@ -526,6 +556,7 @@ export function ScheduleEditor({
       onClose={onCancel}
       dirty={dirty}
       wide
+      testId="schedule-dialog"
     >
       <form noValidate onSubmit={submitForm(form)} className="grid gap-5">
         <form.Field name="rules">
@@ -537,6 +568,7 @@ export function ScheduleEditor({
                 actions={
                   <Button
                     icon="plus"
+                    data-testid="schedule-add-pattern"
                     onClick={() =>
                       field.pushValue({
                         id: idFor("rule"),
@@ -595,7 +627,7 @@ export function ScheduleEditor({
           <form.FormErrors error={error} />
           <FormActions>
             <Button onClick={onCancel}>Cancel</Button>
-            <form.SubmitButton disabled={saving}>
+            <form.SubmitButton disabled={saving} testId="schedule-save">
               Save schedule
             </form.SubmitButton>
           </FormActions>

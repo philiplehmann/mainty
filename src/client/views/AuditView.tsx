@@ -63,7 +63,7 @@ function ChangeDetails({ changes }: { changes: AuditChanges }) {
   if ("before" in changes || "after" in changes) {
     const record = (changes.after ?? changes.before) as unknown;
     return (
-      <Table headers={["Field", "Value"]}>
+      <Table headers={["Field", "Value"]} testId="audit-changes">
         {Object.entries(
           record && typeof record === "object" ? record : { value: record },
         ).map(([field, value]) => (
@@ -76,7 +76,7 @@ function ChangeDetails({ changes }: { changes: AuditChanges }) {
     );
   }
   return (
-    <Table headers={["Field", "Before", "After"]}>
+    <Table headers={["Field", "Before", "After"]} testId="audit-changes">
       {Object.entries(
         changes as Record<string, { from: unknown; to: unknown }>,
       ).map(([field, change]) => (
@@ -100,7 +100,8 @@ function ChangeDetails({ changes }: { changes: AuditChanges }) {
 
 function EventRow({ event }: { event: AuditEvent }) {
   return (
-    <Card as="li" padding="sm">
+    // Keyed by the summary, which names the record and the change.
+    <Card as="li" padding="sm" testId={`audit-event-${event.summary}`}>
       <CardHeader
         title={<span className="text-xs">{event.summary}</span>}
         actions={
@@ -116,7 +117,10 @@ function EventRow({ event }: { event: AuditEvent }) {
       </CardHeader>
       {event.changes && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-[11px] font-semibold text-emerald-800">
+          <summary
+            data-testid="audit-details"
+            className="cursor-pointer text-[11px] font-semibold text-emerald-800"
+          >
             Details
           </summary>
           <div className="mt-2">
@@ -172,6 +176,7 @@ export function AuditView({ org }: ViewProps) {
         <Field label="Show">
           <Select
             size="sm"
+            data-testid="audit-filter-entity"
             value={entityType}
             onChange={(event) => setEntityType(event.currentTarget.value)}
           >
@@ -184,16 +189,17 @@ export function AuditView({ org }: ViewProps) {
         </Field>
         {(
           [
-            ["from", "From (UTC)", "date"],
-            ["to", "Through (UTC)", "date"],
-            ["actor", "Changed by", "text"],
-            ["entityId", "Record ID", "text"],
+            ["from", "From (UTC)", "date", "audit-filter-from"],
+            ["to", "Through (UTC)", "date", "audit-filter-to"],
+            ["actor", "Changed by", "text", "audit-filter-actor"],
+            ["entityId", "Record ID", "text", "audit-filter-record"],
           ] as const
-        ).map(([key, label, type]) => (
+        ).map(([key, label, type, testId]) => (
           <Field key={key} label={label}>
             <Input
               size="sm"
               type={type}
+              data-testid={testId}
               placeholder={key === "actor" ? "Name at the time" : undefined}
               value={search[key] ?? ""}
               onChange={(event) =>
@@ -210,6 +216,7 @@ export function AuditView({ org }: ViewProps) {
         ))}
         <Button
           size="sm"
+          data-testid="audit-clear-filters"
           disabled={Object.values(search).every((value) => !value)}
           onClick={() => void navigate({ search: {}, replace: true })}
         >
@@ -223,7 +230,11 @@ export function AuditView({ org }: ViewProps) {
           <EmptyState>{query.error.message}</EmptyState>
         ) : events.length ? (
           <>
-            <ol aria-label="Audit log" className="m-0 grid gap-2 p-0">
+            <ol
+              aria-label="Audit log"
+              data-testid="audit-log"
+              className="m-0 grid gap-2 p-0"
+            >
               {events.map((event) => (
                 <EventRow key={event.id} event={event} />
               ))}
@@ -240,7 +251,7 @@ export function AuditView({ org }: ViewProps) {
             )}
           </>
         ) : (
-          <EmptyState>No changes recorded yet.</EmptyState>
+          <EmptyState testId="audit-empty">No changes recorded yet.</EmptyState>
         )}
       </Panel>
     </>

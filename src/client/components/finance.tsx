@@ -125,10 +125,11 @@ export function ExpenseCurrenciesPanel() {
           saving={saving}
           onChange={change}
         />
-        <ItemList label="Expense currencies">
+        <ItemList label="Expense currencies" testId="currency-list">
           {enabled.map((code) => (
             <Item
               key={code}
+              testId={`currency-item-${code}`}
               meta={
                 code === viewer.organizationCurrency ? (
                   <Badge tone="green">Default</Badge>
@@ -136,6 +137,7 @@ export function ExpenseCurrenciesPanel() {
                   <IconButton
                     icon="trash"
                     label={`Remove ${code}`}
+                    testId="currency-item-remove"
                     danger
                     disabled={saving}
                     onClick={() =>
@@ -210,13 +212,18 @@ function DefaultCurrencyForm({
             label="Default currency"
             hint="Pre-selected for new expenses. Other amounts are previewed in it."
             action={
-              <Button type="submit" disabled={saving}>
+              <Button
+                type="submit"
+                disabled={saving}
+                data-testid="currency-default-save"
+              >
                 Change default
               </Button>
             }
           >
             <CurrencySelect
               name={field.name}
+              data-testid="currency-default"
               codes={codes}
               value={field.state.value}
               onChange={(event) =>
@@ -267,13 +274,18 @@ function AddCurrencyForm({
           <FieldWithAction
             label="Add a currency"
             action={
-              <Button type="submit" disabled={saving}>
+              <Button
+                type="submit"
+                disabled={saving}
+                data-testid="currency-add-save"
+              >
                 Add currency
               </Button>
             }
           >
             <CurrencySelect
               name={field.name}
+              data-testid="currency-add"
               codes={codes}
               value={field.state.value}
               onChange={(event) =>
@@ -383,6 +395,7 @@ function FinanceSettingsForm({ settings }: { settings: FinanceSettings }) {
   return (
     <form
       aria-label="Finance settings"
+      data-testid="finance-form"
       noValidate
       onSubmit={submitForm(form)}
       {...formProps}
@@ -392,6 +405,7 @@ function FinanceSettingsForm({ settings }: { settings: FinanceSettings }) {
           {(field) => (
             <field.TextField
               label="Organization IBAN"
+              testId="finance-iban"
               hint="The account reimbursements are paid from."
               placeholder="CH93 0076 2011 6238 5295 7"
               autoComplete="off"
@@ -412,6 +426,7 @@ function FinanceSettingsForm({ settings }: { settings: FinanceSettings }) {
           {(field) => (
             <field.TextField
               label="Expense account"
+              testId="finance-expense-account"
               hint="Debited with each expense, e.g. 6500 (Swiss KMU) or 4660 (SKR03)."
             />
           )}
@@ -420,6 +435,7 @@ function FinanceSettingsForm({ settings }: { settings: FinanceSettings }) {
           {(field) => (
             <field.TextField
               label="Payable account"
+              testId="finance-payable-account"
               hint="Credited: what the organization owes its people, e.g. 2030 or 1755."
             />
           )}
@@ -453,6 +469,7 @@ function FinanceSettingsForm({ settings }: { settings: FinanceSettings }) {
           {(field) => (
             <field.TextField
               label="DATEV consultant number"
+              testId="finance-datev-consultant"
               hint="Beraternummer."
               type="number"
             />
@@ -462,6 +479,7 @@ function FinanceSettingsForm({ settings }: { settings: FinanceSettings }) {
           {(field) => (
             <field.TextField
               label="DATEV client number"
+              testId="finance-datev-client"
               hint="Mandantennummer."
               type="number"
             />
@@ -473,7 +491,7 @@ function FinanceSettingsForm({ settings }: { settings: FinanceSettings }) {
             {dirty && (
               <Hint className="mr-auto self-center">Unsaved changes</Hint>
             )}
-            <form.SubmitButton disabled={busy}>
+            <form.SubmitButton disabled={busy} testId="finance-save">
               Save finance settings
             </form.SubmitButton>
           </FormActions>
@@ -599,31 +617,48 @@ function PaymentDetailsForm({
   return (
     <form
       aria-label="Bank details"
+      data-testid="bank-form"
       noValidate
       onSubmit={submitForm(form)}
       {...formProps}
     >
       <FormGrid columns={2}>
         <form.AppField name="iban">
-          {(field) => <field.TextField label="IBAN" wide autoComplete="off" />}
+          {(field) => (
+            <field.TextField
+              label="IBAN"
+              wide
+              autoComplete="off"
+              testId="bank-iban"
+            />
+          )}
         </form.AppField>
         <form.AppField name="street">
           {(field) => (
             <field.TextField
               label="Street and number"
               wide
+              testId="bank-street"
               autoComplete="street-address"
             />
           )}
         </form.AppField>
         <form.AppField name="postalCode">
           {(field) => (
-            <field.TextField label="Postal code" autoComplete="postal-code" />
+            <field.TextField
+              label="Postal code"
+              autoComplete="postal-code"
+              testId="bank-postal-code"
+            />
           )}
         </form.AppField>
         <form.AppField name="town">
           {(field) => (
-            <field.TextField label="Town" autoComplete="address-level2" />
+            <field.TextField
+              label="Town"
+              autoComplete="address-level2"
+              testId="bank-town"
+            />
           )}
         </form.AppField>
         <form.AppField name="country">
@@ -654,6 +689,7 @@ function PaymentDetailsForm({
               <Button
                 variant="ghost"
                 disabled={busy}
+                data-testid="bank-remove"
                 onClick={() =>
                   window.confirm(
                     `Remove ${own ? "your" : `${name}'s`} bank details?`,
@@ -668,7 +704,7 @@ function PaymentDetailsForm({
                 Remove
               </Button>
             )}
-            <form.SubmitButton disabled={busy}>
+            <form.SubmitButton disabled={busy} testId="bank-save">
               Save bank details
             </form.SubmitButton>
           </FormActions>

@@ -60,7 +60,7 @@ async function resetSchedule(page: Page) {
   }, memberId);
   expect(status).toBe(200);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByTestId("sign-out")).toBeVisible();
 }
 
 const memberPage = `/o/playwright-org/members/${memberId}`;
@@ -68,18 +68,43 @@ const memberPage = `/o/playwright-org/members/${memberId}`;
 /** The member's profile and settings page. */
 async function openMember(page: Page, id = memberId) {
   await page.goto(`/o/playwright-org/members/${id}`);
-  await expect(
-    page.getByRole("link", { name: "Profile & settings" }),
-  ).toBeVisible();
+  await expect(page.getByTestId("member-tab-profile")).toBeVisible();
 }
 
 /** Opens the member's absences and the dialog to add one; returns its form. */
 async function newAbsence(page: Page) {
   await page.goto(`${memberPage}/absences`);
-  await page
-    .getByRole("button", { name: /^(Record absence|Request time off)$/ })
-    .click();
-  return page.getByRole("dialog").locator("form.absence-form");
+  const add = page.getByTestId("absence-new");
+  await expect(add).toHaveText(/^(Record absence|Request time off)$/);
+  await add.click();
+  return page.getByTestId("absence-dialog").getByTestId("absence-form");
+}
+
+/**
+ * The card of the member's absence starting on `startDate`, found by its ID
+ * through the API. Its accessible name (who, reason, dates and hours) is
+ * checked by the caller.
+ */
+async function absenceCard(page: Page, startDate: string) {
+  const ids = await page.evaluate(
+    async ({ id, startDate }) => {
+      const response = await fetch("/api/orgs/playwright-org/state");
+      const { state } = (await response.json()) as {
+        state: {
+          absences: { id: string; memberId: string; startDate: string }[];
+        };
+      };
+      return state.absences
+        .filter(
+          (absence) =>
+            absence.memberId === id && absence.startDate === startDate,
+        )
+        .map((absence) => absence.id);
+    },
+    { id: memberId, startDate },
+  );
+  expect(ids).toHaveLength(1);
+  return page.getByTestId(`absence-card-${ids[0]}`);
 }
 
 async function openAbsences(page: Page) {
@@ -87,22 +112,13 @@ async function openAbsences(page: Page) {
 }
 
 async function openWeek(page: Page, offset: number) {
-  await page.getByRole("link", { name: "Plan ahead" }).click();
-  await page
-    .getByRole("combobox", { name: "Show plan for" })
-    .selectOption("all");
-  await page
-    .getByRole("combobox", { name: "Choose a week" })
-    .selectOption(weekStart(offset));
+  await page.getByTestId("nav-plan").click();
+  await page.getByTestId("plan-member").selectOption("all");
+  await page.getByTestId("plan-week").selectOption(weekStart(offset));
 }
 
 function occurrence(page: Page, date: string, task: string) {
-  return page
-    .getByRole("region", {
-      name: format(date, { weekday: "long", month: "long", day: "numeric" }),
-    })
-    .getByRole("article")
-    .filter({ hasText: task });
+  return page.getByTestId(`plan-day-${date}`).getByTestId(`occurrence-${task}`);
 }
 
 async function expectAssignee(
@@ -119,10 +135,12 @@ async function expectAssignee(
 
 async function openOwnSchedule(page: Page) {
   await openMember(page);
-  await page.getByRole("button", { name: "Edit working schedule" }).click();
-  return page.getByRole("dialog", {
-    name: "Working schedule · Playwright Member",
-  });
+  await page.getByTestId("schedule-edit").click();
+  const dialog = page.getByTestId("schedule-dialog");
+  await expect(dialog).toHaveAccessibleName(
+    "Working schedule · Playwright Member",
+  );
+  return dialog;
 }
 
 test("an administrator records military service and the plan shows typed cover", {
@@ -133,16 +151,19 @@ test("an administrator records military service and the plan shows typed cover",
   const wednesday = addDays(weekStart(2), 2);
 
   const form = await newAbsence(page);
-  await expect(form.locator('input[name="memberId"]')).toHaveValue(memberId);
-  await form.getByLabel("Reason").selectOption("military");
-  await form.getByLabel("From", { exact: true }).fill(wednesday);
-  await form.getByLabel("Through").fill(wednesday);
-  await form.getByLabel("Note (optional)").fill("Refresher course");
-  await form.getByRole("button", { name: "Add absence" }).click();
-  await expect(page.getByRole("status")).toHaveText("Absence recorded.");
-  const row = page.getByRole("article", {
-    name: absenceName("Military / civil service", wednesday, wednesday),
-  });
+  await expect(form.getByTestId("absence-form-member")).toHaveValue(memberId);
+  await form.getByTestId("absence-form-type-input").selectOption("military");
+  await form.getByTestId("date-range-start").fill(wednesday);
+  await form.getByTestId("date-range-end").fill(wednesday);
+  await form.getByTestId("absence-form-note-input").fill("Refresher course");
+  const save = form.getByTestId("absence-form-save");
+  await expect(save).toHaveText("Add absence");
+  await save.click();
+  await expect(page.getByTestId("toast")).toHaveText("Absence recorded.");
+  const row = await absenceCard(page, wednesday);
+  await expect(row).toHaveAccessibleName(
+    absenceName("Military / civil service", wednesday, wednesday),
+  );
   await expect(row).toContainText("Refresher course");
   // Absences recorded by an administrator need no approval.
   await expect(row).toContainText("Approved by Playwright Manager");
@@ -170,28 +191,34 @@ test("a team member records a sick day, changes it to a holiday and removes it",
 
   page.on("dialog", (dialog) => void dialog.accept());
   const form = await newAbsence(page);
-  await form.getByLabel("Reason").selectOption("sick");
-  await form.getByLabel("From", { exact: true }).fill(tuesday);
-  await form.getByLabel("Through").fill(tuesday);
-  await form.getByRole("button", { name: "Send request" }).click();
-  await expect(page.getByRole("status")).toHaveText(
+  await form.getByTestId("absence-form-type-input").selectOption("sick");
+  await form.getByTestId("date-range-start").fill(tuesday);
+  await form.getByTestId("date-range-end").fill(tuesday);
+  const send = form.getByTestId("absence-form-save");
+  await expect(send).toHaveText("Send request");
+  await send.click();
+  await expect(page.getByTestId("toast")).toHaveText(
     "Absence requested; an administrator will review it.",
   );
-  const sickRow = page.getByRole("article", {
-    name: absenceName("Sick", tuesday, tuesday),
-  });
-  await expect(sickRow).toContainText("Pending");
+  // Editing keeps the absence's ID, so the same card shows the new reason and dates.
+  const holidayRow = await absenceCard(page, tuesday);
+  await expect(holidayRow).toHaveAccessibleName(
+    absenceName("Sick", tuesday, tuesday),
+  );
+  await expect(holidayRow).toContainText("Pending");
 
-  await sickRow.getByRole("button", { name: "Edit absence" }).click();
-  const dialog = page.getByRole("dialog", { name: "Edit absence" });
-  await dialog.getByLabel("Reason").selectOption("vacation");
-  await dialog.getByLabel("Through").fill(wednesday);
-  await dialog.getByRole("button", { name: "Save absence" }).click();
-  await expect(page.getByRole("status")).toHaveText("Absence updated.");
-  await expect(sickRow).toHaveCount(0);
-  const holidayRow = page.getByRole("article", {
-    name: absenceName("Holiday", tuesday, wednesday),
-  });
+  await holidayRow.getByTestId("absence-edit").click();
+  const dialog = page.getByTestId("absence-edit-dialog");
+  await expect(dialog).toHaveAccessibleName("Edit absence");
+  await dialog.getByTestId("absence-form-type-input").selectOption("vacation");
+  await dialog.getByTestId("date-range-end").fill(wednesday);
+  const saveEdit = dialog.getByTestId("absence-form-save");
+  await expect(saveEdit).toHaveText("Save absence");
+  await saveEdit.click();
+  await expect(page.getByTestId("toast")).toHaveText("Absence updated.");
+  await expect(holidayRow).toHaveAccessibleName(
+    absenceName("Holiday", tuesday, wednesday),
+  );
   await expect(holidayRow).toBeVisible();
 
   await openWeek(page, 3);
@@ -203,7 +230,7 @@ test("a team member records a sick day, changes it to a holiday and removes it",
   }
 
   await openAbsences(page);
-  await holidayRow.getByRole("button", { name: "Remove absence" }).click();
+  await holidayRow.getByTestId("absence-remove").click();
   await expect(holidayRow).toHaveCount(0);
   await openWeek(page, 3);
   await expectAssignee(page, tuesday, dailyTask, "Playwright Member");
@@ -220,20 +247,20 @@ test("working hours hand a timed task outside them to cover", {
   await expectAssignee(page, monday, eveningTask, "Playwright Member");
 
   const dialog = await openOwnSchedule(page);
-  const pattern = dialog.getByRole("group", { name: /^Pattern 1/ });
-  await pattern.getByRole("checkbox", { name: "All day" }).uncheck();
-  await pattern.getByLabel("From", { exact: true }).fill("08:00");
-  await pattern.getByLabel("To", { exact: true }).fill("17:00");
+  const pattern = dialog.getByTestId("schedule-pattern-1");
+  await pattern.getByTestId("schedule-pattern-hours-all-day").uncheck();
+  await pattern.getByTestId("schedule-pattern-hours-start").fill("08:00");
+  await pattern.getByTestId("schedule-pattern-hours-end").fill("17:00");
   await expect(pattern).toHaveAccessibleName(
     "Pattern 1 · Mon–Fri · 08:00–17:00",
   );
-  await dialog.getByRole("button", { name: "Save schedule" }).click();
-  await expect(page.getByRole("status")).toHaveText(
+  await dialog.getByTestId("schedule-save").click();
+  await expect(page.getByTestId("toast")).toHaveText(
     "Working schedule saved for Playwright Member.",
   );
-  await expect(
-    page.getByText("Mon–Fri · 08:00–17:00", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByTestId("schedule-rule")).toHaveText([
+    "Mon–Fri · 08:00–17:00",
+  ]);
 
   await openWeek(page, 4);
   await expect(occurrence(page, monday, eveningTask)).toContainText(
@@ -252,13 +279,14 @@ test("a partial-day holiday covers only its hours and counts toward the yearly l
   const sameYear = monday.slice(0, 4) === today.slice(0, 4);
 
   await openMember(page);
-  const memberForm = page.getByRole("form", {
-    name: "Details for Playwright Member",
-  });
-  await memberForm.getByLabel("Contract hours per week").fill("40");
-  await memberForm.getByLabel("Holiday days per year").fill("0");
-  await memberForm.getByRole("button", { name: "Save details" }).click();
-  await expect(page.getByRole("status")).toHaveText("Team member updated.");
+  const memberForm = page.getByTestId("member-details");
+  await expect(memberForm).toHaveAccessibleName(
+    "Details for Playwright Member",
+  );
+  await memberForm.getByTestId("member-details-weekly-hours-input").fill("40");
+  await memberForm.getByTestId("member-details-vacation-days-input").fill("0");
+  await memberForm.getByTestId("member-details-save").click();
+  await expect(page.getByTestId("toast")).toHaveText("Team member updated.");
 
   // 18:00–22:00 is half of an 8-hour day (40 h over five days); over a limit of 0.
   const prompts: string[] = [];
@@ -267,17 +295,20 @@ test("a partial-day holiday covers only its hours and counts toward the yearly l
     void dialog.accept();
   });
   const form = await newAbsence(page);
-  await form.getByLabel("Reason").selectOption("vacation");
-  await form.getByLabel("From", { exact: true }).fill(monday);
-  await form.getByRole("checkbox", { name: "All day" }).uncheck();
-  await expect(form.getByLabel("Through")).toHaveValue(monday);
-  await form.getByLabel("Away from").fill("18:00");
-  await form.getByLabel("Back at").fill("22:00");
-  await form.getByRole("button", { name: "Add absence" }).click();
-  await expect(page.getByRole("status")).toHaveText("Absence recorded.");
-  const row = page.getByRole("article", {
-    name: `${absenceName("Holiday", monday, monday)} · 18:00–22:00`,
-  });
+  await form.getByTestId("absence-form-type-input").selectOption("vacation");
+  await form.getByTestId("date-range-start").fill(monday);
+  await form.getByTestId("absence-form-hours-all-day").uncheck();
+  await expect(form.getByTestId("date-range-end")).toHaveValue(monday);
+  await form.getByTestId("absence-form-hours-start").fill("18:00");
+  await form.getByTestId("absence-form-hours-end").fill("22:00");
+  const save = form.getByTestId("absence-form-save");
+  await expect(save).toHaveText("Add absence");
+  await save.click();
+  await expect(page.getByTestId("toast")).toHaveText("Absence recorded.");
+  const row = await absenceCard(page, monday);
+  await expect(row).toHaveAccessibleName(
+    `${absenceName("Holiday", monday, monday)} · 18:00–22:00`,
+  );
   await expect(row).toBeVisible();
   await expect(row).toContainText("0.5 working days");
   if (sameYear) {
@@ -285,7 +316,9 @@ test("a partial-day holiday covers only its hours and counts toward the yearly l
       `This brings Playwright Member to 0.5 of 0 holiday days in ${today.slice(0, 4)}. Save anyway?`,
     ]);
     await openMember(page);
-    await expect(page.getByText("0.5 days over the entitlement")).toBeVisible();
+    await expect(page.getByTestId("holiday-left")).toHaveText(
+      "0.5 days over the entitlement",
+    );
   }
 
   await openWeek(page, 8);
@@ -296,13 +329,13 @@ test("a partial-day holiday covers only its hours and counts toward the yearly l
   await expectAssignee(page, monday, dailyTask, "Playwright Member");
 
   await openAbsences(page);
-  await row.getByRole("button", { name: "Remove absence" }).click();
+  await row.getByTestId("absence-remove").click();
   await expect(row).toHaveCount(0);
   await openMember(page);
-  await memberForm.getByLabel("Contract hours per week").fill("");
-  await memberForm.getByLabel("Holiday days per year").fill("");
-  await memberForm.getByRole("button", { name: "Save details" }).click();
-  await expect(page.getByRole("status")).toHaveText("Team member updated.");
+  await memberForm.getByTestId("member-details-weekly-hours-input").fill("");
+  await memberForm.getByTestId("member-details-vacation-days-input").fill("");
+  await memberForm.getByTestId("member-details-save").click();
+  await expect(page.getByTestId("toast")).toHaveText("Team member updated.");
 });
 
 test("hours over a date range apply on every day, picked in the calendar", {
@@ -322,31 +355,33 @@ test("hours over a date range apply on every day, picked in the calendar", {
 
   page.on("dialog", (dialog) => void dialog.accept());
   const form = await newAbsence(page);
-  await form.getByLabel("Reason").selectOption("training");
+  await form.getByTestId("absence-form-type-input").selectOption("training");
   for (const date of [firstMonday, secondMonday]) {
-    const day = form.getByRole("button", { name: longDate(date) });
+    const day = form.getByTestId(`date-range-day-${date}`);
     while ((await day.count()) === 0)
-      await form.getByRole("button", { name: "Next month" }).click();
+      await form.getByTestId("date-range-month-next").click();
+    await expect(day).toHaveAccessibleName(longDate(date));
     await day.click();
   }
-  await expect(form.getByLabel("From", { exact: true })).toHaveValue(
-    firstMonday,
-  );
-  await expect(form.getByLabel("Through")).toHaveValue(secondMonday);
+  await expect(form.getByTestId("date-range-start")).toHaveValue(firstMonday);
+  await expect(form.getByTestId("date-range-end")).toHaveValue(secondMonday);
   await expect(
-    form.getByRole("button", { name: longDate(addDays(firstMonday, 3)) }),
+    form.getByTestId(`date-range-day-${addDays(firstMonday, 3)}`),
   ).toHaveAttribute("aria-pressed", "true");
-  await form.getByRole("checkbox", { name: "All day" }).uncheck();
+  await form.getByTestId("absence-form-hours-all-day").uncheck();
   await expect(form).toContainText(
     "These hours apply to each day in the range.",
   );
-  await form.getByLabel("Away from").fill("18:00");
-  await form.getByLabel("Back at").fill("22:00");
-  await form.getByRole("button", { name: "Add absence" }).click();
-  await expect(page.getByRole("status")).toHaveText("Absence recorded.");
-  const row = page.getByRole("article", {
-    name: `${absenceName("Training", firstMonday, secondMonday)} · 18:00–22:00`,
-  });
+  await form.getByTestId("absence-form-hours-start").fill("18:00");
+  await form.getByTestId("absence-form-hours-end").fill("22:00");
+  const save = form.getByTestId("absence-form-save");
+  await expect(save).toHaveText("Add absence");
+  await save.click();
+  await expect(page.getByTestId("toast")).toHaveText("Absence recorded.");
+  const row = await absenceCard(page, firstMonday);
+  await expect(row).toHaveAccessibleName(
+    `${absenceName("Training", firstMonday, secondMonday)} · 18:00–22:00`,
+  );
   await expect(row).toBeVisible();
 
   // The 19:00 task falls inside the hours on both Mondays; the untimed one doesn't.
@@ -360,7 +395,7 @@ test("hours over a date range apply on every day, picked in the calendar", {
   }
 
   await openAbsences(page);
-  await row.getByRole("button", { name: "Remove absence" }).click();
+  await row.getByTestId("absence-remove").click();
   await expect(row).toHaveCount(0);
 });
 
@@ -373,29 +408,32 @@ test("alternating-week patterns decide which weeks someone works", {
   const weekB = weekStart(6);
 
   const dialog = await openOwnSchedule(page);
-  const first = dialog.getByRole("group", { name: /^Pattern 1/ });
-  await first.getByLabel("Repeat every (weeks)").fill("2");
-  await first.getByLabel("Valid from").fill(weekA);
+  const first = dialog.getByTestId("schedule-pattern-1");
+  await first.getByTestId("schedule-pattern-interval").fill("2");
+  await first.getByTestId("schedule-pattern-start").fill(weekA);
 
-  await dialog.getByRole("button", { name: "Add pattern" }).click();
-  const second = dialog.getByRole("group", { name: /^Pattern 2/ });
+  await dialog.getByTestId("schedule-add-pattern").click();
+  const second = dialog.getByTestId("schedule-pattern-2");
   for (const day of ["Mon", "Tue", "Wed", "Thu"]) {
-    // The weekday checkboxes are visually hidden behind their chip labels.
-    await second.getByText(day, { exact: true }).click();
-    await expect(second.getByRole("checkbox", { name: day })).not.toBeChecked();
+    // The weekday checkboxes are visually hidden behind their chips.
+    const chip = second.getByTestId(`schedule-weekday-${day}`);
+    await chip.click();
+    await expect(chip).not.toBeChecked();
   }
-  await second.getByLabel("Repeat every (weeks)").fill("2");
-  await second.getByLabel("Valid from").fill(weekB);
+  await second.getByTestId("schedule-pattern-interval").fill("2");
+  await second.getByTestId("schedule-pattern-start").fill(weekB);
   await expect(second).toHaveAccessibleName("Pattern 2 · Fri · every 2 weeks");
-  await dialog.getByRole("button", { name: "Save schedule" }).click();
+  await dialog.getByTestId("schedule-save").click();
   await expect(dialog).toHaveCount(0);
-  for (const pattern of ["Mon–Fri · every 2 weeks", "Fri · every 2 weeks"])
-    await expect(page.getByText(pattern, { exact: true })).toBeVisible();
+  await expect(page.getByTestId("schedule-rule")).toHaveText([
+    "Mon–Fri · every 2 weeks",
+    "Fri · every 2 weeks",
+  ]);
 
   await openWeek(page, 5);
   await expectAssignee(page, weekA, dailyTask, "Playwright Member");
   await expectAssignee(page, addDays(weekA, 4), dailyTask, "Playwright Member");
-  await page.getByRole("button", { name: "Next week" }).click();
+  await page.getByTestId("period-next").click();
   await expect(occurrence(page, weekB, dailyTask)).toContainText(
     "Covering · Playwright Member is not scheduled to work",
   );
@@ -420,20 +458,23 @@ test("calendar changes add a day off and an extra working day", {
 
   const dialog = await openOwnSchedule(page);
   for (const [date, mode, status] of [
-    [thursday, "Day off", "Off"],
-    [saturday, "Working", "All day"],
+    [thursday, "off", "Off"],
+    [saturday, "working", "All day"],
   ] as const) {
-    const day = dialog.getByRole("button", { name: longDate(date) });
+    const day = dialog.getByTestId(`schedule-day-${date}`);
     while ((await day.count()) === 0)
-      await dialog.getByRole("button", { name: "Next month" }).click();
+      await dialog.getByTestId("schedule-month-next").click();
+    await expect(day).toHaveAccessibleName(longDate(date));
     await day.click();
     await expect(day).toHaveAttribute("aria-pressed", "true");
-    await dialog.getByRole("radio", { name: mode, exact: true }).check();
+    await dialog.getByTestId(`schedule-day-${mode}`).check();
     await expect(day).toContainText(status);
   }
-  await dialog.getByRole("button", { name: "Save schedule" }).click();
+  await dialog.getByTestId("schedule-save").click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText("2 upcoming calendar changes.")).toBeVisible();
+  await expect(page.getByTestId("schedule-changes")).toContainText(
+    "2 upcoming calendar changes.",
+  );
 
   await openWeek(page, 7);
   await expect(occurrence(page, thursday, dailyTask)).toContainText(
@@ -460,10 +501,8 @@ test("team members cannot change a colleague's schedule or absences", {
 }, async ({ page }) => {
   await signIn(page, "member");
   await openMember(page, "cover-member");
-  await expect(
-    page.getByRole("button", { name: "Edit working schedule" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("form", { name: "Details for Cover Colleague" }),
-  ).not.toContainText("Save details");
+  await expect(page.getByTestId("schedule-edit")).toHaveCount(0);
+  const details = page.getByTestId("member-details");
+  await expect(details).toHaveAccessibleName("Details for Cover Colleague");
+  await expect(details).not.toContainText("Save details");
 });

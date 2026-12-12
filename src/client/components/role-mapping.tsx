@@ -117,6 +117,7 @@ function RoleMappingForm({ settings }: { settings: RoleMappingSettings }) {
   return (
     <form
       aria-label="Group role mapping"
+      data-testid="role-mapping"
       noValidate
       onSubmit={submitForm(form)}
     >
@@ -131,6 +132,7 @@ function RoleMappingForm({ settings }: { settings: RoleMappingSettings }) {
           {(field) => (
             <field.TextField
               label="Owner group"
+              testId="role-mapping-owner-group"
               hint="Members of this group own the organization. Leave empty to manage roles in the app."
               autoComplete="off"
             />
@@ -140,12 +142,13 @@ function RoleMappingForm({ settings }: { settings: RoleMappingSettings }) {
           {(field) => (
             <field.TextField
               label="Administrator group"
+              testId="role-mapping-admin-group"
               hint="Optional. Everyone else on the roster is a team member."
               autoComplete="off"
             />
           )}
         </form.AppField>
-        <Notice>
+        <Notice testId="role-mapping-groups">
           Groups are read from the “{settings.groupsClaim}” claim.{" "}
           {settings.yourGroups === null
             ? "Sign in again to record your own groups."

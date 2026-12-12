@@ -209,10 +209,12 @@ function LogoPanel() {
   return (
     <Panel
       title="Logo"
+      testId="logo-panel"
       subtitle="Shown in the navigation and the list of organizations, to everyone in this organization."
     >
       <ImagePicker
         label="Upload a logo"
+        testId="logo"
         hasImage={viewer.organizationLogoFileId !== null}
         disabled={saving}
         hint="A square PNG, JPEG, WebP or GIF of up to 2 MB works best. A transparent background suits both the light and the dark parts of the app."
@@ -370,13 +372,18 @@ function OrganizationPanels({
                 <FieldWithAction
                   label="Organization name"
                   action={
-                    <Button type="submit" disabled={saving}>
+                    <Button
+                      type="submit"
+                      disabled={saving}
+                      data-testid="org-rename"
+                    >
                       Rename
                     </Button>
                   }
                 >
                   <Input
                     name={field.name}
+                    data-testid="org-name"
                     value={field.state.value}
                     onChange={(event) =>
                       field.handleChange(event.currentTarget.value)
@@ -388,7 +395,10 @@ function OrganizationPanels({
             </nameForm.Field>
             <div className="mt-2 empty:hidden">
               <nameForm.AppForm>
-                <nameForm.FormErrors error={nameError} />
+                <nameForm.FormErrors
+                  error={nameError}
+                  testId="org-name-error"
+                />
               </nameForm.AppForm>
             </div>
           </form>
@@ -403,7 +413,11 @@ function OrganizationPanels({
                   label="Organization web address"
                   hint="Links using the old address stop working."
                   action={
-                    <Button type="submit" disabled={saving}>
+                    <Button
+                      type="submit"
+                      disabled={saving}
+                      data-testid="org-slug-change"
+                    >
                       Change address
                     </Button>
                   }
@@ -411,6 +425,7 @@ function OrganizationPanels({
                   <PrefixedInput
                     prefix="/o/"
                     name={field.name}
+                    data-testid="org-slug"
                     title="Lowercase letters, digits and single hyphens"
                     value={field.state.value}
                     onChange={(event) =>
@@ -423,7 +438,10 @@ function OrganizationPanels({
             </slugForm.Field>
             <div className="mt-2 empty:hidden">
               <slugForm.AppForm>
-                <slugForm.FormErrors error={slugError} />
+                <slugForm.FormErrors
+                  error={slugError}
+                  testId="org-slug-error"
+                />
               </slugForm.AppForm>
             </div>
           </form>
@@ -454,6 +472,7 @@ function OrganizationPanels({
                   action={
                     <Button
                       type="submit"
+                      data-testid="transfer-ownership"
                       disabled={saving || !candidates.length}
                     >
                       Transfer ownership
@@ -462,6 +481,7 @@ function OrganizationPanels({
                 >
                   <Select
                     name={field.name}
+                    data-testid="new-owner"
                     disabled={!candidates.length}
                     value={field.state.value}
                     onChange={(event) =>
@@ -486,7 +506,10 @@ function OrganizationPanels({
             </transferForm.Field>
             <div className="mt-2 empty:hidden">
               <transferForm.AppForm>
-                <transferForm.FormErrors error={transferError} />
+                <transferForm.FormErrors
+                  error={transferError}
+                  testId="transfer-ownership-error"
+                />
               </transferForm.AppForm>
             </div>
           </form>
@@ -507,7 +530,11 @@ function DeleteOrganizationPanel({ onDelete }: { onDelete: () => void }) {
         <Hint className="mr-auto self-center">
           You'll be asked to type the organization name.
         </Hint>
-        <Button variant="danger" onClick={onDelete}>
+        <Button
+          variant="danger"
+          data-testid="delete-organization"
+          onClick={onDelete}
+        >
           Delete organization
         </Button>
       </FormActions>

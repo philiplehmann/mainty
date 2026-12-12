@@ -62,43 +62,31 @@ test("features follow the organization and per-member overrides @owner", async (
 
     // The organization keeps time tracking and expenses only.
     await page.goto(`/o/${slug}/settings`);
-    const features = page.getByRole("form", { name: "Organization features" });
-    for (const label of ["Maintenance plan", "Teams", "Absences", "Projects"])
-      await features
-        .getByRole("checkbox", { name: new RegExp(`^${label}`) })
-        .uncheck();
-    await features.getByRole("button", { name: "Save features" }).click();
-    await expect(page.getByText("Features saved.")).toBeVisible();
+    for (const feature of ["planning", "teams", "absences", "projects"])
+      await page.getByTestId(`org-feature-${feature}`).uncheck();
+    await page.getByTestId("org-features-save").click();
+    await expect(page.getByTestId("toast")).toHaveText("Features saved.");
     const settings = await api(page, `${orgApi}/features`);
     expect(settings.body.features).toEqual(["time", "expenses"]);
 
     // The owner's navigation follows.
-    const nav = page.getByRole("navigation", { name: "Main navigation" });
-    await expect(nav.getByRole("link", { name: "Plan ahead" })).toHaveCount(0);
-    await expect(
-      nav.getByRole("link", { name: "Time tracking" }),
-    ).toBeVisible();
+    await expect(page.getByTestId("nav-plan")).toHaveCount(0);
+    await expect(page.getByTestId("nav-time")).toBeVisible();
 
     // The member gets absences on top, but no expenses.
     await page.goto(`/o/${slug}/members/${memberId}`);
-    await page
-      .getByLabel("Absences for Feature Member")
-      .selectOption({ label: "On" });
-    await expect(page.getByLabel("Absences for Feature Member")).toHaveValue(
-      "on",
-    );
-    await page
-      .getByLabel("Expenses for Feature Member")
-      .selectOption({ label: "Off" });
+    await page.getByTestId("member-feature-absences").selectOption("on");
+    await expect(page.getByTestId("member-feature-absences")).toHaveValue("on");
+    await page.getByTestId("member-feature-expenses").selectOption("off");
     await expect
       .poll(async () => (await api(page, `${orgApi}/features`)).body.overrides)
       .toEqual({
         [memberId as string]: { enabled: ["absences"], disabled: ["expenses"] },
       });
     // The owner reviews the member's absences, so they get them too.
-    await expect(
-      nav.getByRole("link", { name: "Absence requests" }),
-    ).toBeVisible();
+    await expect(page.getByTestId("nav-absences")).toContainText(
+      "Absence requests",
+    );
     // Contradicting overrides are refused.
     expect(
       (
@@ -116,18 +104,11 @@ test("features follow the organization and per-member overrides @owner", async (
       // Without the plan, the organization opens on time tracking.
       await member.goto(`/o/${slug}`);
       await member.waitForURL(`**/o/${slug}/time`);
-      const memberNav = member.getByRole("navigation", {
-        name: "Main navigation",
-      });
-      await expect(
-        memberNav.getByRole("link", { name: "My absences" }),
-      ).toBeVisible();
-      await expect(
-        memberNav.getByRole("link", { name: "Expenses" }),
-      ).toHaveCount(0);
-      await expect(memberNav.getByRole("link", { name: "Teams" })).toHaveCount(
-        0,
+      await expect(member.getByTestId("nav-absences")).toContainText(
+        "My absences",
       );
+      await expect(member.getByTestId("nav-expenses")).toHaveCount(0);
+      await expect(member.getByTestId("nav-teams")).toHaveCount(0);
       await member.goto(`/o/${slug}/expenses`);
       await member.waitForURL(`**/o/${slug}/time`);
     } finally {

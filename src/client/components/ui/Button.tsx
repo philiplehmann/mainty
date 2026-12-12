@@ -68,16 +68,20 @@ export function IconButton({
   icon,
   danger = false,
   disabled,
+  testId,
 }: {
   label: string;
   onClick: () => void;
   icon: IconName;
   danger?: boolean;
   disabled?: boolean;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <button
       type="button"
+      data-testid={testId}
       title={label}
       aria-label={label}
       onClick={onClick}

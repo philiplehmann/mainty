@@ -33,7 +33,10 @@ export function PageHeader({
               {eyebrow}
             </div>
           )}
-          <h1 className="m-0 text-3xl font-extrabold tracking-tight text-slate-800">
+          <h1
+            data-testid="page-title"
+            className="m-0 text-3xl font-extrabold tracking-tight text-slate-800"
+          >
             {title}
           </h1>
           {meta && (
@@ -62,6 +65,7 @@ export function Panel({
   actions,
   children,
   label,
+  testId,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -70,10 +74,13 @@ export function Panel({
   children: ReactNode;
   /** Accessible name when it should differ from the title. */
   label?: string;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <section
       aria-label={label ?? title}
+      data-testid={testId}
       className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm"
     >
       <header className="flex items-start justify-between gap-3 border-b border-stone-100 px-4 py-4">
@@ -111,6 +118,7 @@ export function Card({
   padding = "md",
   className,
   children,
+  testId,
   ...aria
 }: {
   as?: "div" | "article" | "section" | "li";
@@ -118,9 +126,12 @@ export function Card({
   padding?: "sm" | "md";
   className?: string;
   children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 } & AriaAttributes) {
   return (
     <Tag
+      data-testid={testId}
       className={cx(
         "list-none rounded-xl border shadow-sm",
         cardTones[tone],
@@ -210,15 +221,23 @@ export function SectionHeading({
   title,
   subtitle,
   actions,
+  testId,
 }: {
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
+  /** The heading's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 className="m-0 text-base font-bold text-slate-800">{title}</h2>
+        <h2
+          data-testid={testId}
+          className="m-0 text-base font-bold text-slate-800"
+        >
+          {title}
+        </h2>
         {subtitle && (
           <p className="mb-0 mt-1 text-xs text-stone-500">{subtitle}</p>
         )}
@@ -234,16 +253,19 @@ export function ListSection({
   label,
   children,
   as = "div",
+  testId,
 }: {
   title: string;
   /** Accessible name when it should differ from the title. */
   label?: string;
   children: ReactNode;
   as?: "div" | "ol" | "ul";
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   const List = as;
   return (
-    <section aria-label={label ?? title}>
+    <section aria-label={label ?? title} data-testid={testId}>
       <h2 className="mb-2 text-xs font-bold uppercase tracking-[.1em] text-stone-500">
         {title}
       </h2>
@@ -330,6 +352,7 @@ export function Stat({
   label,
   tone = "neutral",
   valueTone,
+  testId,
 }: {
   icon?: IconName;
   value: ReactNode;
@@ -337,10 +360,13 @@ export function Stat({
   tone?: keyof typeof statTones;
   /** Colors the value, e.g. a negative balance. */
   valueTone?: "positive" | "negative";
+  /** The figure's `data-testid`; its value gets `<testId>-value`. */
+  testId?: string;
 }) {
   return (
     <section
       aria-label={label}
+      data-testid={testId}
       className="flex min-h-[74px] items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3"
     >
       {icon && (
@@ -355,6 +381,7 @@ export function Stat({
       )}
       <div className="min-w-0">
         <div
+          data-testid={testId && `${testId}-value`}
           className={cx(
             "font-mono text-xl font-bold tracking-tight",
             valueTone === "positive"
@@ -395,9 +422,19 @@ export function DetailList({
   );
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
+export function EmptyState({
+  children,
+  testId,
+}: {
+  children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
+}) {
   return (
-    <div className="rounded-lg border border-dashed border-stone-200 px-4 py-6 text-center text-xs leading-5 text-stone-500">
+    <div
+      data-testid={testId}
+      className="rounded-lg border border-dashed border-stone-200 px-4 py-6 text-center text-xs leading-5 text-stone-500"
+    >
       {children}
     </div>
   );
@@ -427,12 +464,19 @@ export function PageMessage({
 export function ItemList({
   children,
   label,
+  testId,
 }: {
   children: ReactNode;
   label?: string;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
-    <ul aria-label={label} className="m-0 grid gap-1.5 p-0">
+    <ul
+      aria-label={label}
+      data-testid={testId}
+      className="m-0 grid gap-1.5 p-0"
+    >
       {children}
     </ul>
   );
@@ -443,13 +487,19 @@ export function Item({
   icon,
   children,
   meta,
+  testId,
 }: {
   icon?: IconName;
   children: ReactNode;
   meta?: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
-    <li className="flex list-none flex-wrap items-center gap-2 rounded-lg border border-stone-100 bg-stone-50/60 px-3 py-2 text-xs text-slate-700">
+    <li
+      data-testid={testId}
+      className="flex list-none flex-wrap items-center gap-2 rounded-lg border border-stone-100 bg-stone-50/60 px-3 py-2 text-xs text-slate-700"
+    >
       {icon && <Icon name={icon} size={14} />}
       <span className="min-w-0 flex-1 basis-32 truncate font-semibold">
         {children}
@@ -487,7 +537,12 @@ export function CenteredCard({
         <p className="m-0 text-[10px] font-bold uppercase tracking-[.14em] text-emerald-700">
           Maintenance planner
         </p>
-        <h1 className="mb-0 mt-2 text-xl font-bold text-slate-800">{title}</h1>
+        <h1
+          data-testid="page-title"
+          className="mb-0 mt-2 text-xl font-bold text-slate-800"
+        >
+          {title}
+        </h1>
         <div className="mt-4 grid gap-4">{children}</div>
       </section>
     </main>
@@ -503,16 +558,20 @@ export function CardGrid({
   columns = 2,
   as: Tag = "div",
   label,
+  testId,
 }: {
   children: ReactNode;
   /** Columns on the widest screens. */
   columns?: 2 | 3;
   as?: "div" | "ul";
   label?: string;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <Tag
       aria-label={label}
+      data-testid={testId}
       className={cx(
         "m-0 grid grid-cols-[minmax(0,1fr)] items-start gap-2.5 p-0 lg:grid-cols-2 [&>li]:min-w-0 [&>li]:list-none",
         columns === 3 && "xl:grid-cols-3",

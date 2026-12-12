@@ -59,15 +59,11 @@ test("approvers hear of new requests and requesters of decisions", {
   await admin.goto("/o/playwright-org");
 
   // The administrator turns on system notifications from the bell.
-  const bell = admin.getByRole("button", { name: /^Notifications/ });
+  const bell = admin.getByTestId("notifications");
   await bell.click();
-  const panel = admin.getByRole("region", { name: /^Notifications/ });
-  await panel
-    .getByRole("checkbox", { name: /System notifications in this browser/ })
-    .check();
-  await expect(
-    panel.getByRole("checkbox", { name: /System notifications/ }),
-  ).toBeChecked();
+  const panel = admin.getByTestId("notifications-panel");
+  await panel.getByTestId("notifications-system").check();
+  await expect(panel.getByTestId("notifications-system")).toBeChecked();
   await admin.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
 
@@ -126,13 +122,15 @@ test("approvers hear of new requests and requesters of decisions", {
     await expect(bell).toHaveAccessibleName(/Notifications, \d+ unread/);
 
     await bell.click();
-    const absence = panel.getByRole("button", {
-      name: /Playwright Member requested holiday May 5 – May 6, 2031 · Notification test/,
-    });
+    const absence = panel.getByTestId(`notification-${absenceId}-requested`);
+    await expect(absence).toContainText(
+      /Playwright Member requested holiday\s*May 5 – May 6, 2031 · Notification test/,
+    );
     await expect(absence).toContainText("New");
-    const expense = panel.getByRole("button", {
-      name: /Playwright Member submitted an expense .* Notification test receipt/,
-    });
+    const expense = panel.getByTestId(`notification-${expenseId}-requested`);
+    await expect(expense).toContainText(
+      /Playwright Member submitted an expense.* Notification test receipt/,
+    );
     // Opening the panel marks everything read.
     await expect(bell).toHaveAccessibleName("Notifications");
 
@@ -158,7 +156,7 @@ test("approvers hear of new requests and requesters of decisions", {
       ).status,
     ).toBe(200);
     await member.goto("/o/playwright-org");
-    const memberBell = member.getByRole("button", { name: /^Notifications/ });
+    const memberBell = member.getByTestId("notifications");
     await expect
       .poll(
         async () => {
@@ -171,16 +169,18 @@ test("approvers hear of new requests and requesters of decisions", {
       )
       .toMatch(/Notifications, \d+ unread/);
     await memberBell.click();
-    const memberPanel = member.getByRole("region", { name: /^Notifications/ });
+    const memberPanel = member.getByTestId("notifications-panel");
     await expect(
-      memberPanel.getByRole("button", {
-        name: /Your holiday request was approved May 5 – May 6, 2031 · by Playwright Manager/,
-      }),
-    ).toBeVisible();
-    const approved = memberPanel.getByRole("button", {
-      name: /Your expense was approved .*Notification test receipt · by Playwright Manager/,
-    });
-    await expect(approved).toBeVisible();
+      memberPanel.getByTestId(`notification-${absenceId}-approved`),
+    ).toContainText(
+      /Your holiday request was approved\s*May 5 – May 6, 2031 · by Playwright Manager/,
+    );
+    const approved = memberPanel.getByTestId(
+      `notification-${expenseId}-approved`,
+    );
+    await expect(approved).toContainText(
+      /Your expense was approved.*Notification test receipt · by Playwright Manager/,
+    );
     await approved.click();
     await expect(member).toHaveURL(
       /\/o\/playwright-org\/expenses\?status=approved/,
@@ -188,29 +188,26 @@ test("approvers hear of new requests and requesters of decisions", {
 
     // Changing the approved expense sends it back for approval; it can't be
     // withdrawn any more.
-    const card = member.getByRole("article", {
-      name: /Playwright Member · CHF\s17\.25/,
-    });
+    // Expense cards are keyed by their comment.
+    const card = member.getByTestId("expense-card-Notification test receipt");
+    await expect(card).toContainText(/CHF\s17\.25/);
     await expect(card).toContainText("Approved");
-    await expect(
-      card.getByRole("button", { name: "Remove expense" }),
-    ).toHaveCount(0);
-    await card.getByRole("button", { name: "Edit expense" }).click();
-    const edit = member.getByRole("form", { name: "Edit expense" });
-    await expect(
-      member.getByText(
-        "This expense is approved. Changing it sends it back for approval.",
-      ),
-    ).toBeVisible();
-    await edit.getByLabel("Amount").fill("18.75");
-    await edit.getByRole("button", { name: "Save expense" }).click();
-    await expect(member.getByRole("status").last()).toHaveText(
-      "Expense updated.",
+    await expect(card.getByTestId("expense-remove")).toHaveCount(0);
+    await card.getByTestId("expense-edit").click();
+    const dialog = member.getByTestId("expense-edit-dialog");
+    const edit = dialog.getByTestId("expense-edit-form");
+    await expect(dialog).toContainText(
+      "This expense is approved. Changing it sends it back for approval.",
     );
+    await edit.getByTestId("expense-amount-input").fill("18.75");
+    await edit.getByTestId("expense-save").click();
+    await expect(member.getByTestId("toast")).toHaveText("Expense updated.");
     await member.goto("/o/playwright-org/expenses?status=pending");
-    await expect(
-      member.getByRole("article", { name: /Playwright Member · CHF\s18\.75/ }),
-    ).toContainText("Pending");
+    const pending = member.getByTestId(
+      "expense-card-Notification test receipt",
+    );
+    await expect(pending).toContainText(/CHF\s18\.75/);
+    await expect(pending).toContainText("Pending");
   } finally {
     await call(admin, `${orgApi}/absences/${absenceId}`, "DELETE");
     await call(admin, `${orgApi}/expenses/${expenseId}`, "DELETE");

@@ -130,6 +130,7 @@ export function MembersView() {
           inactiveCount > 0 && (
             <Checkbox
               label={`Show inactive (${inactiveCount})`}
+              data-testid="members-show-inactive"
               checked={showInactive}
               onChange={(event) => setShowInactive(event.currentTarget.checked)}
             />
@@ -159,6 +160,7 @@ export function MembersView() {
                     onBlur={field.handleBlur}
                     placeholder="Name"
                     aria-label="New member name"
+                    data-testid="member-new-name"
                     className="min-w-48 flex-1 basis-48"
                   />
                 )}
@@ -175,12 +177,17 @@ export function MembersView() {
                     onBlur={field.handleBlur}
                     placeholder="Email for account link"
                     aria-label="New member email"
+                    data-testid="member-new-email"
                     className="min-w-48 flex-1 basis-48"
                   />
                 )}
               </form.Field>
               <form.AppForm>
-                <form.SubmitButton icon="plus" disabled={saving}>
+                <form.SubmitButton
+                  icon="plus"
+                  disabled={saving}
+                  testId="member-add"
+                >
                   Add member
                 </form.SubmitButton>
                 <div className="basis-full empty:hidden">
@@ -194,6 +201,7 @@ export function MembersView() {
           <div className="max-w-xl">
             <ListFilter
               label="Find a member by name or email"
+              testId="member-search"
               value={query}
               onChange={setQuery}
               shown={people.length}
@@ -204,7 +212,7 @@ export function MembersView() {
         {query && people.length === 0 && (
           <EmptyState>Nobody matches “{query}”.</EmptyState>
         )}
-        <CardGrid as="ul" columns={3} label="Members">
+        <CardGrid as="ul" columns={3} label="Members" testId="member-list">
           {people.map((person) => {
             const absences = viewer.features.includes("absences");
             const role = person.role ?? "member";
@@ -214,7 +222,7 @@ export function MembersView() {
             ).length;
             const away = Boolean(absenceOn(state.absences, person.id, today));
             return (
-              <li key={person.id}>
+              <li key={person.id} data-testid={`member-card-${person.id}`}>
                 <CardLink
                   to="/o/$slug/members/$memberId"
                   params={{ slug: org, memberId: person.id }}

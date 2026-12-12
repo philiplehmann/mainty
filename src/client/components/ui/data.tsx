@@ -7,14 +7,17 @@ export function Table({
   headers,
   children,
   minWidth = 0,
+  testId,
 }: {
   caption?: ReactNode;
   headers: ReactNode[];
   children: ReactNode;
   minWidth?: number;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" data-testid={testId}>
       <table
         className="w-full text-left text-xs"
         style={minWidth ? { minWidth } : undefined}
@@ -44,21 +47,36 @@ export function Table({
   );
 }
 
-export function Row({ children }: { children: ReactNode }) {
-  return <tr className="border-t border-stone-100 align-top">{children}</tr>;
+export function Row({
+  children,
+  testId,
+}: {
+  children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
+}) {
+  return (
+    <tr data-testid={testId} className="border-t border-stone-100 align-top">
+      {children}
+    </tr>
+  );
 }
 
 export function Cell({
   children,
   tone,
   strong = false,
+  testId,
 }: {
   children: ReactNode;
   tone?: "muted" | "positive" | "negative";
   strong?: boolean;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <td
+      data-testid={testId}
       className={cx(
         "py-2 pr-3",
         strong && "font-semibold",

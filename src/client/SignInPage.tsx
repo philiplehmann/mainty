@@ -8,6 +8,7 @@ export function SignInPage({ error }: { error?: string }) {
     <CenteredCard title="Sign in to continue">
       {(signInError ?? error) && <FormError>{signInError ?? error}</FormError>}
       <Button
+        data-testid="sign-in-sso"
         variant="primary"
         size="lg"
         className="w-full"

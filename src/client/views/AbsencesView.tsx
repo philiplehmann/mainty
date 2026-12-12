@@ -63,7 +63,12 @@ export function AbsencesView() {
         title="Absence requests"
         subtitle="Approve or reject requested time off and answer questions about it. Absences you record yourself are approved right away."
         actions={
-          <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
+          <Button
+            variant="primary"
+            icon="plus"
+            data-testid="absence-new"
+            onClick={() => setAdding(true)}
+          >
             Record absence
           </Button>
         }
@@ -101,6 +106,7 @@ export function AbsencesView() {
               <Select
                 size="sm"
                 aria-label="Filter by person"
+                data-testid="absences-person"
                 value={memberId}
                 onChange={(event) => {
                   const value = event.currentTarget.value;
@@ -117,6 +123,7 @@ export function AbsencesView() {
             </ToolbarField>
             <Checkbox
               label="Include past"
+              data-testid="absences-include-past"
               checked={includePast}
               onChange={(event) =>
                 setSearch({ past: event.currentTarget.checked || undefined })
@@ -127,6 +134,7 @@ export function AbsencesView() {
       >
         <FilterTabs
           label="Filter by status"
+          testId="absence-status"
           value={status}
           onChange={(value) =>
             setSearch({ status: value === "pending" ? undefined : value })
