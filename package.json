@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.29",
-    "@better-auth/passkey": "1.7.29",
+    "@better-auth/passkey": "1.7.30",
     "@better-auth/sso": "^1.7.29",
     "@elysiajs/static": "^1.4.12",
     "@simplewebauthn/browser": "^13.3.0",
