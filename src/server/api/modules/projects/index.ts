@@ -13,7 +13,7 @@ import {
   syncProjectNow,
 } from "./service";
 
-const manage = { admin: "manage projects" };
+const manage = { admin: "manage projects", feature: "projects" } as const;
 
 function withSettings<T extends { autoImport?: boolean; logWork?: boolean }>(
   body: T,
@@ -28,7 +28,7 @@ function withSettings<T extends { autoImport?: boolean; logWork?: boolean }>(
 export const projects = new Elysia({ prefix: "/api/orgs/:org/projects" })
   .use(access)
   .get("", ({ viewer }) => listProjects(viewer.organizationId, viewer), {
-    org: true,
+    org: { feature: "projects" },
   })
   .post(
     "",

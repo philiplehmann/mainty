@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { searchMonth, searchString } from "../lib/search";
 import { useOrg } from "../org/context";
+import { requireFeature } from "../org/guards";
 import { TimeView } from "../views/TimeView";
 
 export const Route = createFileRoute("/o/$slug/time")({
@@ -12,6 +13,7 @@ export const Route = createFileRoute("/o/$slug/time")({
     /** Whose time to show; defaults to the viewer. */
     member: searchString(search.member),
   }),
+  beforeLoad: requireFeature("time"),
   component: function Page() {
     return <TimeView {...useOrg().viewProps} />;
   },

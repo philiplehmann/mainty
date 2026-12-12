@@ -11,6 +11,8 @@ import {
   updateAbsence,
 } from "./service";
 
+const feature = { feature: "absences" } as const;
+
 export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   .use(access)
   .post(
@@ -23,7 +25,7 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
       set.status = result.status;
       return result.body;
     },
-    { org: true, body: AbsenceModel.absence },
+    { org: feature, body: AbsenceModel.absence },
   )
   .get(
     "/messages",
@@ -34,7 +36,7 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
         query.memberId,
       ),
     }),
-    { org: true, query: AbsenceModel.messagesQuery },
+    { org: feature, query: AbsenceModel.messagesQuery },
   )
   .put(
     "/:absenceId",
@@ -51,7 +53,7 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
       set.status = result.status;
       return result.body;
     },
-    { org: true, body: AbsenceModel.absence },
+    { org: feature, body: AbsenceModel.absence },
   )
   .delete(
     "/:absenceId",
@@ -63,7 +65,7 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
       set.status = result.status;
       return result.body;
     },
-    { org: true },
+    { org: feature },
   )
   .post(
     "/:absenceId/review",
@@ -77,7 +79,10 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
       set.status = result.status;
       return result.body;
     },
-    { org: { admin: "approve or reject absences" }, body: AbsenceModel.review },
+    {
+      org: { admin: "approve or reject absences", feature: "absences" },
+      body: AbsenceModel.review,
+    },
   )
   .post(
     "/:absenceId/messages",
@@ -89,5 +94,5 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
         body.body,
       ),
     }),
-    { org: true, body: AbsenceModel.message },
+    { org: feature, body: AbsenceModel.message },
   );

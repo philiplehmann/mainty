@@ -1,11 +1,17 @@
 import { Elysia } from "elysia";
+import { type Feature, featureInfo } from "../../../shared/features";
 import type { Viewer } from "../../../shared/types";
 import { getAuthSession } from "../../auth";
 import { findMembership } from "../../db/organizations";
 import { appOrigin } from "../utils/origin";
 
-/** What a route needs from the viewer beyond membership, with the denied action. */
-type OrgRequirement = true | { admin: string } | { owner: string };
+/**
+ * What a route needs from the viewer beyond membership: a role (with the
+ * denied action for the error) and/or a feature the viewer must have.
+ */
+type OrgRequirement =
+  | true
+  | { admin?: string; owner?: string; feature?: Feature };
 
 function isCrossOriginChange(request: Request): boolean {
   if (request.method === "GET" || request.method === "HEAD") return false;
@@ -21,9 +27,10 @@ const signInError = { error: "Sign in to use the planner." };
  * another origin are rejected before authentication.
  *
  * - `signedIn: true` resolves `user`.
- * - `org: true | { admin } | { owner }` resolves the `viewer` for the
+ * - `org: true | { admin?, owner?, feature? }` resolves the `viewer` for the
  *   organization whose slug is `:org`; non-members get a 404, and members
- *   without the required role a 403. Handlers use `viewer.organizationId`.
+ *   without the required role or feature a 403. Handlers use
+ *   `viewer.organizationId`.
  */
 export const access = new Elysia({ name: "access" }).macro({
   signedIn: {
@@ -57,13 +64,22 @@ export const access = new Elysia({ name: "access" }).macro({
         role: membership.role,
         isAdmin: membership.role !== "member",
         rolesFromGroups: membership.rolesFromGroups,
+        organizationFeatures: membership.organizationFeatures,
+        features: membership.features,
       };
       if (requirement !== true) {
-        if ("owner" in requirement && viewer.role !== "owner")
+        if (
+          requirement.feature &&
+          !viewer.features.includes(requirement.feature)
+        )
+          return status(403, {
+            error: `${featureInfo[requirement.feature].label} is turned off for you in this organization.`,
+          });
+        if (requirement.owner && viewer.role !== "owner")
           return status(403, {
             error: `Only the owner may ${requirement.owner}.`,
           });
-        if ("admin" in requirement && !viewer.isAdmin)
+        if (requirement.admin && !viewer.isAdmin)
           return status(403, {
             error: `Only organization administrators may ${requirement.admin}.`,
           });

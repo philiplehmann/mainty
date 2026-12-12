@@ -74,11 +74,28 @@ Required environment variables:
 Roles are per organization and stored on the person's roster entry (`team_members.role`):
 
 - **Owner** (one per organization unless groups grant ownership, always active and linked to an account) has every administrator right and can also transfer ownership to another active, signed-in member (the previous owner stays on as administrator) and delete the organization with everything in it. The creator of an organization is its first owner. A linked member's email is locked to their account (unlink to change it), except the owner's: it can be edited while the owner stays linked to the same account.
-- **Administrators** can read and configure the plan, see and correct everyone's time, approve, reject and mark expenses reimbursed, read the audit log, manage the roster and account emails, change individual assignments, rename the organization, manage its expense currencies, and switch other members between administrator and team member.
+- **Administrators** can read and configure the plan, choose the organization's [features](#features) (and override them per member), see and correct everyone's time, approve, reject and mark expenses reimbursed, read the audit log, manage the roster and account emails, change individual assignments, rename the organization, manage its expense currencies, and switch other members between administrator and team member.
 - **Team members** can read the plan, mark occurrences complete, edit their own working schedule, add, edit, or remove their own absences, track and correct their own time, and submit their own expenses (editable until approved). They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
 
 All plan routes live under `/api/orgs/:org/…`, where `:org` is the organization's slug (the same one as in the browser URL `/o/:org`), and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:org/members/:memberId/role`, `POST /api/orgs/:org/transfer-ownership`, group-to-role mappings, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
 - `/api/state` reads and writes require an authorized session. The API independently enforces role restrictions and ignores any submitted user-link state.
+
+### Features
+
+Not every organization needs everything. Under *Administration → Organization → Features* administrators choose which features the organization uses (`GET`/`PUT /api/orgs/:org/features`):
+
+| Feature | What it includes |
+| --- | --- |
+| Maintenance plan | *Plan ahead*, *Tasks & groups*, upcoming tasks and task completion |
+| Teams | *Teams* and shared absences in calendar feeds |
+| Absences | Absence requests and approvals, holiday balances |
+| Time tracking | Timers, time entries and overtime |
+| Projects | Projects to book time to, and the GitHub and Jira integrations (needs time tracking) |
+| Expenses | Expenses, reports, bank details, currencies and finance settings |
+
+Members, member pages, working schedules, the organization settings and the audit log are always there. New and existing organizations start with every feature on.
+
+On a member's page, administrators can override single features for that person: *On* or *Off* instead of the organization's setting (`PUT /api/orgs/:org/members/:memberId/features` with `{ enabled, disabled }`). A person who has a feature turned off doesn't see its pages or navigation, and the API answers its routes with 403; their calendar feed leaves out tasks or absences accordingly. Administrators additionally get every feature that any active member has, so they can review and correct those records. Feature changes are recorded in the audit log.
 
 ### Roles from identity provider groups
 

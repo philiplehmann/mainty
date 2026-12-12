@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { searchDate, searchString } from "../lib/search";
+import { requireFeature } from "../org/guards";
 import { PlanView } from "../views/PlanView";
 
 export const Route = createFileRoute("/o/$slug/")({
@@ -11,5 +12,6 @@ export const Route = createFileRoute("/o/$slug/")({
     /** Whose tasks to show: a member id or "all"; defaults to the viewer. */
     member: searchString(search.member),
   }),
+  beforeLoad: requireFeature("planning"),
   component: PlanView,
 });

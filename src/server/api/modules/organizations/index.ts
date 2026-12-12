@@ -2,6 +2,11 @@ import { Elysia } from "elysia";
 import { isValidSlug } from "../../../../shared/slug";
 import { getOidcGroupsClaim, isOidcConfigured } from "../../../auth";
 import {
+  getFeatureSettings,
+  setMemberFeatures,
+  setOrganizationFeatures,
+} from "../../../db/features";
+import {
   changeOrganizationSlug,
   createOrganization,
   deleteOrganization,
@@ -159,5 +164,48 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
     {
       org: { owner: "change how identity provider groups map to roles" },
       body: OrganizationModel.roleMapping,
+    },
+  )
+  .get(
+    "/:org/features",
+    async ({ viewer }) => getFeatureSettings(viewer.organizationId),
+    { org: { admin: "see which features members have" } },
+  )
+  .put(
+    "/:org/features",
+    async ({ body, viewer }) => {
+      await setOrganizationFeatures(
+        viewer.organizationId,
+        actorOf(viewer),
+        body.features,
+      );
+      return getFeatureSettings(viewer.organizationId);
+    },
+    {
+      org: { admin: "choose the organization's features" },
+      body: OrganizationModel.features,
+    },
+  )
+  .put(
+    "/:org/members/:memberId/features",
+    async ({ body, params, viewer, status }) => {
+      if (body.enabled.some((feature) => body.disabled.includes(feature)))
+        return status(400, {
+          error: "A feature can't be both on and off for the same person.",
+        });
+      if (
+        !(await setMemberFeatures(
+          viewer.organizationId,
+          actorOf(viewer),
+          params.memberId,
+          body,
+        ))
+      )
+        return status(404, { error: "Team member not found." });
+      return getFeatureSettings(viewer.organizationId);
+    },
+    {
+      org: { admin: "choose a member's features" },
+      body: OrganizationModel.memberFeatures,
     },
   );

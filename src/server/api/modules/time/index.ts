@@ -11,13 +11,15 @@ import {
   withBooking,
 } from "./service";
 
+const feature = { feature: "time" } as const;
+
 export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
   .use(access)
   .get(
     "",
     ({ query, viewer }) => listTime(viewer.organizationId, viewer, query),
     {
-      org: true,
+      org: feature,
       query: TimeModel.query,
     },
   )
@@ -30,7 +32,7 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
         withBooking(body),
       ),
     }),
-    { org: true, body: TimeModel.entry },
+    { org: feature, body: TimeModel.entry },
   )
   .put(
     "/:entryId",
@@ -42,7 +44,7 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
         withBooking(body),
       ),
     }),
-    { org: true, body: TimeModel.entry },
+    { org: feature, body: TimeModel.entry },
   )
   .delete(
     "/:entryId",
@@ -50,17 +52,17 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
       await deleteEntry(viewer.organizationId, viewer, params.entryId);
       return { deleted: true };
     },
-    { org: true },
+    { org: feature },
   )
   .post(
     "/start",
     async ({ body, viewer }) => ({
       entry: await startTimer(viewer.organizationId, viewer, body),
     }),
-    { org: true, body: TimeModel.start },
+    { org: feature, body: TimeModel.start },
   )
   .post(
     "/stop",
     ({ body, viewer }) => stopTimer(viewer.organizationId, viewer, body),
-    { org: true, body: TimeModel.stop },
+    { org: feature, body: TimeModel.stop },
   );

@@ -1,3 +1,5 @@
+import type { Feature } from "./features";
+
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 /** A repeating working pattern. Both times null means the whole day. */
@@ -100,6 +102,10 @@ export interface Viewer {
   isAdmin: boolean;
   /** Roles follow identity provider groups (see `RoleMapping`) and are locked in the app. */
   rolesFromGroups: boolean;
+  /** The features members have unless overridden for them. */
+  organizationFeatures: Feature[];
+  /** The features this viewer can use (see `viewerFeatures`). */
+  features: Feature[];
 }
 
 export interface AssignmentPolicy {

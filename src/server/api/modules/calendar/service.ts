@@ -1,5 +1,6 @@
 import { buildFeedEvents } from "../../../calendar-feed";
 import { findMemberIdByToken } from "../../../db/calendar-tokens";
+import { featuresOfMember } from "../../../db/features";
 import { findMemberOrganization } from "../../../db/organizations";
 import { loadState } from "../../../db/repository";
 import { renderCalendar } from "../../../ical";
@@ -28,7 +29,9 @@ export async function renderFeed(token: string): Promise<string | null> {
   const scope = memberId ? await findMemberOrganization(memberId) : null;
   if (!memberId || !scope) return null;
   const today = localToday();
-  const key = `${scope.organizationId}\u0000${scope.revision}\u0000${memberId}\u0000${today}`;
+  // Feature changes don't bump the plan revision, so they are part of the key.
+  const features = await featuresOfMember(memberId);
+  const key = `${scope.organizationId}\u0000${scope.revision}\u0000${memberId}\u0000${today}\u0000${features.join()}`;
   const cached = feedCache.get(key);
   if (cached !== undefined) return cached;
 
@@ -37,7 +40,7 @@ export async function renderFeed(token: string): Promise<string | null> {
   if (!state || !member?.active) return null;
   const feed = renderCalendar({
     name: `Maintenance – ${member.name}`,
-    events: buildFeedEvents(state, member.id, today),
+    events: buildFeedEvents(state, member.id, today, features),
   });
   // Only cache what was built from the revision the key names.
   if (state.revision === scope.revision) {

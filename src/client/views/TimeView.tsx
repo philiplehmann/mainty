@@ -411,7 +411,8 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   const [stopError, setStopError] = useState("");
   const [comment, setComment] = useState("");
   const [booking, setBooking] = useState<Booking>(noBooking);
-  const catalog = useProjects(org).data;
+  // Without the projects feature, time isn't booked to projects.
+  const catalog = useProjects(org, viewer.features.includes("projects")).data;
   const hasProjects = Boolean(catalog?.projects.length);
   const [now, setNow] = useState(() => new Date());
   const year = month.slice(0, 4);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { weeklySchedule } from "../shared/availability";
+import type { Feature } from "../shared/features";
 import type { MaintenanceState, Weekday } from "../shared/types";
 import { buildFeedEvents, visibleAbsenceMemberIds } from "./calendar-feed";
 
@@ -193,6 +194,22 @@ describe("buildFeedEvents", () => {
     expect(ids).not.toContain("absence-g1@maintenance-planner");
     expect(ids).not.toContain("absence-t1@maintenance-planner");
     expect(ids).not.toContain("absence-old@maintenance-planner");
+  });
+
+  test("leaves out what the member's features turn off", () => {
+    const events = (features: Feature[]) =>
+      buildFeedEvents(makeState(), "ada", today, features).map(
+        (event) => event.uid,
+      );
+    const noPlan = events(["absences", "teams"]);
+    expect(noPlan.some((id) => id.startsWith("occurrence-"))).toBe(false);
+    expect(noPlan).toContain("absence-l1@maintenance-planner");
+    const noTeams = events(["planning", "absences"]);
+    expect(noTeams).toContain("absence-a1@maintenance-planner");
+    expect(noTeams).not.toContain("absence-l1@maintenance-planner");
+    expect(
+      events(["planning", "teams"]).some((id) => id.startsWith("absence-")),
+    ).toBe(false);
   });
 
   test("hides teammates' absences once sharing is turned off", () => {

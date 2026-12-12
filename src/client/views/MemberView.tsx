@@ -1,9 +1,11 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { describeRule, describeSchedule } from "../../shared/availability";
+import type { Feature } from "../../shared/features";
 import type { MaintenanceState } from "../../shared/types";
 import { AbsenceEditor, AbsenceList } from "../components/absences";
 import { CalendarLinkPanel } from "../components/CalendarLinkPanel";
+import { MemberFeaturesPanel } from "../components/features";
 import { PaymentDetailsPanel } from "../components/finance";
 import { ScheduleEditor } from "../components/schedule";
 import {
@@ -107,22 +109,24 @@ export function MemberLayout() {
           </>
         }
       />
-      <Tabs label="Member sections">
-        <TabLink
-          to="/o/$slug/members/$memberId"
-          params={{ slug: org, memberId: person.id }}
-          activeOptions={{ exact: true }}
-        >
-          Profile & settings
-        </TabLink>
-        <TabLink
-          to="/o/$slug/members/$memberId/absences"
-          params={{ slug: org, memberId: person.id }}
-        >
-          Absences
-          <CountBadge count={pending} label="waiting for approval" />
-        </TabLink>
-      </Tabs>
+      {viewer.features.includes("absences") && (
+        <Tabs label="Member sections">
+          <TabLink
+            to="/o/$slug/members/$memberId"
+            params={{ slug: org, memberId: person.id }}
+            activeOptions={{ exact: true }}
+          >
+            Profile & settings
+          </TabLink>
+          <TabLink
+            to="/o/$slug/members/$memberId/absences"
+            params={{ slug: org, memberId: person.id }}
+          >
+            Absences
+            <CountBadge count={pending} label="waiting for approval" />
+          </TabLink>
+        </Tabs>
+      )}
       <Outlet />
     </>
   );
@@ -575,24 +579,29 @@ export function MemberProfileView() {
   const { viewer } = useOrg();
   const person = useMember();
   if (!person) return null;
+  const has = (feature: Feature) => viewer.features.includes(feature);
   return (
     <Columns
       main={
         <>
           <DetailsPanel person={person} />
           <SchedulePanel person={person} />
-          <UpcomingTasksPanel person={person} />
+          {has("planning") && <UpcomingTasksPanel person={person} />}
         </>
       }
       aside={
         <>
-          <HolidaySummary person={person} />
+          {has("absences") && <HolidaySummary person={person} />}
           <AccessPanel person={person} />
-          <TeamsPanel person={person} />
-          {canManageMember(viewer, person.id) && (
+          {viewer.isAdmin && (
+            <MemberFeaturesPanel memberId={person.id} name={person.name} />
+          )}
+          {has("teams") && <TeamsPanel person={person} />}
+          {has("expenses") && canManageMember(viewer, person.id) && (
             <PaymentDetailsPanel memberId={person.id} name={person.name} />
           )}
-          {person.id === viewer.teamMemberId && <CalendarLinkPanel />}
+          {person.id === viewer.teamMemberId &&
+            (has("planning") || has("absences")) && <CalendarLinkPanel />}
         </>
       }
     />

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { isValidSlug, SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../shared/slug";
 import type { MaintenanceState, Viewer } from "../../shared/types";
+import { OrganizationFeaturesPanel } from "../components/features";
 import {
   ExpenseCurrenciesPanel,
   FinanceSettingsPanel,
@@ -94,7 +95,7 @@ export function SettingsView() {
       <PageHeader
         eyebrow="Administration"
         title="Organization"
-        subtitle="Name, web address, ownership and finance settings of this organization. People and their roles are managed on the member pages."
+        subtitle="Name, web address, features, ownership and finance settings of this organization. People and their roles are managed on the member pages."
       />
       <Columns
         main={
@@ -128,9 +129,14 @@ export function SettingsView() {
                 );
               }}
             />
+            <OrganizationFeaturesPanel />
             {viewer.role === "owner" && <RoleMappingPanel />}
-            <ExpenseCurrenciesPanel />
-            <FinanceSettingsPanel />
+            {viewer.features.includes("expenses") && (
+              <>
+                <ExpenseCurrenciesPanel />
+                <FinanceSettingsPanel />
+              </>
+            )}
             {viewer.role === "owner" && (
               <DeleteOrganizationPanel
                 onDelete={() => void deleteCurrentOrganization()}

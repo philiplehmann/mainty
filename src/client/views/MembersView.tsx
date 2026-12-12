@@ -162,6 +162,7 @@ export function MembersView() {
         )}
         <CardGrid as="ul" columns={3} label="Members">
           {people.map((person) => {
+            const absences = viewer.features.includes("absences");
             const role = person.role ?? "member";
             const pending = state.absences.filter(
               (absence) =>
@@ -198,8 +199,10 @@ export function MembersView() {
                         {roleLabels[role]}
                       </Badge>
                       {!person.active && <Badge>Inactive</Badge>}
-                      {away && <Badge tone="blue">Away today</Badge>}
-                      {pending > 0 && (
+                      {absences && away && (
+                        <Badge tone="blue">Away today</Badge>
+                      )}
+                      {absences && pending > 0 && (
                         <Badge tone="amber">{pending} pending</Badge>
                       )}
                     </span>
@@ -213,12 +216,14 @@ export function MembersView() {
                         {describeSchedule(person.schedule)}
                       </span>
                     </span>
-                    <span className="mt-1 block text-[11px] text-stone-500">
-                      Holiday {year}: <HolidayUsed memberId={person.id} />
-                      {person.vacationDays !== null
-                        ? ` of ${formatAmount(person.vacationDays)} days`
-                        : " days"}
-                    </span>
+                    {absences && (
+                      <span className="mt-1 block text-[11px] text-stone-500">
+                        Holiday {year}: <HolidayUsed memberId={person.id} />
+                        {person.vacationDays !== null
+                          ? ` of ${formatAmount(person.vacationDays)} days`
+                          : " days"}
+                      </span>
+                    )}
                   </span>
                 </CardLink>
               </li>
