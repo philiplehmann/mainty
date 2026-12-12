@@ -19,6 +19,14 @@ import {
 
 const feature = { feature: "expenses" } as const;
 
+/** Team members see and submit only their own expenses. */
+const ownExpenses = (from: "query" | "body", denied: string) =>
+  ({ feature: "expenses", member: { in: from, denied } }) as const;
+const seeOwn = ownExpenses(
+  "query",
+  "Team members may only see their own expenses.",
+);
+
 export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   .use(access)
   .get(
@@ -30,12 +38,12 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
         query.memberId,
       ),
     }),
-    { org: feature, query: ExpenseModel.query },
+    { org: seeOwn, query: ExpenseModel.query },
   )
   .get(
     "/report",
     ({ query, viewer }) => expenseReport(viewer.organizationId, viewer, query),
-    { org: feature, query: ExpenseModel.report },
+    { org: seeOwn, query: ExpenseModel.report },
   )
   // Reference rates into the organization's currency, for previews only.
   .get(
@@ -50,7 +58,13 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
     async ({ body, viewer }) => ({
       expense: await createExpense(viewer.organizationId, viewer, body),
     }),
-    { org: feature, body: ExpenseModel.form },
+    {
+      org: ownExpenses(
+        "body",
+        "Team members may only submit their own expenses.",
+      ),
+      body: ExpenseModel.form,
+    },
   )
   .put(
     "/:expenseId",

@@ -295,13 +295,69 @@ function validatePolicy(
   return null;
 }
 
-/** Mirrors the database's trimmed-text checks. */
+/**
+ * The plan with surrounding spaces removed from names and other free text, so
+ * a stray space is saved trimmed instead of being refused. IDs stay as sent.
+ */
+export function trimState(state: MaintenanceState): MaintenanceState {
+  return {
+    ...state,
+    team: state.team.map((person) => ({
+      ...person,
+      name: person.name.trim(),
+      // A blank email means none.
+      email: person.email?.trim() || null,
+    })),
+    groups: state.groups.map((group) => ({
+      ...group,
+      name: group.name.trim(),
+    })),
+    tasks: state.tasks.map((task) => ({
+      ...task,
+      title: task.title.trim(),
+      description: task.description.trim(),
+    })),
+    teams: state.teams.map((team) => ({ ...team, name: team.name.trim() })),
+    absences: state.absences.map((absence) => ({
+      ...absence,
+      note: absence.note.trim(),
+    })),
+  };
+}
+
+/** Mirrors the database's trimmed-text checks; text is trimmed before. */
 function isTrimmed(value: string, max: number, allowEmpty = false): boolean {
   return (
     value === value.trim() &&
     value.length <= max &&
     (allowEmpty || value.length > 0)
   );
+}
+
+/**
+ * What is wrong with one absence on its own (dates, hours, reason, note), or
+ * null. The note must already be trimmed (see `trimState`).
+ */
+export function absenceError(
+  absence: Pick<
+    MaintenanceState["absences"][number],
+    "startDate" | "endDate" | "startTime" | "endTime" | "type" | "note"
+  >,
+): string | null {
+  if (
+    !isValidISODate(absence.startDate) ||
+    !isValidISODate(absence.endDate) ||
+    absence.endDate < absence.startDate
+  ) {
+    return "Absence dates are invalid or the end date is before the start date.";
+  }
+  const windowError = validateWindow(absence, "A partial-day absence");
+  if (windowError) return windowError;
+  if (!absenceTypes.some((option) => option.value === absence.type))
+    return "An absence has an unknown reason.";
+  if (!isTrimmed(absence.note, 180, true))
+    return "Absence notes must be 180 characters or fewer.";
+  return null;
 }
 
 /** A nullable non-negative number with at most two decimals, matching numeric(5,2). */
@@ -360,9 +416,9 @@ function validateState(state: MaintenanceState): string | null {
   const teamIds = new Set<string>();
   for (const person of state.team) {
     if (!isTrimmed(person.id, 120) || !isTrimmed(person.name, 80)) {
-      return "Every team member needs an ID and a name of 80 characters or fewer, without surrounding spaces.";
+      return "Every team member needs an ID and a name of 80 characters or fewer.";
     }
-    if (person.email && !isEmail(person.email.trim()))
+    if (person.email && !isEmail(person.email))
       return `Team member “${person.name}” has an invalid email address.`;
     const scheduleError = validateWorkSchedule(person.schedule, person.name);
     if (scheduleError) return scheduleError;
@@ -372,8 +428,6 @@ function validateState(state: MaintenanceState): string | null {
       return `Team member “${person.name}” needs holiday days between 0 and 365 (at most two decimals).`;
     if (teamIds.has(person.id)) return "Team member IDs must be unique.";
     teamIds.add(person.id);
-    if (person.email && !person.email.trim())
-      return `Team member “${person.name}” has an empty email address.`;
     if (person.accountLinked && !person.email)
       return `Team member “${person.name}” cannot be linked without an email address.`;
   }
@@ -386,7 +440,7 @@ function validateState(state: MaintenanceState): string | null {
   const groupIds = new Set<string>();
   for (const group of state.groups) {
     if (!isTrimmed(group.id, 120) || !isTrimmed(group.name, 100))
-      return "Every task group needs a name of 100 characters or fewer, without surrounding spaces.";
+      return "Every task group needs a name of 100 characters or fewer.";
     if (groupIds.has(group.id)) return "Task group IDs must be unique.";
     groupIds.add(group.id);
     const error = validatePolicy(
@@ -399,9 +453,9 @@ function validateState(state: MaintenanceState): string | null {
   const taskIds = new Set<string>();
   for (const task of state.tasks) {
     if (!isTrimmed(task.id, 120) || !isTrimmed(task.title, 160))
-      return "Every task needs a title of 160 characters or fewer, without surrounding spaces.";
+      return "Every task needs a title of 160 characters or fewer.";
     if (!isTrimmed(task.description, 1000, true))
-      return `Task “${task.title}” has a description over 1000 characters or with surrounding spaces.`;
+      return `Task “${task.title}” has a description over 1000 characters.`;
     if (taskIds.has(task.id)) return "Task IDs must be unique.";
     taskIds.add(task.id);
     if (!isValidISODate(task.startDate))
@@ -442,7 +496,7 @@ function validateState(state: MaintenanceState): string | null {
   const teamIdSet = new Set<string>();
   for (const team of state.teams) {
     if (!isTrimmed(team.id, 120) || !isTrimmed(team.name, 100))
-      return "Every team needs a name of 100 characters or fewer, without surrounding spaces.";
+      return "Every team needs a name of 100 characters or fewer.";
     if (teamIdSet.has(team.id)) return "Team IDs must be unique.";
     teamIdSet.add(team.id);
     if (typeof team.shareAbsences !== "boolean")
@@ -460,19 +514,8 @@ function validateState(state: MaintenanceState): string | null {
     absenceIds.add(absence.id);
     if (!teamIds.has(absence.memberId))
       return "An absence references a person who is not in the team.";
-    if (
-      !isValidISODate(absence.startDate) ||
-      !isValidISODate(absence.endDate) ||
-      absence.endDate < absence.startDate
-    ) {
-      return "Absence dates are invalid or the end date is before the start date.";
-    }
-    const windowError = validateWindow(absence, "A partial-day absence");
-    if (windowError) return windowError;
-    if (!absenceTypes.some((option) => option.value === absence.type))
-      return "An absence has an unknown reason.";
-    if (!isTrimmed(absence.note, 180, true))
-      return "Absence notes must be 180 characters or fewer, without surrounding spaces.";
+    const error = absenceError(absence);
+    if (error) return error;
     if (!absenceStatusValues.includes(absence.status))
       return "An absence has an unknown approval status.";
     if (
@@ -576,6 +619,7 @@ export async function saveState(
   incoming: MaintenanceState,
   actor: Actor,
 ): Promise<SaveStateResult> {
+  incoming = trimState(incoming);
   const validationError = validateState(incoming);
   if (validationError) throw new Error(validationError);
 

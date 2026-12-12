@@ -1,3 +1,4 @@
+import { validateWorkSchedule } from "../../../../shared/availability";
 import type {
   Actor,
   MaintenanceState,
@@ -9,7 +10,12 @@ import { db } from "../../../db/connection";
 import { findMember, memberInOrg } from "../../../db/members";
 import { bumpRevision } from "../../../db/revision";
 import { teamMembers } from "../../../db/schema";
-import { changeFiles, fileHeaders, uploadFile } from "../../../files";
+import {
+  changeFiles,
+  checkUpload,
+  fileHeaders,
+  storeUpload,
+} from "../../../files";
 import { gravatarFor } from "../../../gravatar";
 import { RequestError } from "../../utils/errors";
 import { requireMember } from "../../utils/members";
@@ -45,8 +51,15 @@ export function setSchedule(
     orgId,
     actor,
     (current) => {
-      if (!current.team.some((member) => member.id === memberId))
-        return reject(404, "Team member not found.");
+      // The schedule is validated before the member is looked up; its
+      // messages name the member when there is one.
+      const member = current.team.find((person) => person.id === memberId);
+      const error = validateWorkSchedule(
+        schedule,
+        member?.name ?? "The team member",
+      );
+      if (error) return reject(400, error);
+      if (!member) return reject(404, "Team member not found.");
       return {
         ...current,
         team: current.team.map((member) =>
@@ -100,9 +113,11 @@ export async function setAvatar(
   file: File | null,
 ): Promise<void> {
   const inOrg = memberInOrg(orgId, memberId);
+  // The file is checked before the member is looked up (404).
+  const checked = file ? await checkUpload("image", file) : null;
   // Fail fast before uploading; the change below locks the row.
   await requireMember(orgId, memberId);
-  const upload = file ? await uploadFile(orgId, "image", file, memberId) : null;
+  const upload = checked ? await storeUpload(orgId, checked, memberId) : null;
   await changeFiles([upload], async (tx) => {
     const [row] = await tx
       .select({

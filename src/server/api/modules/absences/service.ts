@@ -13,9 +13,15 @@ import type {
 import { actorOf } from "../../../db/audit";
 import { db } from "../../../db/connection";
 import { findMember } from "../../../db/members";
+import { absenceError } from "../../../db/repository";
 import { absenceMessages, absences } from "../../../db/schema";
 import { RequestError } from "../../utils/errors";
-import { reject, saveChange } from "../state/service";
+import {
+  type ChangeResult,
+  type Rejection,
+  reject,
+  saveChange,
+} from "../state/service";
 
 function canManage(
   viewer: Viewer,
@@ -24,41 +30,55 @@ function canManage(
   return canManageMember(viewer, absence.memberId);
 }
 
-export function addAbsence(
+/** The absence with its note trimmed, or why it is invalid. */
+function cleanAbsence(
+  absence: AbsenceInput,
+): { absence: AbsenceInput } | { rejection: Rejection } {
+  const clean = { ...absence, note: absence.note.trim() };
+  const error = absenceError(clean);
+  return error ? { rejection: reject(400, error) } : { absence: clean };
+}
+
+/**
+ * Adds an absence. The route lets team members name only themselves; the
+ * absence is validated before the plan is loaded.
+ */
+export async function addAbsence(
   orgId: string,
   viewer: Viewer,
-  absence: AbsenceInput,
-) {
+  input: AbsenceInput,
+): Promise<ChangeResult> {
+  const cleaned = cleanAbsence(input);
+  if ("rejection" in cleaned) return cleaned.rejection;
+  const { absence } = cleaned;
   return saveChange(
     orgId,
     actorOf(viewer),
-    (current) =>
-      canManage(viewer, absence)
-        ? {
-            ...current,
-            absences: [
-              ...current.absences,
-              withReview(viewer, undefined, absence),
-            ],
-          }
-        : reject(403, "Team members may only add their own absences."),
+    (current) => ({
+      ...current,
+      absences: [...current.absences, withReview(viewer, undefined, absence)],
+    }),
     "Unable to add absence.",
   );
 }
 
-export function updateAbsence(
+export async function updateAbsence(
   orgId: string,
   viewer: Viewer,
   absenceId: string,
-  absence: AbsenceInput,
-) {
+  input: AbsenceInput,
+): Promise<ChangeResult> {
+  const cleaned = cleanAbsence(input);
+  if ("rejection" in cleaned) return cleaned.rejection;
+  const { absence } = cleaned;
   return saveChange(
     orgId,
     actorOf(viewer),
     (current) => {
       const existing = current.absences.find(({ id }) => id === absenceId);
       if (!existing) return reject(404, "Absence not found.");
-      if (!canManage(viewer, existing) || !canManage(viewer, absence))
+      // Everyone sees the absences in the plan, so someone else's is a 403.
+      if (!canManage(viewer, existing))
         return reject(403, "Team members may only edit their own absences.");
       return {
         ...current,
@@ -103,6 +123,8 @@ export async function reviewAbsence(
   review: { status: AbsenceStatus; message?: string },
 ) {
   const message = review.message?.trim() ?? "";
+  if (message.length > MAX_MESSAGE)
+    return reject(400, "Write a message of up to 1000 characters.");
   const result = await saveChange(
     orgId,
     actorOf(viewer),
@@ -132,6 +154,8 @@ export async function reviewAbsence(
   return result;
 }
 
+const MAX_MESSAGE = 1000;
+
 type MessageRow = typeof absenceMessages.$inferSelect;
 
 function toMessage(row: MessageRow): AbsenceMessage {
@@ -147,7 +171,8 @@ function toMessage(row: MessageRow): AbsenceMessage {
 
 /**
  * Messages on absences the viewer may discuss: administrators see every
- * thread, team members only those on their own absences.
+ * thread (or one member's), team members only those on their own absences.
+ * The route refuses team members asking for someone else's.
  */
 export async function listAbsenceMessages(
   orgId: string,
@@ -155,8 +180,6 @@ export async function listAbsenceMessages(
   memberId?: string,
 ): Promise<AbsenceMessage[]> {
   const owner = viewer.isAdmin ? memberId : viewer.teamMemberId;
-  if (!viewer.isAdmin && memberId && memberId !== viewer.teamMemberId)
-    return [];
   const rows = await db
     .select({ message: absenceMessages })
     .from(absenceMessages)
@@ -180,7 +203,7 @@ export async function postAbsenceMessage(
   text: string,
 ): Promise<AbsenceMessage> {
   const body = text.trim();
-  if (!body || body.length > 1000)
+  if (!body || body.length > MAX_MESSAGE)
     throw new RequestError(400, "Write a message of up to 1000 characters.");
   const [absence] = await db
     .select({ memberId: absences.memberId })

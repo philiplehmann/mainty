@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Actor } from "../../../../shared/types";
 import { recordAudit } from "../../../db/audit";
 import { organizations } from "../../../db/schema";
-import { changeFiles, uploadFile } from "../../../files";
+import { changeFiles, checkUpload, storeUpload } from "../../../files";
 
 /** Replaces (file) or removes (null) the organization's logo; returns its file ID. */
 export async function setLogo(
@@ -10,7 +10,9 @@ export async function setLogo(
   actor: Actor,
   file: File | null,
 ): Promise<string | null> {
-  const upload = file ? await uploadFile(orgId, "image", file, null) : null;
+  const upload = file
+    ? await storeUpload(orgId, await checkUpload("image", file), null)
+    : null;
   return changeFiles([upload], async (tx) => {
     const [row] = await tx
       .select({ logoFileId: organizations.logoFileId })

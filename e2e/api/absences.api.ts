@@ -273,6 +273,40 @@ test.describe("POST /api/orgs/:org/absences", { tag: "@api" }, () => {
     }
   });
 
+  test("saves the note without surrounding spaces", async ({ api }) => {
+    const body = newAbsence(org.ids.member, { note: "  back soon " });
+    await expectJson(await api.member.post(org.path("/absences"), body));
+    expect(await storedAbsence(api, org, body.id)).toMatchObject({
+      note: "back soon",
+    });
+  });
+
+  test("checks access before the body, and the body before lookups", async ({
+    api,
+  }) => {
+    // Naming someone else is refused even when the body is malformed.
+    await expectError(
+      await api.member.post(org.path("/absences"), {
+        ...newAbsence(org.ids.admin),
+        type: "holiday",
+      }),
+      403,
+      "Team members may only add their own absences.",
+    );
+    // An invalid absence is a 400 even when it doesn't exist.
+    await expectError(
+      await api.member.put(
+        org.path(`/absences/${uid("missing")}`),
+        newAbsence(org.ids.member, {
+          startDate: "2031-03-09",
+          endDate: "2031-03-08",
+        }),
+      ),
+      400,
+      "Absence dates are invalid or the end date is before the start date.",
+    );
+  });
+
   test("team members may only add their own absences", async ({ api }) => {
     for (const memberId of [org.ids.admin, org.ids.owner, uid("nobody")]) {
       const body = newAbsence(memberId);
@@ -363,10 +397,6 @@ test.describe("POST /api/orgs/:org/absences", { tag: "@api" }, () => {
       [
         newAbsence(uid("nobody")),
         "An absence references a person who is not in the team.",
-      ],
-      [
-        newAbsence(org.ids.member, { note: " padded" }),
-        "Absence notes must be 180 characters or fewer, without surrounding spaces.",
       ],
       [
         newAbsence(org.ids.member, { id: ` ${uid("absence")}` }),
@@ -579,11 +609,15 @@ test.describe("GET /api/orgs/:org/absences/messages", { tag: "@api" }, () => {
     ).toEqual(own);
   });
 
-  test("team members asking for someone else's threads get none", async ({
+  test("team members may not ask for someone else's threads", async ({
     api,
   }) => {
     for (const memberId of [org.ids.admin, org.ids.owner, uid("nobody")])
-      expect(await messagesOf(api, org, "member", { memberId })).toEqual([]);
+      await expectError(
+        await api.member.get(org.path("/absences/messages"), { memberId }),
+        403,
+        "Team members may only see their own absence messages.",
+      );
   });
 
   test("does not include other organizations' messages", async ({ api }) => {
@@ -890,10 +924,6 @@ test.describe("PUT /api/orgs/:org/absences/:absenceId", { tag: "@api" }, () => {
       [
         { ...base, startTime: "10:00", endTime: "09:00" },
         "A partial-day absence must end after it starts.",
-      ],
-      [
-        { ...base, note: "trailing " },
-        "Absence notes must be 180 characters or fewer, without surrounding spaces.",
       ],
     ] as const)
       await expectError(

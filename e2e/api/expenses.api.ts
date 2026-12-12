@@ -444,6 +444,31 @@ test.describe("POST /expenses", { tag: "@api" }, () => {
     );
   });
 
+  test("checks access before the form, and the form before lookups", async ({
+    api,
+  }) => {
+    // Naming someone else is refused even when the form is malformed.
+    await expectError(
+      await submit(
+        api.member,
+        org,
+        expenseForm({ memberId: org.ids.admin, amount: "lots" }),
+      ),
+      403,
+      "Team members may only submit their own expenses.",
+    );
+    // An invalid form is a 400 even for an unknown member.
+    await expectError(
+      await submit(
+        api.admin,
+        org,
+        expenseForm({ memberId: uid("nobody"), date: "2026-02-30" }),
+      ),
+      400,
+      "Choose a valid date.",
+    );
+  });
+
   test("an unknown member is 404", async ({ api }) => {
     await expectError(
       await submit(api.admin, org, expenseForm({ memberId: uid("nobody") })),
@@ -504,7 +529,6 @@ test.describe("POST /expenses", { tag: "@api" }, () => {
       { comment: "x".repeat(501) },
       { id: "" },
       { id: "x".repeat(121) },
-      { memberId: "x".repeat(121) },
       { removeReceipt: "yes" },
       { receipt: "not a file" },
     ])
@@ -512,6 +536,10 @@ test.describe("POST /expenses", { tag: "@api" }, () => {
         await submit(api.member, org, expenseForm(overrides)),
         422,
       );
+    // Naming someone else is refused before the form is validated.
+    const badMember = expenseForm({ memberId: "x".repeat(121) });
+    await expectError(await submit(api.admin, org, badMember), 422);
+    await expectError(await submit(api.member, org, badMember), 403);
     expect(
       (await addExpense(api.member, org, { comment: "x".repeat(500) })).comment,
     ).toHaveLength(500);
@@ -1212,6 +1240,19 @@ test.describe("POST /expenses/:expenseId/review", { tag: "@api" }, () => {
         "Say why the expense is rejected.",
       );
     expect((await findExpense(api, org, expense.id)).status).toBe("pending");
+  });
+
+  test("a rejection without a reason is a 400 even for a missing expense", async ({
+    api,
+  }) => {
+    await expectError(
+      await api.admin.post(reviewPath(uid("missing")), {
+        status: "rejected",
+        note: " ",
+      }),
+      400,
+      "Say why the expense is rejected.",
+    );
   });
 
   test("only administrators review expenses", async ({ api }) => {

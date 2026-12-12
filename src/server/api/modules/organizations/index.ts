@@ -125,12 +125,12 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
     "/:org/transfer-ownership",
     async ({ body, viewer, status }) => {
       if (viewer.rolesFromGroups) return status(409, rolesLocked);
-      const error = await transferOwnership(
+      const failure = await transferOwnership(
         viewer.organizationId,
         actorOf(viewer),
         body.memberId,
       );
-      if (error) return status(400, { error });
+      if (failure) return status(failure.status, { error: failure.error });
       return { state: await loadState(viewer.organizationId) };
     },
     {

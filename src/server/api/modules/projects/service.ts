@@ -299,17 +299,19 @@ export async function saveTask(
   input: { id: string; name: string; done: boolean; issue: string },
   isNew: boolean,
 ): Promise<ProjectTask> {
+  const name = input.name.trim();
+  if (!name) throw new RequestError(400, "Enter a task name.");
   const project = await findProject(db, orgId, projectId);
   if (!project) throw new RequestError(404, "Project not found.");
+  // The issue is read with the project's tracker, so after the lookup.
   const task: ProjectTask = {
     id: input.id,
     projectId,
-    name: input.name.trim(),
+    name,
     done: input.done,
     issue: readIssue(input.issue, project),
     issueStatus: "",
   };
-  if (!task.name) throw new RequestError(400, "Enter a task name.");
   let issueChanged = false;
   const values = {
     name: task.name,

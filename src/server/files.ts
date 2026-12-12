@@ -119,18 +119,24 @@ export function cleanFileName(name: string, fallback = "file"): string {
 /** A stored object whose record is written by `changeFiles`. */
 export type UploadedFile = typeof files.$inferInsert;
 
+/** An upload that passed `checkUpload`, not yet stored. */
+export interface CheckedUpload {
+  kind: FileKind;
+  bytes: Uint8Array;
+  contentType: string;
+  name: string;
+}
+
 /**
- * Validates an upload and writes it to storage. The record is written by
- * `changeFiles` together with the change that links it.
+ * Validates an upload (size and sniffed type) without storing it, so routes
+ * can refuse a bad file before they look up what it belongs to.
  */
-export async function uploadFile(
-  orgId: string,
+export async function checkUpload(
   kind: FileKind,
   file: File,
-  memberId: string | null,
-): Promise<UploadedFile> {
+): Promise<CheckedUpload> {
   const rules = kinds[kind];
-  const storage = requireStorage();
+  requireStorage();
   if (file.size === 0)
     throw new RequestError(400, `The ${rules.noun} file is empty.`);
   if (file.size > rules.maxBytes)
@@ -145,17 +151,34 @@ export async function uploadFile(
       415,
       `Upload the ${rules.noun} as ${rules.formats}.`,
     );
+  return {
+    kind,
+    bytes,
+    contentType,
+    name: cleanFileName(file.name, rules.noun),
+  };
+}
+
+/**
+ * Writes a checked upload to storage. The record is written by `changeFiles`
+ * together with the change that links it.
+ */
+export async function storeUpload(
+  orgId: string,
+  upload: CheckedUpload,
+  memberId: string | null,
+): Promise<UploadedFile> {
   const id = crypto.randomUUID();
   const key = `${orgId}/files/${id}`;
-  await storage.write(key, bytes, { type: contentType });
+  await requireStorage().write(key, upload.bytes, { type: upload.contentType });
   return {
     id,
     organizationId: orgId,
     key,
-    name: cleanFileName(file.name, rules.noun),
-    contentType,
-    size: bytes.byteLength,
-    kind,
+    name: upload.name,
+    contentType: upload.contentType,
+    size: upload.bytes.byteLength,
+    kind: upload.kind,
     memberId,
   };
 }

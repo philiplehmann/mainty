@@ -6,7 +6,7 @@ import { splitOccurrenceId } from "../../../../shared/occurrences";
 import { canManageMember } from "../../../../shared/permissions";
 import type { Actor, MaintenanceState, Viewer } from "../../../../shared/types";
 import { actorOf } from "../../../db/audit";
-import { loadState, saveState } from "../../../db/repository";
+import { loadState, saveState, trimState } from "../../../db/repository";
 import { taskOccursOn } from "../../../scheduler";
 
 export type Rejection = { status: 400 | 403 | 404; body: { error: string } };
@@ -91,6 +91,8 @@ export async function saveSubmittedState(
   incoming: MaintenanceState,
   viewer: Viewer,
 ): Promise<ChangeResult> {
+  // Trimmed first, so a stray space doesn't count as a change below.
+  incoming = trimState(incoming);
   const current = await loadState(orgId);
   // The role checks below compare against `current`. Requiring the submission to
   // be based on that same revision means saveState's row lock refuses the write

@@ -271,17 +271,30 @@ test.describe("POST /api/orgs/:org/team", { tag: "@api" }, () => {
     await expectJson(await api.owner.delete(`/api/orgs/${organization.slug}`));
   });
 
+  test("saves the name and email without surrounding spaces", async ({
+    api,
+  }) => {
+    const member = newMember({ name: "  Padded  " });
+    const body = await expectJson(
+      await api.owner.post(org.path("/team"), member),
+    );
+    expect(findMember(body.state.team, member.id)).toMatchObject({
+      name: "Padded",
+    });
+  });
+
   test("refuses entries the plan's validation rejects", async ({ api }) => {
     const cases: [string, object, string][] = [
       [
-        "a name with surrounding spaces",
-        { name: "Padded " },
-        "Every team member needs an ID and a name of 80 characters or fewer, without surrounding spaces.",
+        "a blank name",
+        { name: "   " },
+        "Every team member needs an ID and a name of 80 characters or fewer.",
       ],
       [
+        // IDs aren't free text: they are refused, not trimmed.
         "an ID with surrounding spaces",
         { id: ` ${uid("pad")}` },
-        "Every team member needs an ID and a name of 80 characters or fewer, without surrounding spaces.",
+        "Every team member needs an ID and a name of 80 characters or fewer.",
       ],
       [
         "an invalid email",

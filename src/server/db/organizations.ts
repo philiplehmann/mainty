@@ -378,7 +378,7 @@ export async function transferOwnership(
   orgId: string,
   actor: Actor,
   toMemberId: string,
-): Promise<string | null> {
+): Promise<{ status: 400 | 404; error: string } | null> {
   return db.transaction(async (tx) => {
     await tx
       .select({ id: organizations.id })
@@ -389,11 +389,17 @@ export async function transferOwnership(
       .select()
       .from(teamMembers)
       .where(memberInOrg(orgId, toMemberId));
-    if (!target) return "Team member not found.";
+    if (!target) return { status: 404, error: "Team member not found." };
     if (target.role === "owner")
-      return "This person already owns the organization.";
+      return {
+        status: 400,
+        error: "This person already owns the organization.",
+      };
     if (!target.active || !target.userId)
-      return "Ownership can only go to an active member who has signed in.";
+      return {
+        status: 400,
+        error: "Ownership can only go to an active member who has signed in.",
+      };
     await tx
       .update(teamMembers)
       .set({ role: "admin" })

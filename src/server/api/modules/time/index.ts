@@ -13,13 +13,17 @@ import {
 
 const feature = { feature: "time" } as const;
 
+/** Team members track and see only their own time. */
+const ownTime = (from: "query" | "body", denied: string) =>
+  ({ feature: "time", member: { in: from, denied } }) as const;
+
 export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
   .use(access)
   .get(
     "",
     ({ query, viewer }) => listTime(viewer.organizationId, viewer, query),
     {
-      org: feature,
+      org: ownTime("query", "Team members may only see their own time."),
       query: TimeModel.query,
     },
   )
@@ -32,7 +36,10 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
         withBooking(body),
       ),
     }),
-    { org: feature, body: TimeModel.entry },
+    {
+      org: ownTime("body", "Team members may only track their own time."),
+      body: TimeModel.entry,
+    },
   )
   .put(
     "/:entryId",
@@ -44,7 +51,10 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
         withBooking(body),
       ),
     }),
-    { org: feature, body: TimeModel.entry },
+    {
+      org: ownTime("body", "Team members may only track their own time."),
+      body: TimeModel.entry,
+    },
   )
   .delete(
     "/:entryId",
