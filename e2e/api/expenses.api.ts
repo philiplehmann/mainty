@@ -1112,6 +1112,53 @@ test.describe("POST /expenses/:expenseId/review", { tag: "@api" }, () => {
     });
   });
 
+  test("reviews follow the expense's order", async ({ api }) => {
+    // Allowed: a rejection can be reconsidered, a reimbursement reset, and the
+    // current status repeated (to change the rejection reason).
+    const reconsidered = await addExpense(api.member, org);
+    await reviewAs(api, org, reconsidered.id, "rejected");
+    await reviewAs(api, org, reconsidered.id, "rejected", "Still no receipt");
+    await reviewAs(api, org, reconsidered.id, "approved");
+    await reviewAs(api, org, reconsidered.id, "reimbursed");
+    expect(await reviewAs(api, org, reconsidered.id, "pending")).toMatchObject({
+      status: "pending",
+      reviewedBy: null,
+    });
+
+    const refused: [string[], string, string][] = [
+      [[], "reimbursed", "Only approved expenses can be marked reimbursed."],
+      [
+        ["rejected"],
+        "reimbursed",
+        "Only approved expenses can be marked reimbursed.",
+      ],
+      [
+        ["approved", "reimbursed"],
+        "approved",
+        "A reimbursed expense can't be marked approved.",
+      ],
+      [
+        ["approved", "reimbursed"],
+        "rejected",
+        "A reimbursed expense can't be marked rejected.",
+      ],
+    ];
+    for (const [steps, status, message] of refused) {
+      const expense = await addExpense(api.member, org);
+      for (const step of steps) await reviewAs(api, org, expense.id, step);
+      const before = await findExpense(api, org, expense.id);
+      await expectError(
+        await api.admin.post(reviewPath(expense.id), {
+          status,
+          note: status === "rejected" ? "Too late" : "",
+        }),
+        409,
+        message,
+      );
+      expect(await findExpense(api, org, expense.id)).toEqual(before);
+    }
+  });
+
   test("a rejection needs a reason", async ({ api }) => {
     const expense = await addExpense(api.member, org);
     for (const note of ["", "   "])
@@ -1700,6 +1747,49 @@ test.describe("GET /expenses/report: DATEV", { tag: "@api" }, () => {
       await report(api.admin, org, { format: "datev" }),
       400,
       "DATEV needs a numeric payable account of up to 9 digits; change it under Settings → Finance.",
+    );
+  });
+
+  test("needs accounts that match the account number length", async ({
+    api,
+  }) => {
+    for (const [accounts, message] of [
+      [
+        { expenseAccount: "466", payableAccount: "1755" },
+        "The expense account needs 4 digits for DATEV, matching the account number length; change it under Settings → Finance.",
+      ],
+      [
+        { expenseAccount: "46600", payableAccount: "1755" },
+        "The expense account needs 4 digits for DATEV, matching the account number length; change it under Settings → Finance.",
+      ],
+      [
+        { expenseAccount: "4660", payableAccount: "175" },
+        "The payable account needs 4 or 5 digits for DATEV, matching the account number length; change it under Settings → Finance.",
+      ],
+      [
+        { expenseAccount: "4660", payableAccount: "700000" },
+        "The payable account needs 4 or 5 digits for DATEV, matching the account number length; change it under Settings → Finance.",
+      ],
+    ] as const) {
+      await saveFinance(api, org, { ...datevSettings, ...accounts });
+      await expectError(
+        await report(api.admin, org, { format: "datev" }),
+        400,
+        message,
+      );
+    }
+    // A creditor (personal) account as the payable account has one digit more.
+    await saveFinance(api, org, {
+      ...datevSettings,
+      accountLength: 6,
+      expenseAccount: "466000",
+      payableAccount: "7000001",
+    });
+    await expenseIn(api, org, "approved", { date: "2051-03-03" });
+    const batch = await report(api.admin, org, datev(2051));
+    expect(batch.status()).toBe(200);
+    expect((await batch.body()).toString("latin1")).toContain(
+      ";466000;7000001;",
     );
   });
 

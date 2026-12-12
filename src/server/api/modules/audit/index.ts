@@ -34,8 +34,10 @@ export const audit = new Elysia({ prefix: "/api/orgs/:org/audit" })
         to: t.Optional(isoDate),
         actor: t.Optional(t.String({ maxLength: 200 })),
         entityId: t.Optional(t.String({ maxLength: 200 })),
-        before: t.Optional(t.Numeric({ minimum: 1 })),
-        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
+        before: t.Optional(t.Numeric({ minimum: 1, multipleOf: 1 })),
+        limit: t.Optional(
+          t.Numeric({ minimum: 1, maximum: 200, multipleOf: 1 }),
+        ),
         entityType: t.Optional(t.String({ maxLength: 40 })),
       }),
     },
