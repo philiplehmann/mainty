@@ -6,6 +6,7 @@ import type {
   MaintenanceState,
   Weekday,
 } from "../../shared/types";
+import { PeoplePicker } from "../components/people-picker";
 import {
   Badge,
   Button,
@@ -13,7 +14,6 @@ import {
   Card,
   CardGrid,
   CardHeader,
-  Checkbox,
   ChipCheckbox,
   EmptyState,
   Field,
@@ -24,10 +24,8 @@ import {
   Hint,
   IconButton,
   Input,
-  ListFilter,
   ListSection,
   Modal,
-  matchesFilter,
   PageHeader,
   Panel,
   Select,
@@ -355,90 +353,6 @@ function SortableRoster({
         );
       })}
     </ol>
-  );
-}
-
-/** Checkboxes to choose people; inactive ones can only be unchecked. */
-function PeoplePicker({
-  people,
-  selected,
-  onChange,
-}: {
-  people: MaintenanceState["team"];
-  selected: string[];
-  onChange: (ids: string[]) => void;
-}) {
-  const [filter, setFilter] = useState("");
-  if (!people.length) return <Hint>Add a team member first.</Hint>;
-  const long = people.length > 10;
-  const shown = people.filter((person) => matchesFilter(person.name, filter));
-  const addable = shown.filter(
-    (person) => person.active && !selected.includes(person.id),
-  );
-  return (
-    <div className="grid gap-2">
-      {long && (
-        <ListFilter
-          label="Find a person"
-          value={filter}
-          onChange={setFilter}
-          shown={shown.length}
-          total={people.length}
-          actions={
-            <>
-              <Button
-                size="sm"
-                disabled={!addable.length}
-                onClick={() =>
-                  onChange([...selected, ...addable.map((person) => person.id)])
-                }
-              >
-                {filter ? "Select shown" : "Select all"}
-              </Button>
-              <Button
-                size="sm"
-                disabled={!selected.length}
-                onClick={() =>
-                  onChange(
-                    filter
-                      ? selected.filter(
-                          (id) => !shown.some((person) => person.id === id),
-                        )
-                      : [],
-                  )
-                }
-              >
-                {filter ? "Clear shown" : "Clear"}
-              </Button>
-            </>
-          }
-        />
-      )}
-      <div
-        className={`grid grid-cols-2 gap-2 ${long ? "max-h-64 overflow-y-auto rounded-lg border border-stone-200 p-2" : ""}`}
-      >
-        {shown.map((person) => {
-          const checked = selected.includes(person.id);
-          return (
-            <Checkbox
-              key={person.id}
-              label={`${person.name}${person.active ? "" : " (inactive)"}`}
-              checked={checked}
-              disabled={!person.active && !checked}
-              onChange={(event) => {
-                const on = event.currentTarget.checked;
-                onChange(
-                  on
-                    ? [...selected, person.id]
-                    : selected.filter((id) => id !== person.id),
-                );
-              }}
-            />
-          );
-        })}
-        {shown.length === 0 && <Hint>Nobody matches “{filter}”.</Hint>}
-      </div>
-    </div>
   );
 }
 

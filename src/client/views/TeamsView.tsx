@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import type { MaintenanceState } from "../../shared/types";
+import { PeoplePicker } from "../components/people-picker";
 import {
   Badge,
   Button,
@@ -9,7 +10,6 @@ import {
   CardGrid,
   CardHeader,
   Checkbox,
-  CheckboxList,
   EmptyState,
   Field,
   FieldGroup,
@@ -18,9 +18,7 @@ import {
   FormGrid,
   IconButton,
   Input,
-  ListFilter,
   Modal,
-  matchesFilter,
   PageHeader,
 } from "../components/ui";
 import { useOrg } from "../org/context";
@@ -132,7 +130,7 @@ function TeamEditor({
   ) => void;
 }) {
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("");
+  const [memberIds, setMemberIds] = useState(team?.memberIds ?? []);
   // Keep inactive people who are already in the team so saving doesn't drop them silently.
   const candidates = state.team.filter(
     (person) => person.active || team?.memberIds.includes(person.id),
@@ -141,7 +139,7 @@ function TeamEditor({
     event.preventDefault();
     setError("");
     const formData = new FormData(event.currentTarget);
-    const selected = new Set(formData.getAll("memberIds").map(String));
+    const selected = new Set(memberIds);
     onSave(
       {
         id: team?.id ?? idFor("team"),
@@ -172,45 +170,12 @@ function TeamEditor({
             />
           </Field>
           <FieldGroup legend="Members">
-            {candidates.length > 10 && (
-              <ListFilter
-                label="Find a person"
-                value={filter}
-                onChange={setFilter}
-                shown={
-                  candidates.filter((person) =>
-                    matchesFilter(person.name, filter),
-                  ).length
-                }
-                total={candidates.length}
-              />
-            )}
-            {candidates.length ? (
-              <CheckboxList>
-                {candidates.map((person) => (
-                  <Checkbox
-                    key={person.id}
-                    // Hidden, not removed, so filtering keeps the choices.
-                    hidden={!matchesFilter(person.name, filter)}
-                    name="memberIds"
-                    value={person.id}
-                    defaultChecked={team?.memberIds.includes(person.id)}
-                    label={
-                      <>
-                        {person.name}
-                        {!person.active && (
-                          <span className="ml-1 text-[10px] text-stone-400">
-                            inactive
-                          </span>
-                        )}
-                      </>
-                    }
-                  />
-                ))}
-              </CheckboxList>
-            ) : (
-              <EmptyState>Add team members first.</EmptyState>
-            )}
+            <PeoplePicker
+              people={candidates}
+              selected={memberIds}
+              onChange={setMemberIds}
+              kept={team?.memberIds}
+            />
           </FieldGroup>
           <Checkbox
             name="shareAbsences"
