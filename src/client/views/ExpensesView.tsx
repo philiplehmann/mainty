@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { type ExchangeRates, previewInBase } from "../../shared/currency";
 import type {
   Expense,
   ExpenseStatus,
   MaintenanceState,
 } from "../../shared/types";
+import { CurrencySelect } from "../components/CurrencySelect";
 import {
   Badge,
   Button,
@@ -38,6 +40,7 @@ import {
 import {
   deleteExpense,
   type ExpenseReportFormat,
+  fetchExchangeRates,
   fetchExpenseReport,
   fetchExpenses,
   receiptUrl,
@@ -47,8 +50,6 @@ import {
 import { downloadBlob } from "../lib/csv";
 import { useDirtyForm } from "../lib/unsaved";
 import { errorMessage, nameOf, type ViewProps } from "./shared";
-
-const currencies = ["CHF", "EUR", "USD", "GBP"];
 
 const statusLabels: Record<ExpenseStatus, string> = {
   pending: "Pending",
@@ -90,14 +91,23 @@ function ExpenseFields({
   members,
   viewerIsAdmin,
   viewerMemberId,
+  defaultCurrency,
+  currencies,
   today,
 }: {
   expense?: Expense;
   members: MaintenanceState["team"];
   viewerIsAdmin: boolean;
   viewerMemberId: string;
+  defaultCurrency: string;
+  /** The organization's expense currencies. */
+  currencies: readonly string[];
   today: string;
 }) {
+  // The default first; an expense keeps a currency the organization dropped.
+  const codes = [
+    ...new Set([defaultCurrency, ...currencies, expense?.currency ?? ""]),
+  ].filter(Boolean);
   return (
     <>
       {viewerIsAdmin && !expense && (
@@ -133,11 +143,12 @@ function ExpenseFields({
           />
         </Field>
         <Field label="Currency">
-          <Select name="currency" defaultValue={expense?.currency ?? "CHF"}>
-            {currencies.map((currency) => (
-              <option key={currency}>{currency}</option>
-            ))}
-          </Select>
+          <CurrencySelect
+            name="currency"
+            className="max-w-48"
+            codes={codes}
+            defaultValue={expense?.currency ?? defaultCurrency}
+          />
         </Field>
       </div>
       <Field label="Comment" wide>
@@ -440,8 +451,43 @@ const reviewMessages: Record<ExpenseStatus, string> = {
   reimbursed: "Expense marked as reimbursed.",
 };
 
+/** Rough conversions into the organization's currency, never exact amounts. */
+function previewer(exchange: ExchangeRates | null, base: string) {
+  return {
+    one(expense: Expense): string | null {
+      if (!exchange || expense.currency === base) return null;
+      const cents = previewInBase(
+        expense.amountCents,
+        expense.currency,
+        exchange,
+      );
+      return cents === null ? null : `≈ ${formatMoney(cents, base)}`;
+    },
+    total(expenses: Expense[]): string | null {
+      if (!exchange || expenses.every((expense) => expense.currency === base))
+        return null;
+      let cents = 0;
+      const missing = new Set<string>();
+      for (const expense of expenses) {
+        const converted = previewInBase(
+          expense.amountCents,
+          expense.currency,
+          exchange,
+        );
+        if (converted === null) missing.add(expense.currency);
+        else cents += converted;
+      }
+      return `≈ ${formatMoney(cents, base)} in total${missing.size ? ` (without ${[...missing].join(", ")})` : ""}`;
+    },
+  };
+}
+
+const previewNote =
+  "Preview only: converted at reference rates, not the amount to reimburse.";
+
 function ExpenseCard({
   expense,
+  preview,
   name,
   showName,
   receiptHref,
@@ -452,6 +498,8 @@ function ExpenseCard({
   onReview,
 }: {
   expense: Expense;
+  /** "≈ CHF 10.00" for an expense in another currency. */
+  preview: string | null;
   name: string;
   showName: boolean;
   receiptHref: string;
@@ -493,6 +541,11 @@ function ExpenseCard({
           })}
           {showName && ` · ${name}`}
         </span>
+        {preview && (
+          <span className="text-[11px] text-stone-500" title={previewNote}>
+            {preview} (preview)
+          </span>
+        )}
         <span className="whitespace-pre-line text-slate-700">
           {expense.comment}
         </span>
@@ -579,6 +632,15 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
     queryFn: () => fetchExpenses(org),
   });
   const expenses = query.data?.expenses ?? [];
+  const base = viewer.organizationCurrency;
+  const ratesQuery = useQuery({
+    queryKey: ["exchange-rates", org, base],
+    queryFn: () => fetchExchangeRates(org),
+    staleTime: 60 * 60 * 1000,
+    enabled: expenses.some((expense) => expense.currency !== base),
+  });
+  const exchange = ratesQuery.data?.exchangeRates ?? null;
+  const preview = previewer(exchange, base);
   const members = state.team.filter((member) => member.active);
   const shown =
     filter === "all"
@@ -614,21 +676,35 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
     );
   }
 
-  /** "CHF 12.50 · EUR 3.00" for the expenses with this status. */
-  function totalsFor(status: ExpenseStatus): string {
+  /** "CHF 12.50 · EUR 3.00" for the expenses with this status, with a preview total. */
+  function totalsFor(status: ExpenseStatus): ReactNode {
+    const matching = expenses.filter((expense) => expense.status === status);
     const sums = new Map<string, number>();
-    for (const expense of expenses)
-      if (expense.status === status)
-        sums.set(
-          expense.currency,
-          (sums.get(expense.currency) ?? 0) + expense.amountCents,
-        );
-    return sums.size
-      ? [...sums]
+    for (const expense of matching)
+      sums.set(
+        expense.currency,
+        (sums.get(expense.currency) ?? 0) + expense.amountCents,
+      );
+    if (!sums.size) return "–";
+    const total = preview.total(matching);
+    return (
+      <>
+        {[...sums]
           .map(([currency, cents]) => formatMoney(cents, currency))
-          .join(" · ")
-      : "–";
+          .join(" · ")}
+        {total && (
+          <span
+            className="block text-[11px] font-normal text-stone-500"
+            title={previewNote}
+          >
+            {total} (preview)
+          </span>
+        )}
+      </>
+    );
   }
+
+  const foreign = expenses.some((expense) => expense.currency !== base);
 
   return (
     <>
@@ -662,6 +738,15 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           value={totalsFor("reimbursed")}
         />
       </StatGrid>
+      {foreign && !ratesQuery.isPending && (
+        <div className="mt-2">
+          <Hint>
+            {exchange
+              ? `Amounts marked ≈ are a rough preview in ${base}, converted at reference rates from ${formatDate(exchange.date, { month: "short", day: "numeric", year: "numeric" })}. They are not an exact exchange: reimburse the amount actually paid.`
+              : `A preview in ${base} isn't available right now.`}
+          </Hint>
+        </div>
+      )}
       <Columns
         main={
           <Panel
@@ -695,6 +780,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                   <ExpenseCard
                     key={expense.id}
                     expense={expense}
+                    preview={preview.one(expense)}
                     name={nameOf(state, expense.memberId)}
                     showName={viewer.isAdmin}
                     receiptHref={receiptUrl(org, expense.id)}
@@ -759,6 +845,8 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                   members={members}
                   viewerIsAdmin={viewer.isAdmin}
                   viewerMemberId={viewer.teamMemberId}
+                  defaultCurrency={viewer.organizationCurrency}
+                  currencies={viewer.organizationCurrencies}
                   today={today}
                 />
                 {submitError && <FormError>{submitError}</FormError>}
@@ -810,6 +898,8 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                 members={members}
                 viewerIsAdmin={viewer.isAdmin}
                 viewerMemberId={viewer.teamMemberId}
+                defaultCurrency={viewer.organizationCurrency}
+                currencies={viewer.organizationCurrencies}
                 today={today}
               />
               {editError && <FormError>{editError}</FormError>}

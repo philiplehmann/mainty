@@ -1,26 +1,34 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { currencyCodes } from "../../shared/currency";
 import { formatIban } from "../../shared/iban";
 import type { FinanceSettings, PaymentDetails } from "../../shared/types";
 import {
   deletePaymentDetails,
   fetchFinanceSettings,
   fetchPaymentDetails,
+  saveCurrencySettings,
   saveFinanceSettings,
   savePaymentDetails,
 } from "../lib/api";
 import { useDirtyForm } from "../lib/unsaved";
 import { useOrg } from "../org/context";
 import { errorMessage } from "../views/shared";
+import { CurrencySelect, currencyLabel } from "./CurrencySelect";
 import {
+  Badge,
   Button,
   EmptyState,
   Field,
+  FieldWithAction,
   FormActions,
   FormError,
   FormGrid,
   Hint,
+  IconButton,
   Input,
+  Item,
+  ItemList,
   Panel,
   Select,
 } from "./ui";
@@ -67,6 +75,111 @@ function useSaving() {
     }
   }
   return { busy, error, dirty, formProps, save };
+}
+
+/**
+ * The default expense currency and the currencies members choose from;
+ * administrators only. Other currencies are previewed in the default.
+ */
+export function ExpenseCurrenciesPanel() {
+  const { org, viewer, saving, state, runMembershipChange } = useOrg();
+  const enabled = viewer.organizationCurrencies;
+  const addable = currencyCodes.filter((code) => !enabled.includes(code));
+  // Reloads the viewer, which carries the currencies for every page.
+  const change = (
+    next: { currency?: string; currencies?: string[] },
+    message: string,
+  ) =>
+    void runMembershipChange(async () => {
+      await saveCurrencySettings(org, next);
+      return { state };
+    }, message);
+  const formValue = (form: HTMLFormElement, name: string) =>
+    String(new FormData(form).get(name) ?? "");
+  return (
+    <Panel
+      title="Expense currencies"
+      subtitle="Members choose from these when they submit an expense. Existing expenses keep their currency."
+    >
+      <div className="grid gap-5">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const currency = formValue(event.currentTarget, "currency");
+            if (currency && currency !== viewer.organizationCurrency)
+              change({ currency }, `New expenses now default to ${currency}.`);
+          }}
+        >
+          <FieldWithAction
+            label="Default currency"
+            hint="Pre-selected for new expenses. Other amounts are previewed in it."
+            action={
+              <Button type="submit" disabled={saving}>
+                Change default
+              </Button>
+            }
+          >
+            <CurrencySelect
+              name="currency"
+              codes={enabled}
+              defaultValue={viewer.organizationCurrency}
+              key={viewer.organizationCurrency}
+            />
+          </FieldWithAction>
+        </form>
+        <ItemList label="Expense currencies">
+          {enabled.map((code) => (
+            <Item
+              key={code}
+              meta={
+                code === viewer.organizationCurrency ? (
+                  <Badge tone="green">Default</Badge>
+                ) : (
+                  <IconButton
+                    icon="trash"
+                    label={`Remove ${code}`}
+                    danger
+                    disabled={saving}
+                    onClick={() =>
+                      change(
+                        {
+                          currencies: enabled.filter(
+                            (currency) => currency !== code,
+                          ),
+                        },
+                        `${code} removed.`,
+                      )
+                    }
+                  />
+                )
+              }
+            >
+              {currencyLabel(code)}
+            </Item>
+          ))}
+        </ItemList>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const code = formValue(event.currentTarget, "add");
+            if (code && !enabled.includes(code))
+              change({ currencies: [...enabled, code] }, `${code} added.`);
+          }}
+        >
+          <FieldWithAction
+            label="Add a currency"
+            action={
+              <Button type="submit" disabled={saving}>
+                Add currency
+              </Button>
+            }
+          >
+            <CurrencySelect name="add" codes={addable} key={enabled.join()} />
+          </FieldWithAction>
+        </form>
+      </div>
+    </Panel>
+  );
 }
 
 /** The organization's paying account and bookkeeping settings; administrators only. */

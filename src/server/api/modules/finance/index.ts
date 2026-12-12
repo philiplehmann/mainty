@@ -5,6 +5,7 @@ import {
   deletePaymentDetails,
   getFinanceSettings,
   getPaymentDetails,
+  saveCurrencySettings,
   saveFinanceSettings,
   savePaymentDetails,
 } from "./service";
@@ -26,6 +27,15 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
     {
       org: { admin: "change the bank and bookkeeping settings" },
       body: FinanceModel.settings,
+    },
+  )
+  .put(
+    "/finance/currencies",
+    async ({ body, viewer }) =>
+      saveCurrencySettings(viewer.organizationId, viewer, body),
+    {
+      org: { admin: "change the expense currencies" },
+      body: FinanceModel.currencies,
     },
   )
   .get(

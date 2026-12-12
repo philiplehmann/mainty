@@ -3,7 +3,10 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { isValidSlug, SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../shared/slug";
 import type { MaintenanceState, Viewer } from "../../shared/types";
-import { FinanceSettingsPanel } from "../components/finance";
+import {
+  ExpenseCurrenciesPanel,
+  FinanceSettingsPanel,
+} from "../components/finance";
 import { RoleMappingPanel } from "../components/role-mapping";
 import {
   Badge,
@@ -126,6 +129,7 @@ export function SettingsView() {
               }}
             />
             {viewer.role === "owner" && <RoleMappingPanel />}
+            <ExpenseCurrenciesPanel />
             <FinanceSettingsPanel />
             {viewer.role === "owner" && (
               <DeleteOrganizationPanel

@@ -1,5 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import {
+  type CurrencySettings,
+  changeCurrencySettings,
+  DEFAULT_CURRENCIES,
+  DEFAULT_CURRENCY,
+} from "../../../../shared/currency";
+import {
   BIC_PATTERN,
   isQrIban,
   isValidIban,
@@ -80,7 +86,14 @@ export async function getFinanceSettings(
     .from(organizationFinance)
     .where(eq(organizationFinance.organizationId, orgId));
   if (!row) return defaults;
-  const { organizationId: _, updatedAt: __, ...settings } = row;
+  // Expense currencies have their own endpoint and live in the viewer.
+  const {
+    organizationId: _,
+    updatedAt: __,
+    currency: ___,
+    currencies: ____,
+    ...settings
+  } = row;
   return settings;
 }
 
@@ -126,6 +139,71 @@ export async function saveFinanceSettings(
       ]);
   });
   return settings;
+}
+
+/**
+ * Changes the default expense currency and the currencies members choose
+ * from. The bank settings in the same row are left as they are.
+ */
+export async function saveCurrencySettings(
+  orgId: string,
+  viewer: Viewer,
+  change: Partial<CurrencySettings>,
+): Promise<CurrencySettings> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        currency: organizationFinance.currency,
+        currencies: organizationFinance.currencies,
+      })
+      .from(organizationFinance)
+      .where(eq(organizationFinance.organizationId, orgId))
+      .for("update");
+    const before: CurrencySettings = row ?? {
+      currency: DEFAULT_CURRENCY,
+      currencies: [...DEFAULT_CURRENCIES],
+    };
+    const next = changeCurrencySettings(before, change);
+    if ("error" in next) throw new RequestError(400, next.error);
+    const defaultChanged = before.currency !== next.currency;
+    const listChanged = before.currencies.join() !== next.currencies.join();
+    if (!defaultChanged && !listChanged) return next;
+    await tx
+      .insert(organizationFinance)
+      .values({ organizationId: orgId, ...next })
+      .onConflictDoUpdate({
+        target: organizationFinance.organizationId,
+        set: { ...next, updatedAt: new Date() },
+      });
+    const added = next.currencies.filter(
+      (code) => !before.currencies.includes(code),
+    );
+    const removed = before.currencies.filter(
+      (code) => !next.currencies.includes(code),
+    );
+    const parts = [
+      defaultChanged && `made ${next.currency} the default`,
+      added.length && `added ${added.join(", ")}`,
+      removed.length && `removed ${removed.join(", ")}`,
+    ].filter(Boolean);
+    await recordAudit(tx, orgId, actorOf(viewer), [
+      {
+        action: "finance.currencies_changed",
+        entityType: "organization",
+        entityId: orgId,
+        summary: `Expense currencies: ${parts.join("; ") || "reordered"}`,
+        changes: {
+          ...(defaultChanged
+            ? { currency: { from: before.currency, to: next.currency } }
+            : {}),
+          ...(listChanged
+            ? { currencies: { from: before.currencies, to: next.currencies } }
+            : {}),
+        },
+      },
+    ]);
+    return next;
+  });
 }
 
 async function memberName(orgId: string, memberId: string): Promise<string> {

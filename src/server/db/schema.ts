@@ -744,6 +744,13 @@ export const organizationFinance = pgTable(
       .notNull()
       .default(1),
     accountLength: smallint("account_length").notNull().default(4),
+    /** Pre-selected for new expenses; each expense keeps its own currency. */
+    currency: text("currency").notNull().default("CHF"),
+    /** Currencies offered for expenses; always includes `currency`. */
+    currencies: text("currencies")
+      .array()
+      .notNull()
+      .default(sql`ARRAY['CHF', 'EUR', 'USD', 'GBP']::text[]`),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -780,6 +787,14 @@ export const organizationFinance = pgTable(
     check(
       "organization_finance_account_length",
       sql`${table.accountLength} BETWEEN 4 AND 8`,
+    ),
+    check(
+      "organization_finance_currency",
+      sql`${table.currency} ~ '^[A-Z]{3}$'`,
+    ),
+    check(
+      "organization_finance_currencies",
+      sql`array_ndims(${table.currencies}) = 1 AND cardinality(${table.currencies}) BETWEEN 1 AND 50 AND array_to_string(${table.currencies}, ',') ~ '^[A-Z]{3}(,[A-Z]{3})*$' AND ${table.currency} = ANY(${table.currencies})`,
     ),
   ],
 );

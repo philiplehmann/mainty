@@ -62,6 +62,19 @@ const checks: {
     expected: { owner: 200, admin: 200, member: 403 },
   },
   {
+    // Sends the current default, so administrators change nothing.
+    name: "change the expense currencies",
+    path: `${orgApi}/finance/currencies`,
+    method: "PUT",
+    body: { currency: "CHF" },
+    expected: { owner: 200, admin: 200, member: 403 },
+  },
+  {
+    name: "read the exchange-rate preview",
+    path: `${orgApi}/expenses/exchange-rates`,
+    expected: { owner: 200, admin: 200, member: 200 },
+  },
+  {
     name: "read a colleague's bank details",
     path: `${orgApi}/members/cover-member/payment-details`,
     expected: { owner: 200, admin: 200, member: 403 },

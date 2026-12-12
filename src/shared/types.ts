@@ -90,6 +90,10 @@ export interface Viewer {
   organizationId: string;
   organizationSlug: string;
   organizationName: string;
+  /** ISO 4217 code pre-selected for new expenses. */
+  organizationCurrency: string;
+  /** Currencies offered for expenses, including the default. */
+  organizationCurrencies: string[];
   teamMemberId: string;
   role: OrgRole;
   /** Owners and admins configure the plan. */

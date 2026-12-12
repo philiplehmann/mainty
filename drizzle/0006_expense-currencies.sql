@@ -1,0 +1,4 @@
+ALTER TABLE "organization_finance" ADD COLUMN "currency" text DEFAULT 'CHF' NOT NULL;--> statement-breakpoint
+ALTER TABLE "organization_finance" ADD COLUMN "currencies" text[] DEFAULT ARRAY['CHF', 'EUR', 'USD', 'GBP']::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "organization_finance" ADD CONSTRAINT "organization_finance_currency" CHECK ("organization_finance"."currency" ~ '^[A-Z]{3}$');--> statement-breakpoint
+ALTER TABLE "organization_finance" ADD CONSTRAINT "organization_finance_currencies" CHECK (array_ndims("organization_finance"."currencies") = 1 AND cardinality("organization_finance"."currencies") BETWEEN 1 AND 50 AND array_to_string("organization_finance"."currencies", ',') ~ '^[A-Z]{3}(,[A-Z]{3})*$' AND "organization_finance"."currency" = ANY("organization_finance"."currencies"));

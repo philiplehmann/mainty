@@ -7,6 +7,8 @@ services:
       PLAYWRIGHT_TEST: "1"
       # Every GitHub and Jira call goes to the fake trackers below.
       TRACKER_API_OVERRIDE: http://tracker-mock:4000
+      # Fixed rates served by the app itself, so tests don't depend on the internet.
+      EXCHANGE_RATES_URL: http://127.0.0.1:3000/api/test/exchange-rates
     ports:
       - "127.0.0.1:3100:3000"
     depends_on:

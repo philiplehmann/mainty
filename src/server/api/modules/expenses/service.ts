@@ -119,7 +119,8 @@ function assertCanChange(viewer: Viewer, row: Row): void {
     );
 }
 
-function parseFields(form: ExpenseForm) {
+/** `currencies` are the organization's, plus the expense's current one when editing. */
+function parseFields(form: ExpenseForm, currencies: readonly string[]) {
   if (!isValidISODate(form.date))
     throw new RequestError(400, "Choose a valid date.");
   const amountCents = Math.round(Number(form.amount.replace(",", ".")) * 100);
@@ -129,6 +130,11 @@ function parseFields(form: ExpenseForm) {
     amountCents > 100_000_000
   )
     throw new RequestError(400, "Enter an amount between 0.01 and 1,000,000.");
+  if (!currencies.includes(form.currency))
+    throw new RequestError(
+      400,
+      `${form.currency} isn't one of the organization's expense currencies.`,
+    );
   const comment = form.comment.trim();
   if (!comment || comment.length > 500)
     throw new RequestError(
@@ -222,7 +228,7 @@ export async function createExpense(
       "Team members may only submit their own expenses.",
     );
   const name = await memberName(orgId, memberId);
-  const fields = parseFields(form);
+  const fields = parseFields(form, viewer.organizationCurrencies);
   const id = form.id ?? `expense-${crypto.randomUUID()}`;
   const receipt = form.receipt
     ? await storeReceipt(orgId, id, form.receipt)
@@ -268,7 +274,11 @@ export async function updateExpense(
   // Fail fast before uploading; the check is repeated on the locked row below.
   const existing = await findRow(orgId, id);
   assertCanChange(viewer, existing);
-  const fields = parseFields(form);
+  // A currency the organization no longer offers stays valid for old expenses.
+  const fields = parseFields(form, [
+    ...viewer.organizationCurrencies,
+    existing.currency,
+  ]);
   const name = await memberName(orgId, existing.memberId);
   const receipt = form.receipt
     ? await storeReceipt(orgId, id, form.receipt)

@@ -1,3 +1,4 @@
+import type { CurrencySettings, ExchangeRates } from "../../shared/currency";
 import type { MemberSummary } from "../../shared/member-summary";
 import type { RoleMapping } from "../../shared/role-mapping";
 import type { TimeReport } from "../../shared/timesheet";
@@ -446,6 +447,14 @@ export function saveFinanceSettings(
   return jsonRequest(orgPath(org, "/finance"), "PUT", settings);
 }
 
+/** Changes the default expense currency and/or the currencies offered. */
+export function saveCurrencySettings(
+  org: string,
+  change: Partial<CurrencySettings>,
+): Promise<CurrencySettings> {
+  return jsonRequest(orgPath(org, "/finance/currencies"), "PUT", change);
+}
+
 function paymentDetailsPath(org: string, memberId: string): string {
   return orgPath(
     org,
@@ -473,6 +482,13 @@ export function deletePaymentDetails(
   memberId: string,
 ): Promise<unknown> {
   return jsonRequest(paymentDetailsPath(org, memberId), "DELETE");
+}
+
+/** Reference rates into the organization's currency; null when unavailable. */
+export function fetchExchangeRates(
+  org: string,
+): Promise<{ exchangeRates: ExchangeRates | null }> {
+  return request(orgPath(org, "/expenses/exchange-rates"));
 }
 
 export function receiptUrl(org: string, id: string): string {

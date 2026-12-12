@@ -1,4 +1,5 @@
 import { Elysia } from "elysia";
+import { latestRates } from "../../../exchange-rates";
 import { access } from "../../plugins/access";
 import { ExpenseModel } from "./model";
 import {
@@ -28,6 +29,14 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
     "/report",
     ({ query, viewer }) => expenseReport(viewer.organizationId, viewer, query),
     { org: true, query: ExpenseModel.report },
+  )
+  // Reference rates into the organization's currency, for previews only.
+  .get(
+    "/exchange-rates",
+    async ({ viewer }) => ({
+      exchangeRates: await latestRates(viewer.organizationCurrency),
+    }),
+    { org: true },
   )
   .post(
     "",

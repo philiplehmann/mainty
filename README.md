@@ -74,7 +74,7 @@ Required environment variables:
 Roles are per organization and stored on the person's roster entry (`team_members.role`):
 
 - **Owner** (one per organization unless groups grant ownership, always active and linked to an account) has every administrator right and can also transfer ownership to another active, signed-in member (the previous owner stays on as administrator) and delete the organization with everything in it. The creator of an organization is its first owner. A linked member's email is locked to their account (unlink to change it), except the owner's: it can be edited while the owner stays linked to the same account.
-- **Administrators** can read and configure the plan, see and correct everyone's time, approve, reject and mark expenses reimbursed, read the audit log, manage the roster and account emails, change individual assignments, rename the organization, and switch other members between administrator and team member.
+- **Administrators** can read and configure the plan, see and correct everyone's time, approve, reject and mark expenses reimbursed, read the audit log, manage the roster and account emails, change individual assignments, rename the organization, manage its expense currencies, and switch other members between administrator and team member.
 - **Team members** can read the plan, mark occurrences complete, edit their own working schedule, add, edit, or remove their own absences, track and correct their own time, and submit their own expenses (editable until approved). They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
 
 All plan routes live under `/api/orgs/:org/…`, where `:org` is the organization's slug (the same one as in the browser URL `/o/:org`), and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:org/members/:memberId/role`, `POST /api/orgs/:org/transfer-ownership`, group-to-role mappings, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
@@ -137,6 +137,10 @@ Overtime is measured against the contract: the member's weekly hours are spread 
 
 Members submit an expense with date, amount, currency, a comment and an optional receipt (PDF, JPEG, PNG, WebP or HEIC, up to 10 MB; the type is checked from the file's content). Expenses go from *pending* to *approved* or *rejected* (with a reason) and then *reimbursed*. Editing a rejected expense sends it back for review.
 
+Administrators choose the currencies members can pick under *Settings* (`PUT /api/orgs/:org/finance/currencies`): CHF, EUR, USD and GBP to start with, plus any other ISO 4217 currency they add. One of them is the default, pre-selected for new expenses. Expenses keep their currency when it's later removed from the list.
+
+Amounts in other currencies get a rough preview in the default currency ("≈ CHF 13.40"), including in the totals. The server fetches the latest reference rates from [Frankfurter](https://frankfurter.dev/) (European Central Bank rates, about 30 currencies, no API key) and caches them for six hours; only the currency code is sent. The preview is never stored, exported or used for reimbursement. Set `EXCHANGE_RATES_URL` to a self-hosted Frankfurter (`…/v1`) or to `off` to turn previews off.
+
 ### Reports and integrations
 
 *Create report* on the Expenses page downloads a file for a date range, optionally limited to one status and (for administrators) one person. Team members only get reports of their own expenses; the payment and accounting formats are for administrators. Other tools can request the same files:
@@ -163,15 +167,15 @@ Payment and accounting files. There is no common open standard for expense claim
 These files use data that only administrators and the person concerned can see, kept out of the shared plan:
 
 - **Bank details** on each member page (`GET`/`PUT`/`DELETE /api/orgs/:org/members/:memberId/payment-details`): IBAN, optional BIC and postal address. From 14 November 2026 Swiss payment files must give at least the town and country of every payee. Members edit their own, administrators anyone's.
-- **Finance settings** under *Settings* (`GET`/`PUT /api/orgs/:org/finance`, administrators): the IBAN reimbursements are paid from and its bank's BIC (without one, the Swiss clearing number inside a CH/LI IBAN is used), the expense and payable ledger accounts, the fiscal year's first month and the DATEV consultant and client numbers and account length.
+- **Finance settings** under *Settings* (`GET`/`PUT /api/orgs/:org/finance`, administrators): the IBAN reimbursements are paid from and its bank's BIC (without one, the Swiss clearing number inside a CH/LI IBAN is used), the expense and payable ledger accounts, the fiscal year's first month and the DATEV consultant and client numbers and account length. The expense currencies live in the same settings but are changed on their own (`PUT /api/orgs/:org/finance/currencies`, administrators), and every member's session carries them for the expense form.
 
-IBANs are checked (format, length per country and checksum) and QR-IBANs refused. The audit log records changes to both with the IBAN masked (`CH93 …2957`). A file that can't be produced, for example because someone's bank details are missing, is refused with a message saying what to add. The payment file doesn't change any expense: mark them reimbursed once the bank has paid. Expenses in different currencies are booked in their own currency; no exchange rates are applied.
+IBANs are checked (format, length per country and checksum) and QR-IBANs refused. The audit log records changes to both with the IBAN masked (`CH93 …2957`). A file that can't be produced, for example because someone's bank details are missing, is refused with a message saying what to add. The payment file doesn't change any expense: mark them reimbursed once the bank has paid. Expenses in different currencies are booked in their own currency; no exchange rates are applied (the preview above is display only).
 
 All formats are written without third-party libraries (`src/server/reports/`). Tests check them against the reference layouts. `pain.001` and XBRL GL samples were also validated against the official ISO 20022 and XBRL GL schemas during development.
 
 ## Audit log
 
-Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, time entries, projects and project tasks, GitHub and Jira connections, expenses, bank details and finance settings. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
+Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, time entries, projects and project tasks, GitHub and Jira connections, expenses, bank details, finance settings and expense currencies. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
 
 ### Data integrity
 

@@ -43,6 +43,13 @@
       "when": 1797054331438,
       "tag": "0005_oidc-group-roles",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797055689987,
+      "tag": "0006_expense-currencies",
+      "breakpoints": true
     }
   ]
 }

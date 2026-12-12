@@ -20,6 +20,25 @@ export const session = new Elysia({ prefix: "/api" })
     await applyStoredGroups(user);
     return { user, organizations: await listOrganizationsForUser(user.id) };
   })
+  // A fixed stand-in for the exchange-rate service in end-to-end tests.
+  .get("/test/exchange-rates/latest", ({ query, status }) => {
+    if (process.env.PLAYWRIGHT_TEST !== "1")
+      return status(404, { error: "Not found." });
+    const rates: Record<string, number> = { CHF: 1, EUR: 1.25, USD: 1.1 };
+    const base = query.base ?? "CHF";
+    const unit = rates[base];
+    if (!unit) return status(404, { message: "not found" });
+    return {
+      amount: 1,
+      base,
+      date: "2026-01-02",
+      rates: Object.fromEntries(
+        Object.entries(rates)
+          .filter(([code]) => code !== base)
+          .map(([code, rate]) => [code, rate / unit]),
+      ),
+    };
+  })
   .get("/test/identity", async ({ request, status }) => {
     if (process.env.PLAYWRIGHT_TEST !== "1")
       return status(404, { error: "Not found." });

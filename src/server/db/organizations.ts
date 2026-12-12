@@ -10,6 +10,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { weeklySchedule } from "../../shared/availability";
+import { DEFAULT_CURRENCIES, DEFAULT_CURRENCY } from "../../shared/currency";
 import { SLUG_MAX_LENGTH, slugify } from "../../shared/slug";
 import type { Actor, OrganizationSummary, OrgRole } from "../../shared/types";
 import { receiptStorage } from "../storage";
@@ -20,6 +21,7 @@ import {
   calendarFeeds,
   expenses,
   integrations,
+  organizationFinance,
   organizations,
   projects,
   projectTasks,
@@ -40,6 +42,9 @@ interface SignedInUser {
 export interface Membership extends OrganizationSummary {
   organizationName: string;
   rolesFromGroups: boolean;
+  /** Expense currencies from the finance settings, or the defaults. */
+  currency: string;
+  currencies: string[];
 }
 
 async function bumpRevision(executor: Executor, orgId: string): Promise<void> {
@@ -81,9 +86,15 @@ export async function findMembership(
       role: teamMembers.role,
       teamMemberId: teamMembers.id,
       rolesFromGroups: sql<boolean>`${organizations.oidcOwnerGroup} IS NOT NULL`,
+      currency: organizationFinance.currency,
+      currencies: organizationFinance.currencies,
     })
     .from(teamMembers)
     .innerJoin(organizations, eq(organizations.id, teamMembers.organizationId))
+    .leftJoin(
+      organizationFinance,
+      eq(organizationFinance.organizationId, organizations.id),
+    )
     .where(
       and(
         eq(teamMembers.userId, userId),
@@ -91,7 +102,12 @@ export async function findMembership(
         eq(teamMembers.active, true),
       ),
     );
-  return row ?? null;
+  if (!row) return null;
+  return {
+    ...row,
+    currency: row.currency ?? DEFAULT_CURRENCY,
+    currencies: row.currencies ?? [...DEFAULT_CURRENCIES],
+  };
 }
 
 /** The organization a roster entry belongs to, with its current plan revision. */

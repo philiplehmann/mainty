@@ -670,3 +670,96 @@ test("an administrator keeps a colleague's bank details and exports every format
     "Bank details removed.",
   );
 });
+
+test("administrators choose the expense currencies; other amounts get a preview", {
+  tag: "@admin",
+}, async ({ browser }) => {
+  const admin = await browser.newPage();
+  await signIn(admin, "admin");
+  await admin.goto("/o/playwright-org/settings");
+  const list = admin.getByRole("list", { name: "Expense currencies" });
+  await expect(list.getByRole("listitem")).toHaveText([
+    /CHF · Swiss Franc\s*Default/,
+    /EUR · Euro/,
+    /USD · US Dollar/,
+    /GBP · British Pound/,
+  ]);
+  await admin.getByLabel("Add a currency").selectOption("JPY");
+  await admin.getByRole("button", { name: "Add currency" }).click();
+  await expect(admin.getByRole("status").last()).toHaveText("JPY added.");
+  await admin.getByRole("button", { name: "Remove GBP" }).click();
+  await expect(admin.getByRole("status").last()).toHaveText("GBP removed.");
+  await expect(list).not.toContainText("GBP");
+  // The default can't be removed.
+  await expect(list.getByRole("button", { name: "Remove CHF" })).toHaveCount(0);
+
+  const member = await browser.newPage();
+  await signIn(member, "member");
+  await openPage(member, "Expenses");
+  const form = member.getByRole("form", { name: "Submit an expense" });
+  const currency = form.getByLabel("Currency");
+  await expect(currency).toHaveValue("CHF");
+  await expect(currency.getByRole("option")).toHaveText([
+    "CHF · Swiss Franc",
+    "EUR · Euro",
+    "USD · US Dollar",
+    "JPY · Japanese Yen",
+  ]);
+  await form.getByLabel("Amount").fill("25");
+  await currency.selectOption("EUR");
+  await form.getByLabel("Comment").fill("Train ticket Milan");
+  await form.getByRole("button", { name: "Submit expense" }).click();
+  await expect(member.getByRole("status").last()).toHaveText(
+    "Expense submitted.",
+  );
+  // The test rate service values 1 CHF at 1.25 EUR.
+  const row = member.getByRole("article", {
+    name: /Playwright Member · EUR\s25\.00/,
+  });
+  await expect(row).toContainText("≈ CHF 20.00 (preview)");
+  await expect(
+    member.getByRole("region", { name: "waiting for review" }),
+  ).toContainText(/≈ CHF\s[\d.]+ in total \(preview\)/);
+  await expect(
+    member.getByText(/rough preview in CHF, converted at reference rates/),
+  ).toBeVisible();
+
+  // Currencies outside the organization's list are refused.
+  const refused = await member.evaluate(async () => {
+    const data = new FormData();
+    data.set("date", "2026-01-05");
+    data.set("amount", "5");
+    data.set("currency", "GBP");
+    data.set("comment", "Parking");
+    const response = await fetch("/api/orgs/playwright-org/expenses", {
+      method: "POST",
+      body: data,
+    });
+    return response.status;
+  });
+  expect(refused).toBe(400);
+
+  // A new default is pre-selected for new expenses.
+  await admin.getByLabel("Default currency").selectOption("EUR");
+  await admin.getByRole("button", { name: "Change default" }).click();
+  await expect(admin.getByRole("status").last()).toHaveText(
+    "New expenses now default to EUR.",
+  );
+  await member.reload();
+  await openPage(member, "Expenses");
+  await expect(form.getByLabel("Currency")).toHaveValue("EUR");
+
+  // Clean up: the expense goes, and CHF is the default again.
+  member.once("dialog", (confirm) => void confirm.accept());
+  await row.getByRole("button", { name: "Remove expense" }).click();
+  await expect(member.getByRole("status").last()).toHaveText(
+    "Expense removed.",
+  );
+  await admin.getByLabel("Default currency").selectOption("CHF");
+  await admin.getByRole("button", { name: "Change default" }).click();
+  await expect(admin.getByRole("status").last()).toHaveText(
+    "New expenses now default to CHF.",
+  );
+  await member.close();
+  await admin.close();
+});
