@@ -1,7 +1,11 @@
+import { isoDatePattern, isoMonthPattern } from "../../shared/formats";
+
 /**
- * Validators for URL search params. The router parses values as JSON first,
- * so numbers and booleans may arrive typed; anything unexpected is dropped,
- * which makes the page fall back to its default.
+ * Validators for URL search params. Formats come from src/shared/formats, like
+ * the request schemas', so a date or month the page accepts is one the API
+ * takes. The router parses values as JSON first, so numbers and booleans may
+ * arrive typed; anything unexpected is dropped, which makes the page fall back
+ * to its default.
  */
 
 export function searchString(value: unknown): string | undefined {
@@ -24,14 +28,14 @@ export function searchEnum<T extends string>(
 
 /** A YYYY-MM-DD date. */
 export function searchDate(value: unknown): string | undefined {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  return typeof value === "string" && isoDatePattern.test(value)
     ? value
     : undefined;
 }
 
 /** A YYYY-MM month. */
 export function searchMonth(value: unknown): string | undefined {
-  return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
+  return typeof value === "string" && isoMonthPattern.test(value)
     ? value
     : undefined;
 }

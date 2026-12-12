@@ -14,6 +14,7 @@ import {
   getMondayISO,
   getWeekdayIndex,
 } from "../../shared/dates";
+import { isoDatePattern } from "../../shared/formats";
 import type {
   Absence,
   MaintenanceState,
@@ -103,7 +104,7 @@ export function DateRangePicker({
   }
 
   function showMonthOf(date: string) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) setMonth(`${date.slice(0, 7)}-01`);
+    if (isoDatePattern.test(date)) setMonth(`${date.slice(0, 7)}-01`);
   }
 
   return (

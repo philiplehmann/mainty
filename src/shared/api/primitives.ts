@@ -1,5 +1,6 @@
 import { type TLiteral, Type } from "@sinclair/typebox";
 import { AMOUNT_PATTERN, CURRENCY_PATTERN } from "../currency";
+import { ISO_DATE_PATTERN, ISO_MONTH_PATTERN } from "../formats";
 import { STATE_LIMITS } from "../limits";
 
 // Building blocks for request schemas. They are plain TypeBox, so Elysia
@@ -28,8 +29,8 @@ export function nullable<T extends Parameters<typeof Type.Union>[0][number]>(
 }
 
 export const id = Type.String({ minLength: 1, maxLength: 120 });
-export const isoDate = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
-export const isoMonth = Type.String({ pattern: "^\\d{4}-(0[1-9]|1[0-2])$" });
+export const isoDate = Type.String({ pattern: ISO_DATE_PATTERN });
+export const isoMonth = Type.String({ pattern: ISO_MONTH_PATTERN });
 export const clock = Type.String({ pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" });
 export const endClock = Type.String({
   pattern: "^(?:(?:[01]\\d|2[0-3]):[0-5]\\d|24:00)$",
