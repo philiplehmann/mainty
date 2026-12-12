@@ -1,9 +1,11 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { sso } from "@better-auth/sso";
 import { betterAuth } from "better-auth";
+import { parseGroupsClaim } from "../shared/role-mapping";
 import { authSchema } from "./db/auth-schema";
 import { db } from "./db/connection";
 import { linkRosterEntries } from "./db/organizations";
+import { syncUserGroups } from "./db/role-mapping";
 import * as appSchema from "./db/schema";
 
 const providerId = process.env.OIDC_PROVIDER_ID ?? "maintenance-oidc";
@@ -12,6 +14,8 @@ const oidcClientSecret = process.env.OIDC_CLIENT_SECRET;
 const oidcIssuer = process.env.OIDC_ISSUER;
 const oidcDiscoveryUrl = process.env.OIDC_DISCOVERY_URL;
 const oidcDomain = process.env.OIDC_DOMAIN?.toLowerCase();
+/** The ID token or userinfo claim that lists the user's groups. */
+const oidcGroupsClaim = process.env.OIDC_GROUPS_CLAIM?.trim() || "groups";
 
 if (
   !process.env.BETTER_AUTH_SECRET ||
@@ -73,6 +77,7 @@ export const auth = betterAuth({
                   clientSecret: oidcClientSecret,
                   pkce: true,
                   scopes: ["openid", "email", "profile"],
+                  mapping: { extraFields: { oidcGroups: oidcGroupsClaim } },
                 },
               },
             ]
@@ -154,6 +159,7 @@ export const auth = betterAuth({
         )
           return;
         await linkRosterEntries(user.id, userInfo.email);
+        await syncUserGroups(user, parseGroupsClaim(userInfo.oidcGroups));
       },
     }),
   ],
@@ -165,6 +171,10 @@ export async function getAuthSession(headers: Headers) {
 
 export function isOidcConfigured(): boolean {
   return oidcConfigured;
+}
+
+export function getOidcGroupsClaim(): string {
+  return oidcGroupsClaim;
 }
 
 export function getOidcDomain(): string | null {

@@ -28,8 +28,37 @@ export const accounts = {
 
 export type Role = keyof typeof accounts;
 
-export async function signIn(page: Page, role: Role) {
-  const { email, password } = accounts[role];
+/**
+ * Accounts in Groups Org, whose roles come from Keycloak groups. Each is seeded
+ * with a different role than its groups grant, except the owner (an owner must
+ * be linked up front).
+ */
+export const groupAccounts = {
+  owner: {
+    email: "groupowner@example.com",
+    password: "groupowner123",
+    memberId: "group-owner",
+  },
+  admin: {
+    email: "groupadmin@example.com",
+    password: "groupadmin123",
+    memberId: "group-admin",
+  },
+  member: {
+    email: "groupmember@example.com",
+    password: "groupmember123",
+    memberId: "group-member",
+  },
+} as const;
+
+export function signIn(page: Page, role: Role) {
+  return signInWith(page, accounts[role]);
+}
+
+export async function signInWith(
+  page: Page,
+  { email, password }: { email: string; password: string },
+) {
   await page.goto("/");
   await page
     .getByRole("button", { name: "Continue with organization SSO" })

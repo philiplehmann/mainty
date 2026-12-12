@@ -64,6 +64,13 @@ export const organizations = pgTable(
     slug: text("slug").notNull(),
     /** Optimistic-concurrency counter for the organization's plan. */
     revision: integer("revision").notNull().default(0),
+    /**
+     * OIDC group whose members own the organization. When set, roles follow the
+     * identity provider's groups and can't be changed in the app.
+     */
+    oidcOwnerGroup: text("oidc_owner_group"),
+    /** OIDC group whose members administer the organization (needs an owner group). */
+    oidcAdminGroup: text("oidc_admin_group"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -77,6 +84,14 @@ export const organizations = pgTable(
       sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(${table.slug}) <= 60`,
     ),
     check("organizations_revision", sql`${table.revision} >= 0`),
+    check(
+      "organizations_oidc_owner_group",
+      sql`${table.oidcOwnerGroup} IS NULL OR (${trimmedText(table.oidcOwnerGroup, 200)})`,
+    ),
+    check(
+      "organizations_oidc_admin_group",
+      sql`${table.oidcAdminGroup} IS NULL OR (${table.oidcOwnerGroup} IS NOT NULL AND ${trimmedText(table.oidcAdminGroup, 200)})`,
+    ),
   ],
 );
 
@@ -85,6 +100,29 @@ function organizationId() {
     .notNull()
     .references(() => organizations.id, { onDelete: "cascade" });
 }
+
+/**
+ * The groups each user's identity provider reported at their latest sign-in,
+ * used to apply an organization's group-to-role mapping.
+ */
+export const userOidcGroups = pgTable(
+  "user_oidc_groups",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    groups: text("groups").array().notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "user_oidc_groups_groups",
+      sql`array_ndims(${table.groups}) IS NULL OR array_ndims(${table.groups}) = 1`,
+    ),
+  ],
+);
 
 export const teamMembers = pgTable(
   "team_members",
@@ -121,9 +159,6 @@ export const teamMembers = pgTable(
       table.organizationId,
       sql`lower(${table.email})`,
     ),
-    uniqueIndex("team_members_one_owner")
-      .on(table.organizationId)
-      .where(sql`${table.role} = 'owner'`),
     index("team_members_user_idx").on(table.userId),
     check("team_members_id", trimmedText(table.id, 120)),
     check("team_members_name", trimmedText(table.name, 80)),

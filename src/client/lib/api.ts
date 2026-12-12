@@ -1,4 +1,5 @@
 import type { MemberSummary } from "../../shared/member-summary";
+import type { RoleMapping } from "../../shared/role-mapping";
 import type { TimeReport } from "../../shared/timesheet";
 import type {
   AbsenceMessage,
@@ -164,6 +165,27 @@ export function transferOwnership(
   return jsonRequest(orgPath(org, "/transfer-ownership"), "POST", {
     memberId,
   });
+}
+
+export interface RoleMappingSettings {
+  mapping: RoleMapping | null;
+  /** Group roles need organization sign-in (OIDC). */
+  oidcConfigured: boolean;
+  /** The claim the server reads groups from. */
+  groupsClaim: string;
+  /** The viewer's groups at their latest sign-in; null if none was recorded. */
+  yourGroups: string[] | null;
+}
+
+export function fetchRoleMapping(org: string): Promise<RoleMappingSettings> {
+  return request(orgPath(org, "/role-mapping"));
+}
+
+export function saveRoleMapping(
+  org: string,
+  mapping: { ownerGroup: string | null; adminGroup: string | null },
+): Promise<{ mapping: RoleMapping | null; state: MaintenanceState }> {
+  return jsonRequest(orgPath(org, "/role-mapping"), "PUT", mapping);
 }
 
 /** Sends a targeted change; a 409 conflict resolves with the latest state. */

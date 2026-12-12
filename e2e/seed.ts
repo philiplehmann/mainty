@@ -4,7 +4,8 @@ import { sql } from "bun";
 // front; verified SSO sign-in links the Keycloak identity to it by email.
 await sql`
 	INSERT INTO "user" (id, name, email, email_verified)
-	VALUES ('seed-admin-user', 'Playwright Admin', 'admin@example.com', true)
+	VALUES ('seed-admin-user', 'Playwright Admin', 'admin@example.com', true),
+		('seed-group-owner-user', 'Group Owner', 'groupowner@example.com', true)
 	ON CONFLICT (id) DO NOTHING
 `;
 await sql`
@@ -12,13 +13,24 @@ await sql`
 		('other-org', 'Other Org', 'other-org')
 	ON CONFLICT (id) DO NOTHING
 `;
+// Groups Org takes roles from Keycloak groups (see keycloak/maintenance-realm.json).
+// The admin and member are seeded with the wrong roles: sign-in corrects them.
+await sql`
+	INSERT INTO organizations (id, name, slug, oidc_owner_group, oidc_admin_group)
+	VALUES ('groups-org', 'Groups Org', 'groups-org', 'planner-owners', 'planner-admins')
+	ON CONFLICT (id) DO UPDATE SET oidc_owner_group = EXCLUDED.oidc_owner_group,
+	oidc_admin_group = EXCLUDED.oidc_admin_group
+`;
 await sql`
 	INSERT INTO team_members (id, organization_id, name, email, role, active, sort_order, user_id)
 	VALUES ('playwright-member', 'playwright-org', 'Playwright Member', 'member@example.com', 'member', true, 0, NULL),
 		('cover-member', 'playwright-org', 'Cover Colleague', NULL, 'member', true, 1, NULL),
 		('playwright-admin', 'playwright-org', 'Playwright Admin', 'admin@example.com', 'owner', true, 2, 'seed-admin-user'),
 		('playwright-manager', 'playwright-org', 'Playwright Manager', 'manager@example.com', 'admin', true, 3, NULL),
-		('other-colleague', 'other-org', 'Other Colleague', NULL, 'member', true, 0, NULL)
+		('other-colleague', 'other-org', 'Other Colleague', NULL, 'member', true, 0, NULL),
+		('group-owner', 'groups-org', 'Group Owner', 'groupowner@example.com', 'owner', true, 0, 'seed-group-owner-user'),
+		('group-admin', 'groups-org', 'Group Admin', 'groupadmin@example.com', 'member', true, 1, NULL),
+		('group-member', 'groups-org', 'Group Member', 'groupmember@example.com', 'admin', true, 2, NULL)
 	ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email,
 	role = EXCLUDED.role, active = true, sort_order = EXCLUDED.sort_order
 `;

@@ -385,11 +385,16 @@ function SchedulePanel({ person }: { person: Member }) {
 function AccessPanel({ person }: { person: Member }) {
   const { org, viewer, saving, run, runMembershipChange } = useOrg();
   const role = person.role ?? "member";
-  const canChange = viewer.isAdmin && role !== "owner";
+  const canManage = viewer.isAdmin && role !== "owner";
+  const canChange = canManage && !viewer.rolesFromGroups;
   return (
     <Panel
       title="Role & sign-in"
-      subtitle="Administrators configure the plan and review absences and expenses. Ownership is handed over in the organization settings."
+      subtitle={
+        viewer.rolesFromGroups
+          ? "Administrators configure the plan and review absences and expenses. Roles follow identity provider groups and update at each sign-in."
+          : "Administrators configure the plan and review absences and expenses. Ownership is handed over in the organization settings."
+      }
     >
       <DetailList
         items={[
@@ -426,7 +431,7 @@ function AccessPanel({ person }: { person: Member }) {
                   : person.email
                     ? "Links at first sign-in"
                     : "Add an email to allow sign-in"}
-                {person.accountLinked && canChange && (
+                {person.accountLinked && canManage && (
                   <Button
                     size="sm"
                     variant="danger"

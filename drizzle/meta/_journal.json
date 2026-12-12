@@ -36,6 +36,13 @@
       "when": 1797034447338,
       "tag": "0004_projects-and-integrations",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797054331438,
+      "tag": "0005_oidc-group-roles",
+      "breakpoints": true
     }
   ]
 }

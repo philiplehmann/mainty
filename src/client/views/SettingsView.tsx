@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { isValidSlug, SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../shared/slug";
 import type { MaintenanceState, Viewer } from "../../shared/types";
 import { FinanceSettingsPanel } from "../components/finance";
+import { RoleMappingPanel } from "../components/role-mapping";
 import {
   Badge,
   Button,
@@ -13,6 +14,7 @@ import {
   Input,
   Item,
   ItemList,
+  Notice,
   PageHeader,
   Panel,
   PrefixedInput,
@@ -112,13 +114,18 @@ export function SettingsView() {
               }}
               onDelete={() => void deleteCurrentOrganization()}
             />
+            {viewer.role === "owner" && <RoleMappingPanel />}
             <FinanceSettingsPanel />
           </>
         }
         aside={
           <Panel
             title="Administrators"
-            subtitle="They configure the plan, review absences and expenses, and manage the roster. Change roles on a member's page."
+            subtitle={
+              viewer.rolesFromGroups
+                ? "They configure the plan, review absences and expenses, and manage the roster. Roles follow identity provider groups."
+                : "They configure the plan, review absences and expenses, and manage the roster. Change roles on a member's page."
+            }
           >
             <ItemList label="Administrators">
               {admins.map((person) => (
@@ -171,12 +178,14 @@ function OrganizationPanels({
     (person) =>
       person.active && person.accountLinked && person.role !== "owner",
   );
-  const owner = state.team.find((person) => person.role === "owner");
+  const owners = state.team
+    .filter((person) => person.role === "owner")
+    .map((person) => person.name);
   return (
     <>
       <Panel
         title="Name & web address"
-        subtitle={`Owned by ${owner?.name ?? "nobody yet"}.`}
+        subtitle={`Owned by ${owners.length ? owners.join(", ") : "nobody yet"}.`}
       >
         <div className="grid gap-5">
           <form
@@ -238,7 +247,18 @@ function OrganizationPanels({
           </form>
         </div>
       </Panel>
-      {isOwner && (
+      {isOwner && viewer.rolesFromGroups && (
+        <Panel
+          title="Ownership"
+          subtitle="The owner has every administrator right and can delete the organization."
+        >
+          <Notice>
+            Ownership follows identity provider groups. To hand it over, change
+            who is in the owner group.
+          </Notice>
+        </Panel>
+      )}
+      {isOwner && !viewer.rolesFromGroups && (
         <Panel
           title="Ownership"
           subtitle="The owner has every administrator right and can hand over ownership or delete the organization."
