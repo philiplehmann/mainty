@@ -242,11 +242,11 @@ export async function updateExpense(
       })
       .where(inOrg(orgId, id))
       .returning();
+    if (!updated) throw new RequestError(404, "Expense not found.");
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const field of ["date", "amountCents", "currency", "comment"] as const)
       if (previous[field] !== updated[field])
         changes[field] = { from: previous[field], to: updated[field] };
-    if (!updated) throw new RequestError(404, "Expense not found.");
     if (previous.receiptFileId !== updated.receiptFileId) {
       const names = await describeFiles(tx, [previous.receiptFileId]);
       changes.receipt = {

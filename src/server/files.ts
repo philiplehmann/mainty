@@ -109,8 +109,10 @@ export async function sniffFileType(
 export function cleanFileName(name: string, fallback = "file"): string {
   const base = name.split(/[\\/]/).pop() ?? "";
   // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point.
-  const cleaned = base.replace(/[\u0000-\u001f\u007f"]/g, "").trim();
-  return cleaned.slice(-200) || fallback;
+  const stripped = base.replace(/[\u0000-\u001f\u007f"]/g, "");
+  // Cut to length before trimming, so the result never starts with a space.
+  const cleaned = stripped.slice(-200).trim();
+  return cleaned || fallback;
 }
 
 /** A stored object whose record is written by `changeFiles`. */
@@ -246,13 +248,22 @@ export async function describeFiles(
   return new Map(rows.map((row) => [row.fileId, row]));
 }
 
-/** Storage keys of all an organization's files, to remove after deleting it. */
-export async function organizationFileKeys(orgId: string): Promise<string[]> {
-  const rows = await db
-    .select({ key: files.key })
-    .from(files)
-    .where(eq(files.organizationId, orgId));
-  return rows.map((row) => row.key);
+/**
+ * Deletes all an organization's file records inside the transaction that
+ * deletes the organization, and returns their storage keys for
+ * `removeObjects` once it commits. The caller locks the organization row
+ * first, so uploads finishing meanwhile wait and then fail instead of leaving
+ * objects behind.
+ */
+export async function releaseOrganizationFiles(
+  executor: Executor,
+  orgId: string,
+): Promise<string[]> {
+  const removed = await executor
+    .delete(files)
+    .where(eq(files.organizationId, orgId))
+    .returning({ key: files.key });
+  return removed.map((row) => row.key);
 }
 
 /**

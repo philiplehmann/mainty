@@ -20,7 +20,7 @@ import {
 } from "../../shared/features";
 import { SLUG_MAX_LENGTH, slugify } from "../../shared/slug";
 import type { Actor, OrganizationSummary, OrgRole } from "../../shared/types";
-import { organizationFileKeys, removeObjects } from "../files";
+import { releaseOrganizationFiles, removeObjects } from "../files";
 import { recordAudit } from "./audit";
 import { db, type Executor } from "./connection";
 import {
@@ -333,8 +333,14 @@ export async function changeOrganizationSlug(
  * feeds follow their parents by cascade.
  */
 export async function deleteOrganization(orgId: string): Promise<void> {
-  const keys = await organizationFileKeys(orgId);
-  await db.transaction(async (tx) => {
+  const keys = await db.transaction(async (tx) => {
+    // New file records reference the organization, so uploads that finish
+    // meanwhile wait for this lock and then fail, removing their objects.
+    await tx
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .for("update");
     await tx.delete(tasks).where(eq(tasks.organizationId, orgId));
     await tx.delete(taskGroups).where(eq(taskGroups.organizationId, orgId));
     await tx.delete(teams).where(eq(teams.organizationId, orgId));
@@ -345,9 +351,11 @@ export async function deleteOrganization(orgId: string): Promise<void> {
     await tx.delete(projects).where(eq(projects.organizationId, orgId));
     await tx.delete(expenses).where(eq(expenses.organizationId, orgId));
     await tx.delete(teamMembers).where(eq(teamMembers.organizationId, orgId));
+    const fileKeys = await releaseOrganizationFiles(tx, orgId);
     await tx.delete(organizations).where(eq(organizations.id, orgId));
+    return fileKeys;
   });
-  // The file records go with the organization; the objects are removed after.
+  // The objects are removed once the records are gone.
   await removeObjects(keys);
 }
 

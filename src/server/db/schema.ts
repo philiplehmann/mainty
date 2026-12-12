@@ -264,7 +264,9 @@ export const files = pgTable(
     uniqueIndex("files_key_unique").on(table.key),
     index("files_org_idx").on(table.organizationId),
     check("files_id", trimmedText(table.id, 120)),
-    check("files_key", trimmedText(table.key, 400)),
+    // S3 keys may be up to 1024 bytes; receipt keys from before this table
+    // include client-chosen expense IDs and can be long.
+    check("files_key", trimmedText(table.key, 1024)),
     check("files_name", trimmedText(table.name, 200)),
     check("files_content_type", trimmedText(table.contentType, 100)),
     check("files_size", sql`${table.size} > 0`),
