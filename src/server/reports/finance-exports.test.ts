@@ -201,6 +201,15 @@ describe("DATEV posting batch", () => {
     expect([...(rendered.body as Uint8Array)]).toContain(0xfc);
   });
 
+  test("keeps booking texts from reading as spreadsheet formulas", () => {
+    const rendered = render(
+      [line({ member: "=HYPERLINK(1)", comment: "x" })],
+      "datev",
+    );
+    const rows = rendered.text.split("\r\n");
+    expect(rows[2]).toContain(';"\'=HYPERLINK(1): x";');
+  });
+
   test("fiscal years can start in any month", () => {
     expect(fiscalYear("2026-03-02", 1)).toEqual({
       start: "2026-01-01",

@@ -1,3 +1,4 @@
+import { and, eq } from "drizzle-orm";
 import { validateWorkSchedule } from "../../../../shared/availability";
 import type {
   Actor,
@@ -9,7 +10,7 @@ import { revokeFeeds } from "../../../db/calendar-tokens";
 import { db } from "../../../db/connection";
 import { findMember, memberInOrg } from "../../../db/members";
 import { bumpRevision } from "../../../db/revision";
-import { teamMembers } from "../../../db/schema";
+import { memberPaymentDetails, teamMembers } from "../../../db/schema";
 import {
   changeFiles,
   checkUpload,
@@ -91,12 +92,23 @@ export async function unlinkMember(
       .where(memberInOrg(orgId, memberId));
     // The feed URL was issued to the account being unlinked; it must stop working.
     await revokeFeeds(tx, [memberId]);
+    // The bank account belongs to that person, not to the roster entry: whoever
+    // the entry is linked to next must not see or be paid to it.
+    const cleared = await tx
+      .delete(memberPaymentDetails)
+      .where(
+        and(
+          eq(memberPaymentDetails.organizationId, orgId),
+          eq(memberPaymentDetails.memberId, memberId),
+        ),
+      )
+      .returning({ memberId: memberPaymentDetails.memberId });
     await recordAudit(tx, orgId, actor, [
       {
         action: "member.unlinked",
         entityType: "member",
         entityId: memberId,
-        summary: `Unlinked the account of ${member.name}`,
+        summary: `Unlinked the account of ${member.name}${cleared.length > 0 ? " and removed their payment details" : ""}`,
         changes: null,
       },
     ]);

@@ -4,7 +4,7 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
-# Required: existing Secret containing DATABASE_URL, BETTER_AUTH_SECRET, the
+# Required: existing Secret containing DATABASE_URL, BETTER_AUTH_SECRET, INTEGRATION_SECRET, the
 # sign-in methods' secrets (e.g. OIDC_CLIENT_SECRET, SMTP_URL),
 # S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY.
 existingSecret: ""

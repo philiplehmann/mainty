@@ -147,14 +147,13 @@ test.describe("GET /files/:fileId", { tag: "@api" }, () => {
     const response = await member.get(filePath(org, receipt));
     const headers = response.headers();
     expect(headers["content-type"]).toBe("application/pdf");
+    // PDFs are downloaded, never rendered on the app's origin.
     expect(headers["content-disposition"]).toBe(
-      "inline; filename*=UTF-8''Quittung%20Z%C3%BCrich.pdf",
+      "attachment; filename*=UTF-8''Quittung%20Z%C3%BCrich.pdf",
     );
-    // Not kept once access might be revoked; PDFs aren't sandboxed, so the
-    // browser's viewer still opens them.
+    // Not kept once access might be revoked.
     expect(headers["cache-control"]).toBe("private, no-store");
     expect(headers["x-content-type-options"]).toBe("nosniff");
-    expect(headers["content-security-policy"] ?? "").not.toContain("sandbox");
     expect(Buffer.from(await response.body()).equals(PDF)).toBe(true);
   });
 

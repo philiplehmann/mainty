@@ -10,6 +10,7 @@ import {
   connect,
   disconnect,
   listIntegrations,
+  rotateWebhookSecret,
 } from "../../../integrations/connections";
 import { access } from "../../plugins/access";
 
@@ -44,6 +45,20 @@ export const integrations = new Elysia({
       org: manage,
       params: IntegrationModel.params,
       body: IntegrationModel.connect,
+    },
+  )
+  .post(
+    "/:provider/webhook-secret",
+    async ({ params, viewer }): Promise<IntegrationResponse> => ({
+      integration: await rotateWebhookSecret(
+        viewer.organizationId,
+        actorOf(viewer),
+        params.provider,
+      ),
+    }),
+    {
+      org: manage,
+      params: IntegrationModel.params,
     },
   )
   .delete(

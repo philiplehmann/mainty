@@ -106,7 +106,12 @@ const columnNames = [
 
 /** A quoted text field, shortened to `max`; empty text stays unquoted. */
 function text(value: string, max: number): string {
-  const clean = value.replace(/\s+/g, " ").trim().slice(0, max);
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  // The file is a .csv: text a spreadsheet would read as a formula gets "'"
+  // in front, as in `csv()`, should someone open it instead of importing it.
+  const clean = /^[=+@-]/.test(trimmed)
+    ? `'${trimmed.slice(0, max - 1)}`
+    : trimmed.slice(0, max);
   return clean ? `"${clean.replaceAll('"', '""')}"` : "";
 }
 
