@@ -22,11 +22,36 @@ function serializeError(error: unknown, depth = 0): unknown {
   };
 }
 
+/**
+ * JSON that never throws, so logging can't break the request it describes:
+ * BigInts become strings, repeated objects (cycles) `[Circular]`, and anything
+ * else that fails falls back to the message alone.
+ */
+function stringify(entry: Fields): string {
+  const seen = new WeakSet<object>();
+  try {
+    return JSON.stringify(entry, (_key, value: unknown) => {
+      if (typeof value === "bigint") return value.toString();
+      if (typeof value === "object" && value !== null) {
+        if (seen.has(value)) return "[Circular]";
+        seen.add(value);
+      }
+      return value;
+    });
+  } catch {
+    return JSON.stringify({
+      level: entry.level,
+      time: entry.time,
+      msg: entry.msg,
+    });
+  }
+}
+
 function write(level: Level, msg: string, fields: Fields = {}): void {
   const entry: Fields = { level, time: new Date().toISOString(), msg };
   for (const [key, value] of Object.entries(fields))
     entry[key] = key === "error" ? serializeError(value) : value;
-  const line = JSON.stringify(entry);
+  const line = stringify(entry);
   if (level === "info") console.info(line);
   else console.error(line);
 }

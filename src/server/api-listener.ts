@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { staticPlugin } from "@elysiajs/static";
 import { Elysia } from "elysia";
-import { app, markShuttingDown } from "./api";
+import { handle, markShuttingDown } from "./api";
 import { appOrigin } from "./api/utils/origin";
 import { config } from "./config";
 import { sqlClient } from "./db/connection";
@@ -64,10 +64,10 @@ async function productionSite() {
   const clientDir =
     config.clientDir ?? resolve(import.meta.dir, "../../dist/client");
   const site = new Elysia()
-    .all("/api", ({ request }) => app.fetch(request))
-    .all("/api/*", ({ request }) => app.fetch(request))
-    .get("/health", ({ request }) => app.fetch(request))
-    .get("/ready", ({ request }) => app.fetch(request))
+    .all("/api", ({ request }) => handle(request))
+    .all("/api/*", ({ request }) => handle(request))
+    .get("/health", ({ request }) => handle(request))
+    .get("/ready", ({ request }) => handle(request))
     .use(
       await staticPlugin({
         assets: resolve(clientDir, "assets"),
@@ -79,7 +79,7 @@ async function productionSite() {
     .get("/*", ({ request }) => {
       // GET /* outranks ALL /api/* in Elysia's router, so forward API GETs here.
       if (new URL(request.url).pathname.startsWith("/api")) {
-        return app.fetch(request);
+        return handle(request);
       }
       return Bun.file(resolve(clientDir, "index.html"));
     });
@@ -91,7 +91,7 @@ const server = Bun.serve({
   port: config.port,
   hostname: config.host,
   maxRequestBodySize,
-  fetch: config.production ? await productionSite() : app.fetch,
+  fetch: config.production ? await productionSite() : handle,
 });
 
 const metricsServer =
