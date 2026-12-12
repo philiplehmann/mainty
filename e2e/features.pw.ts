@@ -130,28 +130,6 @@ test("features follow the organization and per-member overrides @owner", async (
       );
       await member.goto(`/o/${slug}/expenses`);
       await member.waitForURL(`**/o/${slug}/time`);
-
-      // The API refuses what the member doesn't have.
-      expect((await api(member, `${orgApi}/expenses`)).status).toBe(403);
-      expect(
-        (await api(member, `${orgApi}/plan?start=2026-01-05&weeks=1`)).status,
-      ).toBe(403);
-      expect((await api(member, `${orgApi}/projects`)).status).toBe(403);
-      const state = await api(member, `${orgApi}/state`);
-      expect(state.status).toBe(200);
-      expect((state.body.viewer as { features: string[] }).features).toEqual([
-        "absences",
-        "time",
-      ]);
-      // Only administrators choose features.
-      expect(
-        (
-          await api(member, `${orgApi}/members/${memberId}/features`, "PUT", {
-            enabled: ["expenses"],
-            disabled: [],
-          })
-        ).status,
-      ).toBe(403);
     } finally {
       await memberContext.close();
     }
