@@ -3,6 +3,7 @@ import { isValidISODate } from "../../../../shared/dates";
 import type { Expense, ExpenseStatus, Viewer } from "../../../../shared/types";
 import { recordAudit } from "../../../db/audit";
 import { db, type Executor } from "../../../db/connection";
+import { isUniqueViolation } from "../../../db/organizations";
 import { expenses, organizations, teamMembers } from "../../../db/schema";
 import { ReportError } from "../../../reports/common";
 import {
@@ -230,6 +231,9 @@ export async function createExpense(
   const name = await memberName(orgId, memberId);
   const fields = parseFields(form, viewer.organizationCurrencies);
   const id = form.id ?? `expense-${crypto.randomUUID()}`;
+  // Expense IDs may come from the client and are unique across organizations.
+  // Checked before the receipt upload; the insert's unique key covers races.
+  if (form.id && (await expenseIdTaken(form.id))) throw idInUse();
   const receipt = form.receipt
     ? await storeReceipt(orgId, id, form.receipt)
     : null;
@@ -261,8 +265,20 @@ export async function createExpense(
     return toExpense(row);
   } catch (error) {
     await removeObject(receipt?.receiptKey ?? null);
-    throw error;
+    throw isUniqueViolation(error) ? idInUse() : error;
   }
+}
+
+async function expenseIdTaken(id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: expenses.id })
+    .from(expenses)
+    .where(eq(expenses.id, id));
+  return Boolean(row);
+}
+
+function idInUse() {
+  return new RequestError(409, "This expense ID is already in use.");
 }
 
 export async function updateExpense(

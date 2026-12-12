@@ -6,13 +6,14 @@ import {
   listIntegrations,
 } from "../../../integrations/connections";
 import { access } from "../../plugins/access";
+import { oneOf } from "../../utils/schema";
 import { actorOf } from "../state/service";
 
 const manage = {
   admin: "manage integrations",
   feature: "projects",
 } as const;
-const provider = t.Object({ provider: t.UnionEnum(issueProviderValues) });
+const provider = t.Object({ provider: oneOf(issueProviderValues) });
 
 /** An organization's GitHub and Jira connections. */
 export const integrations = new Elysia({

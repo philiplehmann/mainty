@@ -218,6 +218,7 @@ export async function deleteJiraWorklog(
 export function jiraWebhookIssue(
   payload: unknown,
 ): { key: string; event: string; details: IssueDetails } | null {
+  if (!payload || typeof payload !== "object") return null;
   const body = payload as { webhookEvent?: unknown; issue?: JiraIssue };
   if (
     typeof body.webhookEvent !== "string" ||

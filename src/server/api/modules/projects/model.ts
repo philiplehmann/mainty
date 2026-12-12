@@ -1,6 +1,6 @@
 import { t } from "elysia";
 import { issueProviderValues } from "../../../../shared/types";
-import { id } from "../../utils/schema";
+import { id, oneOf } from "../../utils/schema";
 
 const issueReference = t.String({ maxLength: 500 });
 
@@ -15,7 +15,7 @@ export const ProjectModel = {
     logWork: t.Optional(t.Boolean()),
     issueSource: t.Union([
       t.Object({
-        provider: t.UnionEnum(issueProviderValues),
+        provider: oneOf(issueProviderValues),
         project: t.String({ minLength: 1, maxLength: 201 }),
         baseUrl: t.Union([t.String({ maxLength: 200 }), t.Null()]),
       }),

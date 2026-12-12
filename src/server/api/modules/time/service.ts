@@ -283,6 +283,13 @@ export async function createEntry(
     throw new RequestError(400, "Use the timer to track open-ended time.");
   validate(entry);
   await db.transaction(async (tx) => {
+    // Entry IDs come from the client and are unique across organizations.
+    const [taken] = await tx
+      .select({ id: timeEntries.id })
+      .from(timeEntries)
+      .where(eq(timeEntries.id, entry.id));
+    if (taken)
+      throw new RequestError(409, "This time entry ID is already in use.");
     await assertBooking(tx, orgId, entry);
     await assertNoOverlap(tx, entry);
     await tx.insert(timeEntries).values({ ...entry, organizationId: orgId });

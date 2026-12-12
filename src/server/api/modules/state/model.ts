@@ -6,6 +6,7 @@ import {
   id,
   intervalWeeks,
   isoDate,
+  oneOf,
   policySchema,
   weekdays,
 } from "../../utils/schema";
@@ -20,7 +21,7 @@ export const StateModel = {
       t.Object({
         ...memberFields,
         accountLinked: t.Boolean(),
-        role: t.Optional(t.UnionEnum(orgRoleValues)),
+        role: t.Optional(oneOf(orgRoleValues)),
       }),
       { maxItems: STATE_LIMITS.team },
     ),
@@ -67,7 +68,8 @@ export const StateModel = {
         completed: t.Optional(t.Boolean()),
         assigneeOverrideId: t.Optional(id),
       }),
-      { maxProperties: STATE_LIMITS.occurrences },
+      // Without this, keys that don't match the pattern pass unchecked.
+      { maxProperties: STATE_LIMITS.occurrences, additionalProperties: false },
     ),
   }),
 } as const;
