@@ -123,6 +123,16 @@ function assertCanChange(viewer: Viewer, row: Row): void {
     );
 }
 
+/** Owners may withdraw an expense until it is approved; administrators always. */
+function assertCanDelete(viewer: Viewer, row: Row): void {
+  if (!canSee(viewer, row)) throw new RequestError(404, "Expense not found.");
+  if (!viewer.isAdmin && !["pending", "rejected"].includes(row.status))
+    throw new RequestError(
+      403,
+      "Approved expenses can only be removed by an administrator.",
+    );
+}
+
 /** `currencies` are the organization's, plus the expense's current one when editing. */
 function parseFields(form: ExpenseForm, currencies: readonly string[]) {
   if (!isValidISODate(form.date))
@@ -387,11 +397,11 @@ export async function deleteExpense(
   id: string,
 ): Promise<void> {
   const existing = await findRow(orgId, id);
-  assertCanChange(viewer, existing);
+  assertCanDelete(viewer, existing);
   const name = await memberName(orgId, existing.memberId);
   const removed = await db.transaction(async (tx) => {
     const locked = await lockRow(tx, orgId, id);
-    assertCanChange(viewer, locked);
+    assertCanDelete(viewer, locked);
     await tx.delete(expenses).where(inOrg(orgId, id));
     await recordAudit(tx, orgId, actorOf(viewer), [
       {

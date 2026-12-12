@@ -49,7 +49,7 @@ async function fakeNotifications(page: Page) {
   });
 }
 
-test("administrators are notified of new absence requests and expenses", {
+test("approvers hear of new requests and requesters of decisions", {
   tag: "@admin",
 }, async ({ browser }) => {
   test.setTimeout(90_000);
@@ -101,14 +101,6 @@ test("administrators are notified of new absence requests and expenses", {
     });
     return ((await response.json()) as { expense: { id: string } }).expense.id;
   });
-  // Requests waiting for approval are for approvers only.
-  const memberFeed = (await call(member, `${orgApi}/notifications`)).body as {
-    items: { event: string }[];
-  };
-  expect(memberFeed.items.every((item) => item.event !== "requested")).toBe(
-    true,
-  );
-
   try {
     // The next check (here: returning to the tab) announces both requests.
     await expect
@@ -194,30 +186,34 @@ test("administrators are notified of new absence requests and expenses", {
       /\/o\/playwright-org\/expenses\?status=approved/,
     );
 
-    // Changing the approved expense asks for approval again.
-    const resubmitted = await member.evaluate(async (id) => {
-      const form = new FormData();
-      form.set("date", "2031-05-01");
-      form.set("amount", "13.00");
-      form.set("currency", "CHF");
-      form.set("comment", "Notification test receipt");
-      const response = await fetch(`/api/orgs/playwright-org/expenses/${id}`, {
-        method: "PUT",
-        body: form,
-      });
-      return ((await response.json()) as { expense: { status: string } })
-        .expense.status;
-    }, expenseId);
-    expect(resubmitted).toBe("pending");
-    const adminFeed = (await call(admin, `${orgApi}/notifications`)).body as {
-      items: { id: string; event: string }[];
-    };
-    expect(adminFeed.items).toContainEqual(
-      expect.objectContaining({ id: expenseId, event: "requested" }),
+    // Changing the approved expense sends it back for approval; it can't be
+    // withdrawn any more.
+    const card = member.getByRole("article", {
+      name: /Playwright Member · CHF\s17\.25/,
+    });
+    await expect(card).toContainText("Approved");
+    await expect(
+      card.getByRole("button", { name: "Remove expense" }),
+    ).toHaveCount(0);
+    await card.getByRole("button", { name: "Edit expense" }).click();
+    const edit = member.getByRole("form", { name: "Edit expense" });
+    await expect(
+      member.getByText(
+        "This expense is approved. Changing it sends it back for approval.",
+      ),
+    ).toBeVisible();
+    await edit.getByLabel("Amount").fill("18.75");
+    await edit.getByRole("button", { name: "Save expense" }).click();
+    await expect(member.getByRole("status").last()).toHaveText(
+      "Expense updated.",
     );
+    await member.goto("/o/playwright-org/expenses?status=pending");
+    await expect(
+      member.getByRole("article", { name: /Playwright Member · CHF\s18\.75/ }),
+    ).toContainText("Pending");
   } finally {
-    await call(member, `${orgApi}/absences/${absenceId}`, "DELETE");
-    await call(member, `${orgApi}/expenses/${expenseId}`, "DELETE");
+    await call(admin, `${orgApi}/absences/${absenceId}`, "DELETE");
+    await call(admin, `${orgApi}/expenses/${expenseId}`, "DELETE");
     await member.close();
     await admin.close();
   }

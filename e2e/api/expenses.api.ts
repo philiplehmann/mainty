@@ -667,24 +667,46 @@ test.describe("PUT /expenses/:expenseId", { tag: "@api" }, () => {
     expect((await findExpense(api, org, expense.id)).amountCents).toBe(1250);
   });
 
-  test("team members can't change approved or reimbursed expenses", async ({
+  test("team members can't change reimbursed expenses", async ({ api }) => {
+    const expense = await addExpense(api.member, org);
+    await reviewAs(api, org, expense.id, "approved");
+    await reviewAs(api, org, expense.id, "reimbursed");
+    await expectError(
+      await change(api.member, org, expense.id, expenseForm({ amount: "1" })),
+      403,
+      "Reimbursed expenses can only be changed by an administrator.",
+    );
+    expect(await findExpense(api, org, expense.id)).toMatchObject({
+      amountCents: 1250,
+      status: "reimbursed",
+    });
+  });
+
+  test("a team member's change to an approved expense asks for approval again", async ({
     api,
   }) => {
-    for (const status of ["approved", "reimbursed"]) {
-      const expense = await addExpense(api.member, org);
-      await reviewAs(api, org, expense.id, "approved");
-      if (status === "reimbursed")
-        await reviewAs(api, org, expense.id, "reimbursed");
-      await expectError(
-        await change(api.member, org, expense.id, expenseForm({ amount: "1" })),
-        403,
-        "Approved expenses can only be changed by an administrator.",
-      );
-      expect(await findExpense(api, org, expense.id)).toMatchObject({
-        amountCents: 1250,
-        status,
-      });
-    }
+    const expense = await addExpense(api.member, org);
+    await reviewAs(api, org, expense.id, "approved");
+    const { expense: updated } = await expectJson(
+      await change(api.member, org, expense.id, expenseForm({ amount: "20" })),
+    );
+    expect(updated).toMatchObject({
+      amountCents: 2000,
+      status: "pending",
+      reviewedBy: null,
+      reviewedAt: null,
+    });
+  });
+
+  test("saving an approved expense unchanged keeps the approval", async ({
+    api,
+  }) => {
+    const expense = await addExpense(api.member, org);
+    await reviewAs(api, org, expense.id, "approved");
+    const { expense: updated } = await expectJson(
+      await change(api.member, org, expense.id, expenseForm()),
+    );
+    expect(updated).toMatchObject({ amountCents: 1250, status: "approved" });
   });
 
   test("administrators change approved expenses without resetting them", async ({
@@ -1016,7 +1038,7 @@ test.describe("DELETE /expenses/:expenseId", { tag: "@api" }, () => {
       await expectError(
         await api.member.delete(org.path(`/expenses/${expense.id}`)),
         403,
-        "Approved expenses can only be changed by an administrator.",
+        "Approved expenses can only be removed by an administrator.",
       );
       expect(await findExpense(api, org, expense.id)).toMatchObject({
         status,
