@@ -79,7 +79,7 @@ export function DateRangePicker({
   const [anchor, setAnchor] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const days = monthGrid(month);
-  const preview =
+  const preview: [string, string] =
     anchor && hovered
       ? anchor <= hovered
         ? [anchor, hovered]

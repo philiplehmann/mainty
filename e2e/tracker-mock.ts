@@ -109,7 +109,7 @@ async function jira(request: Request, path: string): Promise<Response> {
   if (path === "/rest/api/3/myself") return json({ displayName: "Mock Jira" });
   if (path === "/rest/api/3/search/jql" && request.method === "POST") {
     const { jql } = (await request.json()) as { jql: string };
-    const keys = jql.match(/^key in \((.*)\)$/)?.[1].split(",");
+    const keys = jql.match(/^key in \((.*)\)$/)?.[1]?.split(",");
     const issues = [...state.jira].filter(([key, issue]) =>
       keys ? keys.includes(key) : issue.category !== "done",
     );
@@ -119,15 +119,16 @@ async function jira(request: Request, path: string): Promise<Response> {
   }
   const single = path.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/);
   if (single) {
-    const issue = state.jira.get(single[1]);
-    return issue ? json(jiraIssue(single[1], issue)) : json({}, 404);
+    const [, key = ""] = single;
+    const issue = state.jira.get(key);
+    return issue ? json(jiraIssue(key, issue)) : json({}, 404);
   }
   const worklog = path.match(
     /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/worklog(?:\/(\d+))?$/,
   );
   if (worklog) {
     if (state.failJira) return json({ errorMessages: ["Boom"] }, 500);
-    const [, issue, id] = worklog;
+    const [, issue = "", id] = worklog;
     if (request.method === "DELETE") {
       state.worklogs = state.worklogs.filter((entry) => entry.id !== id);
       return new Response(null, { status: 204 });

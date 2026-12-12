@@ -5,7 +5,7 @@ export const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
 
 function utcDate(value: string): Date {
-  const [year, month, day] = value.split("-").map(Number);
+  const [year = 0, month = 1, day = 1] = value.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day));
 }
 
@@ -41,13 +41,13 @@ export function compactISODate(value: string): string {
 
 /** The first day (YYYY-MM-01) of the month `months` after the YYYY-MM month. */
 export function addMonthsISO(month: string, months: number): string {
-  const [year, index] = month.split("-").map(Number);
+  const [year = 0, index = 1] = month.split("-").map(Number);
   return toISODate(new Date(Date.UTC(year, index - 1 + months, 1)));
 }
 
 /** The last day (YYYY-MM-DD) of the YYYY-MM month. */
 export function lastDayOfMonthISO(month: string): string {
-  const [year, index] = month.split("-").map(Number);
+  const [year = 0, index = 1] = month.split("-").map(Number);
   return toISODate(new Date(Date.UTC(year, index, 0)));
 }
 

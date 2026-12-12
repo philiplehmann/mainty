@@ -122,8 +122,9 @@ describe("entries", () => {
   });
 
   test("detect overlaps on the same date for the same person", () => {
+    const first = entry();
     const existing = [
-      entry(),
+      first,
       entry({ id: "open", startTime: "18:00", endTime: null }),
     ];
     const at = (startTime: string, endTime: string | null, overrides = {}) =>
@@ -137,7 +138,7 @@ describe("entries", () => {
     expect(at("11:59", "13:00")).toBe("e1");
     expect(at("19:00", "20:00")).toBe("open");
     expect(at("09:00", "10:00", { memberId: "linus" })).toBeUndefined();
-    expect(overlappingEntry(existing, existing[0], "e1")).toBeUndefined();
+    expect(overlappingEntry(existing, first, "e1")).toBeUndefined();
   });
 
   test("format as hours and minutes", () => {

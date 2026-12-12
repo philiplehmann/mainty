@@ -8,8 +8,6 @@ import {
   validSignature,
 } from "./secrets";
 
-process.env.INTEGRATION_SECRET ??= "unit-test-integration-secret-32-characters";
-
 async function sign(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -77,9 +75,12 @@ describe("jiraSiteAllowed", () => {
     expect(jiraSiteAllowed("http://acme.atlassian.net")).toBe(false);
     expect(jiraSiteAllowed("https://atlassian.net.evil.example")).toBe(false);
     expect(jiraSiteAllowed("https://169.254.169.254")).toBe(false);
-    process.env.JIRA_ALLOWED_HOSTS = "jira.internal.example";
-    expect(jiraSiteAllowed("https://jira.internal.example")).toBe(true);
-    delete process.env.JIRA_ALLOWED_HOSTS;
+    expect(jiraSiteAllowed("https://jira.internal.example")).toBe(false);
+    expect(
+      jiraSiteAllowed("https://jira.internal.example", [
+        "jira.internal.example",
+      ]),
+    ).toBe(true);
   });
 });
 

@@ -7,24 +7,19 @@ import { eq, sql } from "drizzle-orm";
 import { normalizeEmail } from "../shared/email";
 import { parseGroupsClaim } from "../shared/role-mapping";
 import { isAllowedDomain, isSsoEmail, readAuthConfig } from "./auth-config";
+import { config } from "./config";
 import { authPasskey, authSchema, authUser } from "./db/auth-schema";
 import { db } from "./db/connection";
 import { linkRosterEntries } from "./db/organizations";
 import { syncUserGroups } from "./db/role-mapping";
 import * as appSchema from "./db/schema";
+import { log } from "./logger";
 import { sendMail } from "./mail";
 import { passkeySecondFactor } from "./passkey-second-factor";
 
-if (
-  !process.env.BETTER_AUTH_SECRET ||
-  process.env.BETTER_AUTH_SECRET.length < 32
-) {
-  throw new Error("BETTER_AUTH_SECRET must contain at least 32 characters.");
-}
-
 export const authConfig = readAuthConfig(process.env);
 const { oidc, saml, smtp } = authConfig;
-const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+const baseURL = config.appUrl;
 
 /** The key both SSO protocols put the user's groups under in `userInfo`. */
 const GROUPS_FIELD = "idpGroups";
@@ -111,14 +106,14 @@ function ssoDomain(providerId: string): string | undefined {
 
 export const auth = betterAuth({
   baseURL,
-  secret: process.env.BETTER_AUTH_SECRET,
+  secret: config.authSecret,
   // Names come from the identity provider or sign-up. Self-service renames
   // would let anyone pose as a colleague in the audit log, and the app never
   // offers them. Email changes would bypass roster linking rules, and
   // accounts are only created through the app's own verified sign-up.
   disabledPaths: ["/update-user", "/change-email", "/sign-up/email"],
   // E2E runs sign in many times from one client; the shared bucket would throttle them.
-  rateLimit: { enabled: process.env.PLAYWRIGHT_TEST !== "1" },
+  rateLimit: { enabled: !config.playwrightTest },
   database: drizzleAdapter(db, {
     provider: "pg",
     schema: { ...appSchema, ...authSchema },
@@ -344,13 +339,8 @@ export const auth = betterAuth({
             profile: "preserve",
           };
         } catch (error) {
-          if (process.env.PLAYWRIGHT_TEST === "1") {
-            console.error(
-              "SSO user resolution detail:",
-              error instanceof Error
-                ? `${error.name}: ${error.message}\n${error.stack}`
-                : error,
-            );
+          if (config.playwrightTest) {
+            log.error("SSO user resolution failed", { error });
           }
           throw error;
         }

@@ -37,6 +37,7 @@ export async function getOrCreateFeedToken(memberId: string): Promise<string> {
     .select({ token: calendarFeeds.token })
     .from(calendarFeeds)
     .where(eq(calendarFeeds.memberId, memberId));
+  if (!created) throw new Error("The calendar feed token disappeared.");
   return created.token;
 }
 

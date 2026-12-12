@@ -204,6 +204,12 @@ function dailyTask(state: MaintenanceState) {
   return task;
 }
 
+function firstMember(state: MaintenanceState) {
+  const member = state.team[0];
+  if (!member) throw new Error("Fixture member is required.");
+  return member;
+}
+
 /** Ada owns every occurrence; Linus and then Grace are her backups. */
 function makeFixedState(): MaintenanceState {
   const state = makeState();
@@ -563,7 +569,7 @@ describe("buildPlan working schedules", () => {
 describe("buildPlan partial-day absences", () => {
   function withMorningOff(time: string | null, endTime = "12:00") {
     const state = makeFixedState();
-    state.team[0].schedule = hours("08:00", "17:00");
+    firstMember(state).schedule = hours("08:00", "17:00");
     dailyTask(state).time = time;
     state.absences.push({
       id: "morning",

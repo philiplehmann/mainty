@@ -494,7 +494,7 @@ test.describe("POST /api/webhooks/github/:id", { tag: "@api" }, () => {
         jiraHook.webhookPath.replace("/jira/", "/github/"),
         jiraHook.webhookSecret,
       ],
-    ])
+    ] as const)
       await expectError(
         await deliver(api, path, body, {
           "x-github-event": "ping",
@@ -851,7 +851,7 @@ test.describe("POST /api/webhooks/jira/:id", { tag: "@api" }, () => {
         githubHook.webhookPath.replace("/github/", "/jira/"),
         githubHook.webhookSecret,
       ],
-    ])
+    ] as const)
       await expectError(
         await deliver(api, path, body, {
           "x-hub-signature": sign(secret, body),

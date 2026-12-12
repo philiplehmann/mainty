@@ -120,7 +120,7 @@ export function fiscalYear(
   date: string,
   startMonth: number,
 ): { start: string; end: string } {
-  const [year, month] = date.split("-").map(Number);
+  const [year = 0, month = 1] = date.split("-").map(Number);
   const startYear = month >= startMonth ? year : year - 1;
   const start = `${startYear}-${String(startMonth).padStart(2, "0")}-01`;
   // The fiscal year ends with the month before the next one starts.
@@ -177,6 +177,8 @@ export function datev(
     throw new ReportError(
       `A DATEV batch holds one currency, but these expenses are in ${currencies.join(", ")}. Export each currency separately or convert them first.`,
     );
+  // `bookkeeping` throws when there are no lines, so there is one currency.
+  const [currency = ""] = currencies;
   const { from, to } = dateRange(report, [...lines, ...repayments]);
   const year = fiscalYear(from, settings.fiscalYearStartMonth);
   if (to > year.end)
@@ -210,7 +212,7 @@ export function datev(
     "1", // Buchungstyp: Finanzbuchhaltung
     "", // Rechnungslegungszweck
     "0", // Festschreibung: no
-    text(currencies[0], 3),
+    text(currency, 3),
   ];
   while (header.length < HEADER_FIELDS) header.push("");
 

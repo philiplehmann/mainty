@@ -12,9 +12,17 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { migrate } from "drizzle-orm/bun-sql/migrator";
 
+// Reads its two settings itself rather than from `config.ts`: the migration
+// container only gets DATABASE_URL, not the app's secrets.
 const databaseUrl =
   process.env.DATABASE_URL ??
-  "postgres://maintenance:maintenance@localhost:15432/maintenance";
+  (process.env.NODE_ENV === "production"
+    ? undefined
+    : "postgres://maintenance:maintenance@localhost:15432/maintenance");
+if (!databaseUrl) {
+  console.error("DATABASE_URL is required in production.");
+  process.exit(1);
+}
 const migrationsFolder =
   process.env.MIGRATIONS_FOLDER ??
   fileURLToPath(new URL("../../../drizzle", import.meta.url));

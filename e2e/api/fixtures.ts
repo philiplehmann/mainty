@@ -177,6 +177,15 @@ export async function expectJson<T = any>(
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/**
+ * The value, failing the test when it's missing, e.g. an index past the end
+ * of a list the test expected to be longer.
+ */
+export function present<T>(value: T | undefined, what = "value"): T {
+  if (value === undefined) throw new Error(`Expected a ${what}.`);
+  return value;
+}
+
 /** Asserts an error response: the status and, optionally, the message. */
 export async function expectError(
   response: APIResponse,

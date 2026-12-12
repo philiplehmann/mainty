@@ -24,9 +24,7 @@ export function balancesFor(
   const monthWorked = own
     .filter((entry) => entry.date >= monthStart && entry.date <= monthEnd)
     .reduce((total, entry) => total + entryMinutes(entry), 0);
-  const trackingSince = own.length
-    ? own.map((entry) => entry.date).sort()[0]
-    : null;
+  const trackingSince = own.map((entry) => entry.date).sort()[0] ?? null;
   const yesterday = addDaysISO(today, -1);
   if (!trackingSince)
     return {

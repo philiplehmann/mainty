@@ -95,6 +95,21 @@ while the database is unreachable the Pod leaves the Service without being
 restarted.
 Set image.tag to select a published application image; the default is appVersion.
 
+On shutdown the app reports not-ready, waits five seconds for the Service to
+drop the Pod, then lets open requests finish; `terminationGracePeriodSeconds`
+(default 30) leaves room for both. Set `metrics.enabled: true` to serve
+Prometheus metrics on `metrics.port` (default 9100). The port isn't part of the
+Service; the Pod gets `prometheus.io/*` annotations for scraping.
+
+Published images are signed with cosign (keyless, from the CI workflow) and
+carry SBOM and provenance attestations. Verify an image before deploying:
+
+```sh
+cosign verify philiplehmann/mainty:<tag> \
+  --certificate-identity-regexp '^https://github.com/philiplehmann/mainty/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 Each Pod runs the bundled migration command in an init container using the
 same image as the server. Failed migrations prevent the server from starting;
 Kubernetes retries the init container. The migration runner serializes concurrent

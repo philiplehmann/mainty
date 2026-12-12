@@ -388,6 +388,8 @@ export async function reviewExpense(
       })
       .where(inOrg(orgId, id))
       .returning();
+    // The expense was read in this transaction, so the update finds it.
+    if (!updated) throw new Error("The reviewed expense disappeared.");
     await recordAudit(tx, orgId, actorOf(viewer), [
       {
         action: `expense.${review.status}`,

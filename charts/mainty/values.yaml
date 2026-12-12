@@ -61,3 +61,15 @@ migrationResources: {}
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# Seconds Kubernetes waits after SIGTERM before killing the Pod. Covers the
+# app's shutdown delay (5s), its drain timeout (15s) and closing the
+# database pool (up to 5s).
+terminationGracePeriodSeconds: 30
+
+# Prometheus metrics (request counts and durations, memory, uptime) on a
+# separate container port that the Service doesn't expose. The Pod gets
+# prometheus.io/* annotations for annotation-based scraping.
+metrics:
+  enabled: false
+  port: 9100

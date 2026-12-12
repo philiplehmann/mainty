@@ -1,12 +1,13 @@
 import { resolve } from "node:path";
 import { staticPlugin } from "@elysiajs/static";
 import { Elysia } from "elysia";
-import { app } from "./api";
+import { app, markShuttingDown } from "./api";
 import { appOrigin } from "./api/utils/origin";
+import { config } from "./config";
+import { sqlClient } from "./db/connection";
 import { encryptWebhookSecrets } from "./integrations/connections";
-
-const apiPort = Number(process.env.API_PORT ?? process.env.PORT ?? 3001);
-const apiHost = process.env.API_HOST ?? "127.0.0.1";
+import { log } from "./logger";
+import { metricsText } from "./metrics";
 
 /**
  * The largest request body the server reads, a little above the largest upload
@@ -14,6 +15,13 @@ const apiHost = process.env.API_HOST ?? "127.0.0.1";
  * checks run, so without a cap anyone could make the server buffer far more.
  */
 const maxRequestBodySize = 11 * 1024 * 1024;
+
+/**
+ * How long shutdown waits for open requests before closing them. With the
+ * 5s shutdown delay and up to 5s to close the pool this stays within
+ * Kubernetes' default 30s grace period.
+ */
+const DRAIN_TIMEOUT_MS = 15_000;
 
 /**
  * Headers every production response carries unless a route set its own: the app
@@ -49,11 +57,12 @@ function withSecurityHeaders(response: Response): Response {
   return secured;
 }
 
-if (process.env.NODE_ENV === "production") {
+/** The production site: the API plus the built SPA from the same origin. */
+async function productionSite() {
   // The bundled server runs from another folder than this file (see the
   // Dockerfile), so the image sets CLIENT_DIR.
   const clientDir =
-    process.env.CLIENT_DIR ?? resolve(import.meta.dir, "../../dist/client");
+    config.clientDir ?? resolve(import.meta.dir, "../../dist/client");
   const site = new Elysia()
     .all("/api", ({ request }) => app.fetch(request))
     .all("/api/*", ({ request }) => app.fetch(request))
@@ -74,21 +83,84 @@ if (process.env.NODE_ENV === "production") {
       }
       return Bun.file(resolve(clientDir, "index.html"));
     });
-  Bun.serve({
-    port: apiPort,
-    hostname: process.env.HOST ?? "0.0.0.0",
-    maxRequestBodySize,
-    fetch: async (request) => withSecurityHeaders(await site.handle(request)),
-  });
-} else {
-  app.listen({ port: apiPort, hostname: apiHost, maxRequestBodySize });
+  return async (request: Request) =>
+    withSecurityHeaders(await site.handle(request));
 }
 
+const server = Bun.serve({
+  port: config.port,
+  hostname: config.host,
+  maxRequestBodySize,
+  fetch: config.production ? await productionSite() : app.fetch,
+});
+
+const metricsServer =
+  config.metricsPort === null
+    ? null
+    : Bun.serve({
+        port: config.metricsPort,
+        hostname: config.host,
+        fetch: (request) =>
+          new URL(request.url).pathname === "/metrics"
+            ? new Response(metricsText(), {
+                headers: {
+                  "content-type": "text/plain; version=0.0.4; charset=utf-8",
+                },
+              })
+            : new Response("Not found", { status: 404 }),
+      });
+
+log.info("Maintenance API listening", {
+  url: server.url.href,
+  metrics: metricsServer?.url.href,
+});
+
+// In the background, so a slow database doesn't hold up /health. Each row is a
+// compare-and-set, so replicas starting together can't encrypt a secret twice.
 encryptWebhookSecrets().then(
   (count) => {
-    if (count > 0) console.info(`Encrypted ${count} webhook secrets.`);
+    if (count > 0) log.info("Encrypted webhook secrets", { count });
   },
-  (error) => console.error("Encrypting webhook secrets failed:", error),
+  (error: unknown) => log.error("Encrypting webhook secrets failed", { error }),
 );
 
-console.info(`Maintenance API running at http://${apiHost}:${apiPort}`);
+let stopping = false;
+
+/**
+ * Graceful shutdown on SIGTERM (Kubernetes, Docker) and SIGINT (Ctrl-C):
+ * report not-ready, give the load balancer `shutdownDelayMs` to stop routing
+ * here, let open requests finish, then close the database pool. A second
+ * signal exits at once.
+ */
+async function shutdown(signal: string): Promise<void> {
+  if (stopping) {
+    // A second Ctrl-C (or signal) doesn't wait for the drain.
+    log.warn("Forced exit", { signal });
+    process.exit(1);
+  }
+  stopping = true;
+  log.info("Shutting down", { signal });
+  markShuttingDown();
+  await Bun.sleep(config.shutdownDelayMs);
+  const drained = server.stop();
+  const timedOut = await Promise.race([
+    drained.then(() => false),
+    Bun.sleep(DRAIN_TIMEOUT_MS).then(() => true),
+  ]);
+  if (timedOut) {
+    log.warn("Closing requests still open after the drain timeout");
+    await server.stop(true);
+  }
+  await metricsServer?.stop(true);
+  await sqlClient.close({ timeout: 5 });
+  log.info("Shut down");
+  process.exit(0);
+}
+
+for (const signal of ["SIGTERM", "SIGINT"] as const)
+  process.on(signal, () => {
+    shutdown(signal).catch((error: unknown) => {
+      log.error("Shutdown failed", { error });
+      process.exit(1);
+    });
+  });

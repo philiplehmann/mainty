@@ -8,6 +8,7 @@
  */
 import { normalizeEmail } from "../shared/email";
 import { sniffFileType } from "./files";
+import { log } from "./logger";
 import { optionalServiceUrl } from "./service-url";
 
 const DEFAULT_URL = "https://gravatar.com/avatar";
@@ -69,7 +70,7 @@ async function download(
       ? { image: { bytes, type }, failed: false }
       : { image: null, failed: true };
   } catch (error) {
-    console.error("Unable to load a Gravatar", error);
+    log.warn("Unable to load a Gravatar", { error });
     return { image: null, failed: true };
   }
 }

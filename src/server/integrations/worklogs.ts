@@ -3,6 +3,7 @@ import { toClock } from "../../shared/dates";
 import { entryMinutes } from "../../shared/timesheet";
 import { db } from "../db/connection";
 import { projects, projectTasks, teamMembers, timeEntries } from "../db/schema";
+import { log } from "../logger";
 import {
   type Connection,
   jiraCredentials,
@@ -158,7 +159,11 @@ export async function removeWorklog(
     issueKey,
     worklogId,
   ).catch((error: unknown) => {
-    console.warn("Unable to delete Jira worklog", issueKey, worklogId, error);
+    log.warn("Unable to delete Jira worklog", {
+      issueKey,
+      worklogId,
+      error,
+    });
   });
 }
 

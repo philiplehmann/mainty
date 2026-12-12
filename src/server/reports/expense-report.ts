@@ -211,24 +211,43 @@ interface Column {
   align?: "right";
 }
 
+/** A column with its left edge on the page. */
+interface PlacedColumn extends Column {
+  x: number;
+}
+
+/** Lays the columns out left to right from the margin. */
+function place(columns: Column[]): PlacedColumn[] {
+  let x = MARGIN;
+  return columns.map((column) => {
+    const placed = { ...column, x };
+    x += column.width;
+    return placed;
+  });
+}
+
 function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
-  const tableColumns: Column[] = [
+  const memberColumn: Column = { label: "Member", width: 120 };
+  // The description takes whatever width the other columns leave.
+  const descriptionColumn: Column = { label: "Description", width: 0 };
+  const columns: Column[] = [
     { label: "Date", width: 62 },
-    { label: "Member", width: 120 },
-    { label: "Description", width: 0 },
+    memberColumn,
+    descriptionColumn,
     { label: "Status", width: 70 },
     { label: "Receipt", width: 50 },
     { label: "Amount", width: 84, align: "right" },
     { label: "Currency", width: 50 },
   ];
-  tableColumns[2].width =
-    CONTENT - tableColumns.reduce((sum, column) => sum + column.width, 0);
-  const xs: number[] = [];
-  tableColumns.reduce((x, column) => {
-    xs.push(x);
-    return x + column.width;
-  }, MARGIN);
+  descriptionColumn.width =
+    CONTENT - columns.reduce((sum, column) => sum + column.width, 0);
+  const tableColumns = place(columns);
+  const descriptionX =
+    tableColumns.find((column) => column.label === descriptionColumn.label)
+      ?.x ?? MARGIN;
   const PAD = 4;
+  const cellX = (column: PlacedColumn) =>
+    column.align === "right" ? column.x + column.width - PAD : column.x + PAD;
 
   const pages: Page[] = [];
   let page!: Page;
@@ -238,7 +257,7 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
     page.texts.push(item);
   }
 
-  function header(columnsToDraw: Column[], positions: number[]) {
+  function header(columnsToDraw: PlacedColumn[]) {
     page.rects.push({
       x: MARGIN,
       y,
@@ -246,19 +265,16 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
       height: 18,
       gray: 0.93,
     });
-    columnsToDraw.forEach((column, i) => {
+    for (const column of columnsToDraw) {
       text({
-        x:
-          column.align === "right"
-            ? positions[i] + column.width - PAD
-            : positions[i] + PAD,
+        x: cellX(column),
         y: y + 12.5,
         text: column.label,
         size: 8.5,
         bold: true,
         align: column.align,
       });
-    });
+    }
     y += 18;
   }
 
@@ -294,7 +310,7 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
       text({ x: MARGIN, y, text: filters, size: 9, gray: 0.3 });
       y += 18;
     } else y += 4;
-    if (withTableHeader) header(tableColumns, xs);
+    if (withTableHeader) header(tableColumns);
   }
 
   newPage(true);
@@ -312,7 +328,7 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
   for (const line of report.lines) {
     const description = wrap(
       line.comment,
-      tableColumns[2].width - 2 * PAD,
+      descriptionColumn.width - 2 * PAD,
       BODY,
       false,
       3,
@@ -320,7 +336,7 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
     const note = line.reviewNote
       ? wrap(
           `Note: ${line.reviewNote}`,
-          tableColumns[2].width - 2 * PAD,
+          descriptionColumn.width - 2 * PAD,
           8,
           false,
           2,
@@ -331,18 +347,18 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
     const baseline = y + 12;
     const cells = [
       line.date,
-      fit(line.member, tableColumns[1].width - 2 * PAD, BODY),
+      fit(line.member, memberColumn.width - 2 * PAD, BODY),
       null,
       statusLabels[line.status],
       line.receipt ? "Yes" : "No",
       formatCents(line.amountCents),
       line.currency,
     ];
-    cells.forEach((cell, i) => {
-      if (cell === null) return;
-      const column = tableColumns[i];
+    tableColumns.forEach((column, i) => {
+      const cell = cells[i];
+      if (cell == null) return;
       text({
-        x: column.align === "right" ? xs[i] + column.width - PAD : xs[i] + PAD,
+        x: cellX(column),
         y: baseline,
         text: cell,
         size: BODY,
@@ -352,7 +368,7 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
     });
     description.forEach((part, i) => {
       text({
-        x: xs[2] + PAD,
+        x: descriptionX + PAD,
         y: baseline + i * LEADING,
         text: part,
         size: BODY,
@@ -360,7 +376,7 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
     });
     note.forEach((part, i) => {
       text({
-        x: xs[2] + PAD,
+        x: descriptionX + PAD,
         y: baseline + (description.length + i) * LEADING,
         text: part,
         size: 8,
@@ -380,7 +396,7 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
   // Totals per currency.
   const totals = currencyTotals(report.lines);
   if (totals.length) {
-    const summaryColumns: Column[] = [
+    const summaryColumns = place([
       { label: "Currency", width: 70 },
       ...expenseStatusValues.map((status) => ({
         label: statusLabels[status],
@@ -388,18 +404,13 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
         align: "right" as const,
       })),
       { label: "Total (excl. rejected)", width: 140, align: "right" },
-    ];
-    const summaryXs: number[] = [];
-    summaryColumns.reduce((x, column) => {
-      summaryXs.push(x);
-      return x + column.width;
-    }, MARGIN);
+    ]);
     const needed = 26 + 18 + totals.length * 16;
     if (y + needed > BOTTOM) newPage(false);
     y += 22;
     text({ x: MARGIN, y, text: "Totals", size: 11, bold: true });
     y += 8;
-    header(summaryColumns, summaryXs);
+    header(summaryColumns);
     for (const total of totals) {
       const values = [
         total.currency,
@@ -408,13 +419,11 @@ function toPdf(report: ExpenseReport): Uint8Array<ArrayBuffer> {
         ),
         formatCents(total.claimed),
       ];
-      values.forEach((value, i) => {
-        const column = summaryColumns[i];
+      summaryColumns.forEach((column, i) => {
+        const value = values[i];
+        if (value === undefined) return;
         text({
-          x:
-            column.align === "right"
-              ? summaryXs[i] + column.width - PAD
-              : summaryXs[i] + PAD,
+          x: cellX(column),
           y: y + 12,
           text: value,
           size: BODY,

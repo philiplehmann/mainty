@@ -11,8 +11,17 @@ spec:
     metadata:
       labels:
         {{- include "mainty.selectorLabels" . | nindent 8 }}
+      {{- if .Values.metrics.enabled }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.metrics.port | quote }}
+        prometheus.io/path: /metrics
+      {{- end }}
     spec:
       automountServiceAccountToken: false
+      # On SIGTERM the app reports not-ready, waits SHUTDOWN_DELAY_MS (5s) for
+      # the Service to drop it, then lets open requests finish (up to 15s).
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -47,6 +56,10 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+            {{- end }}
           {{- with .Values.existingSecret }}
           envFrom:
             - secretRef:
@@ -62,6 +75,10 @@ spec:
               value: "3000"
             - name: HOST
               value: "0.0.0.0"
+            {{- if .Values.metrics.enabled }}
+            - name: METRICS_PORT
+              value: {{ .Values.metrics.port | quote }}
+            {{- end }}
           startupProbe:
             httpGet:
               path: /health

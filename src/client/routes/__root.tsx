@@ -2,10 +2,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
+  type ErrorComponentProps,
   HeadContent,
   Outlet,
 } from "@tanstack/react-router";
-import { CenteredCard, Hint, TextLink } from "../components/ui";
+import { CenteredCard, FormError, Hint, TextLink } from "../components/ui";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   {
@@ -29,6 +30,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         </QueryClientProvider>
       </>
     ),
+    // Routes without their own error page fall back to this one instead of
+    // the router's bare default.
+    errorComponent: AppError,
     notFoundComponent: () => (
       <CenteredCard title="Page not found">
         <Hint>That page isn’t part of the maintenance planner.</Hint>
@@ -37,3 +41,21 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     ),
   },
 );
+
+function AppError({ error, reset }: ErrorComponentProps) {
+  return (
+    <CenteredCard title="Something went wrong">
+      <FormError testId="app-error">
+        {(error instanceof Error && error.message) ||
+          "The page couldn’t be shown."}
+      </FormError>
+      <Hint>
+        Try again, or{" "}
+        <TextLink to="/" onClick={reset}>
+          return to the planner
+        </TextLink>
+        .
+      </Hint>
+    </CenteredCard>
+  );
+}

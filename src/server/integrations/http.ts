@@ -1,3 +1,5 @@
+import { config } from "../config";
+
 const TIMEOUT_MS = 8_000;
 
 /** A tracker answered with an error, or couldn't be reached. */
@@ -15,10 +17,9 @@ export class TrackerError extends Error {
  * (`e2e/tracker-mock.ts`), keeping the original host in the path.
  */
 function routed(url: string): string {
-  const override =
-    process.env.PLAYWRIGHT_TEST === "1"
-      ? process.env.TRACKER_API_OVERRIDE
-      : undefined;
+  const override = config.playwrightTest
+    ? config.trackerApiOverride
+    : undefined;
   if (!override) return url;
   const target = new URL(url);
   return `${override}/${target.host}${target.pathname}${target.search}`;

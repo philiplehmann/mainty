@@ -79,33 +79,34 @@ export function parseIssueReference(
     /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/(?:issues|pull)\/(\d+)(?:[/?#]\S*)?$/,
   );
   if (githubUrl) {
-    const repository = githubRepository(githubUrl[1], githubUrl[2]);
-    return repository ? githubIssue(repository, githubUrl[3]) : null;
+    const [, owner = "", name = "", number = ""] = githubUrl;
+    const repository = githubRepository(owner, name);
+    return repository ? githubIssue(repository, number) : null;
   }
   const jiraUrl = value.match(
     /^(https:\/\/[^/\s?#]+)(?:\/[^\s?#]*)?\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:[/?#]\S*)?$/,
   );
   if (jiraUrl) {
-    const base = jiraUrl[1].toLowerCase();
-    return origin.test(base)
-      ? jiraIssueLink(base, jiraUrl[2].toUpperCase())
-      : null;
+    const [, url = "", key = ""] = jiraUrl;
+    const base = url.toLowerCase();
+    return origin.test(base) ? jiraIssueLink(base, key.toUpperCase()) : null;
   }
   const qualified = value.match(/^([^/\s#]+)\/([^/\s#]+)#(\d+)$/);
   if (qualified) {
-    const repository = githubRepository(qualified[1], qualified[2]);
-    return repository ? githubIssue(repository, qualified[3]) : null;
+    const [, owner = "", name = "", number = ""] = qualified;
+    const repository = githubRepository(owner, name);
+    return repository ? githubIssue(repository, number) : null;
   }
   if (!source) return null;
 
   if (source.provider === "github") {
-    const number = value.match(/^#?(\d+)$/);
-    return number ? githubIssue(source.project, number[1]) : null;
+    const digits = value.match(/^#?(\d+)$/)?.[1];
+    return digits ? githubIssue(source.project, digits) : null;
   }
   if (!source.baseUrl) return null;
-  const number = value.match(/^#?(\d+)$/);
-  if (number && /^[1-9]\d{0,9}$/.test(number[1]))
-    return jiraIssueLink(source.baseUrl, `${source.project}-${number[1]}`);
+  const digits = value.match(/^#?(\d+)$/)?.[1];
+  if (digits && /^[1-9]\d{0,9}$/.test(digits))
+    return jiraIssueLink(source.baseUrl, `${source.project}-${digits}`);
   const key = value.toUpperCase();
   return JIRA_ISSUE_KEY.test(key) ? jiraIssueLink(source.baseUrl, key) : null;
 }

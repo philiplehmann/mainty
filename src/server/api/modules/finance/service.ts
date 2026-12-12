@@ -309,7 +309,7 @@ export async function deletePaymentDetails(
 ): Promise<void> {
   const name = await memberName(orgId, memberId);
   await db.transaction(async (tx) => {
-    const removed = await tx
+    const [removed] = await tx
       .delete(memberPaymentDetails)
       .where(
         and(
@@ -318,14 +318,14 @@ export async function deletePaymentDetails(
         ),
       )
       .returning();
-    if (removed.length)
+    if (removed)
       await recordAudit(tx, orgId, actorOf(viewer), [
         {
           action: "member.payment_details_removed",
           entityType: "member",
           entityId: memberId,
           summary: `Removed the bank details of ${name}`,
-          changes: { before: forAudit(toDetails(removed[0])) },
+          changes: { before: forAudit(toDetails(removed)) },
         },
       ]);
   });

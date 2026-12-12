@@ -96,8 +96,11 @@ Environment variables:
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection URL |
-| `BETTER_AUTH_URL` | Public application origin and auth callback base |
+| `DATABASE_URL` | PostgreSQL connection URL (required in production) |
+| `DATABASE_POOL_MAX` | Optional: most database connections per process (default `10`) |
+| `DATABASE_IDLE_TIMEOUT_SECONDS` | Optional: seconds before an idle connection closes (default `30`) |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | Optional: longest a single SQL statement may run (default `30000`) |
+| `BETTER_AUTH_URL` | Public application origin and auth callback base (required in production) |
 | `BETTER_AUTH_SECRET` | Random Better Auth secret (at least 32 characters) |
 | `OIDC_ISSUER` | OIDC: issuer URL with discovery at `/.well-known/openid-configuration` |
 | `OIDC_DOMAIN` | OIDC: email domain accepted for sign-in |
@@ -119,6 +122,8 @@ Environment variables:
 | `AUTH_ALLOWED_DOMAINS` | Optional comma-separated email domains that may create an account with a password or a social login (default: any) |
 | `INTEGRATION_SECRET` | Key (at least 32 characters) for encrypting GitHub and Jira tokens and webhook secrets. Required in production; elsewhere it defaults to `BETTER_AUTH_SECRET`. Installations that ran without it can set it to their `BETTER_AUTH_SECRET` to keep existing connections |
 | `JIRA_ALLOWED_HOSTS` | Optional comma-separated Jira hosts besides `*.atlassian.net` |
+| `METRICS_PORT` | Optional: port of a separate listener serving Prometheus metrics at `/metrics` (default: off) |
+| `SHUTDOWN_DELAY_MS` | Optional: how long a stopping process keeps serving while `/ready` answers 503 (default `5000` in production, `0` otherwise) |
 | `OIDC_GROUPS_CLAIM` | OIDC, optional: ID token or userinfo claim that lists the user's groups (default `groups`); see [Roles from identity provider groups](#roles-from-identity-provider-groups) |
 
 ## Authorization
@@ -364,7 +369,7 @@ Pages are TanStack Router file routes in `src/client/routes/` (`routeTree.gen.ts
 - `bun run db:push` — apply the app and Better Auth/SSO schemas to PostgreSQL.
 - `bun run db:generate` — generate Drizzle migrations from app and auth schemas.
 - `bun run db:migrate` — apply the migrations in `drizzle/` (the image runs the bundled copy with `bun server/db/migrate.js`).
-- `bun run test` — run scheduler tests.
+- `bun run test` — run the unit tests, including React component tests (`*.test.tsx`) with Testing Library on a happy-dom DOM, preloaded from `src/client/test/` via `bunfig.toml`.
 - `bun run test:e2e` — build and start the production app image with an isolated PostgreSQL + Keycloak Compose stack, apply migrations, run the Playwright tests against the image, then tear the stack down. Three projects run:
   - `chromium` (`e2e/*.pw.ts`): browser tests of the UI, mostly happy paths, tagged `@owner`, `@admin` or `@member`.
   - `api` (`e2e/api/*.api.ts`, tagged `@api`): every API route with its successes and error responses (401, 403, 404, 409, 422, …). Each spec creates its own organization through the API; the browser only signs the Keycloak accounts in.
@@ -399,6 +404,12 @@ Locally, Vite and Elysia run as separate processes for HMR and API service. In t
 ## Operational checks
 
 `GET /health` checks process liveness. `GET /ready` checks PostgreSQL and returns 503 when unavailable; use it for deployment readiness. File storage is optional and does not gate readiness. API responses include `x-request-id`; request logs include that identifier, method, path, status and duration without query strings or bodies.
+
+The server reads its settings once at start-up (`src/server/config.ts`) and refuses to start with every problem listed when one is missing or malformed; production has no development fallbacks for `DATABASE_URL` or `BETTER_AUTH_URL`.
+
+Logs are JSON, one object per line, with `level`, `time` and `msg`; errors carry their name, message, stack and cause. Set `METRICS_PORT` to serve Prometheus metrics (requests by method, route and status, request durations, memory and uptime) at `/metrics` on that port, apart from the public one.
+
+On `SIGTERM` or `SIGINT` the server answers `/ready` with 503, waits `SHUTDOWN_DELAY_MS` for the load balancer to stop routing to it, lets open requests finish (up to 15 seconds) and closes the database pool.
 
 ## Kubernetes
 

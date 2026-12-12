@@ -259,9 +259,10 @@ function absence(overrides: Partial<Absence> = {}): Absence {
 }
 
 /** Mon–Fri 08:00–12:00 and 13:00–17:00: an 8-hour day. */
+const morningHours = rule({ id: "am", startTime: "08:00", endTime: "12:00" });
 const officeHours: WorkSchedule = {
   rules: [
-    rule({ id: "am", startTime: "08:00", endTime: "12:00" }),
+    morningHours,
     rule({ id: "pm", startTime: "13:00", endTime: "17:00" }),
   ],
   exceptions: [],
@@ -296,7 +297,7 @@ describe("absentAt", () => {
   test("without a time, a partial absence blocks only when no working time is left", () => {
     expect(absentAt(morning, officeHours, "2026-10-06", null)).toBe(false);
     const afternoonOnly: WorkSchedule = {
-      rules: [officeHours.rules[0]],
+      rules: [morningHours],
       exceptions: [],
     };
     expect(absentAt(morning, afternoonOnly, "2026-10-06", null)).toBe(true);
