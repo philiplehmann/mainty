@@ -21,8 +21,10 @@ type OrgPath =
   | "/o/$slug/teams"
   | "/o/$slug/absences"
   | "/o/$slug/time"
+  | "/o/$slug/projects"
   | "/o/$slug/expenses"
   | "/o/$slug/audit"
+  | "/o/$slug/integrations"
   | "/o/$slug/settings";
 
 function NavLink({
@@ -106,11 +108,17 @@ export function Shell() {
           </NavSection>
           <NavSection title="Records">
             <NavLink to="/o/$slug/time" icon="timer" label="Time tracking" />
+            <NavLink to="/o/$slug/projects" icon="spark" label="Projects" />
             <NavLink to="/o/$slug/expenses" icon="receipt" label="Expenses" />
           </NavSection>
           {viewer.isAdmin && (
             <NavSection title="Administration">
               <NavLink to="/o/$slug/audit" icon="history" label="Audit log" />
+              <NavLink
+                to="/o/$slug/integrations"
+                icon="link"
+                label="Integrations"
+              />
               <NavLink
                 to="/o/$slug/settings"
                 icon="settings"

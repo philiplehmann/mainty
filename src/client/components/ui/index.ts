@@ -7,7 +7,7 @@
  * - Forms: FormGrid, Field, FieldGroup, Input, Select, Textarea, Checkbox,
  *   ChipCheckbox, Radio, CheckboxList, FileInput, FieldWithAction,
  *   PrefixedInput, StaticValue, FormActions, FormError, Hint; Modal.
- * - Actions: Button, IconButton, ButtonGroup, TextLink.
+ * - Actions: Button, IconButton, ButtonGroup, TextLink, ExternalLink.
  * - Status: Badge, CountBadge, Notice, Toast, Avatar.
  * - Conversations: MessageList, MessageBubble.
  * - Calendars: PeriodSwitcher, CalendarGrid.
@@ -73,6 +73,7 @@ export { MessageBubble, MessageList } from "./messages";
 export {
   Breadcrumbs,
   CardLink,
+  ExternalLink,
   FilterTabs,
   NavItem,
   TabLink,

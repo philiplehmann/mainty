@@ -3,7 +3,11 @@ import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
 import { addDaysISO } from "../../shared/dates";
 import { entryMinutes, formatMinutes } from "../../shared/timesheet";
-import type { MaintenanceState, TimeEntry } from "../../shared/types";
+import type {
+  MaintenanceState,
+  ProjectCatalog,
+  TimeEntry,
+} from "../../shared/types";
 import {
   Badge,
   Button,
@@ -11,6 +15,7 @@ import {
   CardHeader,
   Cell,
   EmptyState,
+  ExternalLink,
   Field,
   FormActions,
   FormGrid,
@@ -38,6 +43,8 @@ import {
   stopTimer,
 } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
+import { useProjects } from "../lib/use-projects";
+import { providerLabels } from "../org/format";
 import { errorMessage, localNow, nameOf, type ViewProps } from "./shared";
 
 type Member = MaintenanceState["team"][number];
@@ -65,9 +72,99 @@ function balanceTone(
   return minutes > 0 ? "positive" : "negative";
 }
 
+type Booking = Pick<TimeEntry, "projectId" | "taskId">;
+
+const noBooking: Booking = { projectId: null, taskId: null };
+
+/** The project and task of an entry, with its issue link. */
+function bookingOf(catalog: ProjectCatalog | undefined, entry: Booking) {
+  const project = catalog?.projects.find((item) => item.id === entry.projectId);
+  const task = catalog?.tasks.find((item) => item.id === entry.taskId);
+  return { project, task };
+}
+
+/**
+ * Project and task pickers. Archived projects and done tasks are offered only
+ * when `keep` (the entry being edited) already uses them.
+ */
+function BookingSelects({
+  catalog,
+  value,
+  keep = noBooking,
+  labelled,
+  onChange,
+}: {
+  catalog: ProjectCatalog;
+  value: Booking;
+  keep?: Booking;
+  /** Show field labels (in forms) instead of placeholders (in the timer bar). */
+  labelled: boolean;
+  onChange: (value: Booking) => void;
+}) {
+  const projects = catalog.projects.filter(
+    (project) => !project.archived || project.id === keep.projectId,
+  );
+  const tasks = catalog.tasks.filter(
+    (task) =>
+      task.projectId === value.projectId &&
+      (!task.done || task.id === keep.taskId),
+  );
+  const projectSelect = (
+    <Select
+      size={labelled ? "md" : "sm"}
+      aria-label={labelled ? undefined : "Project"}
+      value={value.projectId ?? ""}
+      onChange={(event) =>
+        onChange({ projectId: event.currentTarget.value || null, taskId: null })
+      }
+    >
+      <option value="">{labelled ? "No project" : "Project…"}</option>
+      {projects.map((project) => (
+        <option key={project.id} value={project.id}>
+          {project.name}
+          {project.client ? ` · ${project.client}` : ""}
+        </option>
+      ))}
+    </Select>
+  );
+  const taskSelect = (
+    <Select
+      size={labelled ? "md" : "sm"}
+      aria-label={labelled ? undefined : "Task"}
+      disabled={!value.projectId || !tasks.length}
+      value={value.taskId ?? ""}
+      onChange={(event) =>
+        onChange({ ...value, taskId: event.currentTarget.value || null })
+      }
+    >
+      <option value="">{labelled ? "No task" : "Task…"}</option>
+      {tasks.map((task) => (
+        <option key={task.id} value={task.id}>
+          {task.issue ? `${task.issue.key} · ` : ""}
+          {task.name}
+        </option>
+      ))}
+    </Select>
+  );
+  if (!labelled)
+    return (
+      <>
+        <span className="min-w-[140px] flex-1 basis-36">{projectSelect}</span>
+        <span className="min-w-[140px] flex-1 basis-36">{taskSelect}</span>
+      </>
+    );
+  return (
+    <>
+      <Field label="Project">{projectSelect}</Field>
+      <Field label="Task">{taskSelect}</Field>
+    </>
+  );
+}
+
 function EntryEditor({
   entry,
   members,
+  catalog,
   canChooseMember,
   saving,
   onCancel,
@@ -75,12 +172,17 @@ function EntryEditor({
 }: {
   entry: TimeEntry;
   members: Member[];
+  catalog: ProjectCatalog | undefined;
   canChooseMember: boolean;
   saving: boolean;
   onCancel: () => void;
   onSave: (entry: TimeEntry) => void;
 }) {
   const running = entry.endTime === null && entry.startTime !== "";
+  const [booking, setBooking] = useState<Booking>({
+    projectId: entry.projectId,
+    taskId: entry.taskId,
+  });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -91,6 +193,7 @@ function EntryEditor({
       startTime: String(data.get("startTime")),
       endTime: running ? null : String(data.get("endTime")),
       comment: String(data.get("comment") ?? "").trim(),
+      ...booking,
     });
   }
   return (
@@ -138,6 +241,15 @@ function EntryEditor({
               />
             </Field>
           )}
+          {catalog && catalog.projects.length > 0 && (
+            <BookingSelects
+              catalog={catalog}
+              value={booking}
+              keep={entry}
+              labelled
+              onChange={setBooking}
+            />
+          )}
           <Field label="What was done (optional)" wide>
             <Textarea
               name="comment"
@@ -155,6 +267,88 @@ function EntryEditor({
         </FormGrid>
       </form>
     </Modal>
+  );
+}
+
+/** "Project · Task" with a link to the task's issue. */
+function BookingLine({
+  catalog,
+  entry,
+}: {
+  catalog: ProjectCatalog | undefined;
+  entry: Booking;
+}) {
+  const { project, task } = bookingOf(catalog, entry);
+  if (!project) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <Badge tone="blue">{project.name}</Badge>
+      {task && <span className="text-slate-700">{task.name}</span>}
+      {task?.issue && (
+        <ExternalLink
+          href={task.issue.url}
+          label={`Open ${task.issue.key} in ${providerLabels[task.issue.provider]}`}
+        >
+          {task.issue.key}
+        </ExternalLink>
+      )}
+    </span>
+  );
+}
+
+/** Finished time of the month by project and task. */
+function ProjectSummary({
+  catalog,
+  entries,
+}: {
+  catalog: ProjectCatalog | undefined;
+  entries: TimeEntry[];
+}) {
+  const totals = new Map<string, number>();
+  for (const entry of entries) {
+    if (!entry.endTime) continue;
+    const key = `${entry.projectId ?? ""}|${entry.taskId ?? ""}`;
+    totals.set(key, (totals.get(key) ?? 0) + entryMinutes(entry));
+  }
+  const rows = [...totals]
+    .map(([key, minutes]) => {
+      const [projectId, taskId] = key.split("|");
+      const { project, task } = bookingOf(catalog, {
+        projectId: projectId || null,
+        taskId: taskId || null,
+      });
+      return { key, project, task, minutes };
+    })
+    .sort(
+      (left, right) =>
+        (left.project?.name ?? "\uffff").localeCompare(
+          right.project?.name ?? "\uffff",
+        ) || right.minutes - left.minutes,
+    );
+  return (
+    <Panel
+      title="By project"
+      subtitle="Finished time this month, per project and task."
+    >
+      <Table minWidth={420} headers={["Project", "Task", "Issue", "Hours"]}>
+        {rows.map((row) => (
+          <Row key={row.key}>
+            <Cell strong>{row.project?.name ?? "No project"}</Cell>
+            <Cell tone="muted">{row.task?.name ?? "–"}</Cell>
+            <Cell>
+              {row.task?.issue ? (
+                <ExternalLink href={row.task.issue.url}>
+                  {row.task.issue.key}
+                </ExternalLink>
+              ) : (
+                "–"
+              )}
+            </Cell>
+            <Cell>{formatMinutes(row.minutes)} h</Cell>
+          </Row>
+        ))}
+      </Table>
+    </Panel>
   );
 }
 
@@ -183,6 +377,9 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   );
   const [busy, setBusy] = useState(false);
   const [comment, setComment] = useState("");
+  const [booking, setBooking] = useState<Booking>(noBooking);
+  const catalog = useProjects(org).data;
+  const hasProjects = Boolean(catalog?.projects.length);
   const [now, setNow] = useState(() => new Date());
   const year = month.slice(0, 4);
   const query = useQuery({
@@ -220,6 +417,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           : null;
       if (notice || message) notify(notice ?? message ?? "");
       await queryClient.invalidateQueries({ queryKey: ["time", org] });
+      await queryClient.invalidateQueries({ queryKey: ["projects", org] });
       return true;
     } catch (error) {
       notify(errorMessage(error), true);
@@ -262,15 +460,33 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
             disabled={!query.isSuccess || shown.length === 0}
             onClick={() =>
               downloadCsv(`time-${month}-${memberId}.csv`, [
-                ["Member", "Date", "Start", "End", "Minutes", "Comment"],
-                ...shown.map((entry) => [
-                  member?.name ?? memberId,
-                  entry.date,
-                  entry.startTime,
-                  entry.endTime ?? "Running",
-                  entryMinutes(entry),
-                  entry.comment,
-                ]),
+                [
+                  "Member",
+                  "Date",
+                  "Start",
+                  "End",
+                  "Minutes",
+                  "Comment",
+                  "Project",
+                  "Client",
+                  "Task",
+                  "Issue",
+                ],
+                ...shown.map((entry) => {
+                  const { project, task } = bookingOf(catalog, entry);
+                  return [
+                    member?.name ?? memberId,
+                    entry.date,
+                    entry.startTime,
+                    entry.endTime ?? "Running",
+                    entryMinutes(entry),
+                    entry.comment,
+                    project?.name ?? "",
+                    project?.client ?? "",
+                    task?.name ?? "",
+                    task?.issue?.url ?? "",
+                  ];
+                }),
                 [
                   member?.name ?? memberId,
                   "Total completed minutes",
@@ -278,6 +494,10 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                   "",
                   shown.reduce((sum, entry) => sum + entryMinutes(entry), 0),
                   "Running entries excluded from totals",
+                  "",
+                  "",
+                  "",
+                  "",
                 ],
               ])
             }
@@ -382,6 +602,9 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                     · {formatMinutes(runningMinutes(running, now))} h
                   </Badge>
                 </span>
+                {running.projectId && (
+                  <BookingLine catalog={catalog} entry={running} />
+                )}
                 <Button onClick={() => setEditing(running)}>Edit</Button>
                 <Button
                   variant="primary"
@@ -412,9 +635,14 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                       startTimer(org, {
                         ...localNow(),
                         comment: comment.trim(),
+                        ...booking,
                       }),
                     "Timer started.",
-                  ).then((started) => started && setComment(""));
+                  ).then((started) => {
+                    if (!started) return;
+                    setComment("");
+                    setBooking(noBooking);
+                  });
                 }}
               >
                 <Input
@@ -425,6 +653,14 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                   placeholder="What are you working on? (optional)"
                   className="min-w-[220px] flex-1 basis-56"
                 />
+                {catalog && hasProjects && (
+                  <BookingSelects
+                    catalog={catalog}
+                    value={booking}
+                    labelled={false}
+                    onChange={setBooking}
+                  />
+                )}
                 <Button
                   variant="primary"
                   icon="timer"
@@ -554,6 +790,10 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           )}
         </Panel>
 
+        {hasProjects && shown.some((entry) => entry.projectId) && (
+          <ProjectSummary catalog={catalog} entries={shown} />
+        )}
+
         <Panel
           title={`Entries · ${member?.name ?? ""}`}
           subtitle={formatDate(monthStart, { month: "long", year: "numeric" })}
@@ -569,6 +809,8 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                   startTime: "",
                   endTime: "",
                   comment: "",
+                  projectId: null,
+                  taskId: null,
                 })
               }
             >
@@ -625,6 +867,26 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                           }
                           actions={
                             <>
+                              {!running &&
+                                entry.endTime !== null &&
+                                entry.memberId === viewer.teamMemberId && (
+                                  <IconButton
+                                    icon="timer"
+                                    label="Continue timer"
+                                    onClick={() =>
+                                      void act(
+                                        () =>
+                                          startTimer(org, {
+                                            ...localNow(),
+                                            comment: entry.comment,
+                                            projectId: entry.projectId,
+                                            taskId: entry.taskId,
+                                          }),
+                                        "Timer started.",
+                                      )
+                                    }
+                                  />
+                                )}
                               <IconButton
                                 icon="edit"
                                 label="Edit time"
@@ -648,6 +910,23 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                             </>
                           }
                         >
+                          {entry.projectId && (
+                            <BookingLine catalog={catalog} entry={entry} />
+                          )}
+                          {entry.worklog &&
+                            (entry.worklog.logged ? (
+                              <span>
+                                <Badge tone="green">
+                                  Logged in Jira · {entry.worklog.issueKey}
+                                </Badge>
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-red-700">
+                                <Badge tone="red">Not logged in Jira</Badge>{" "}
+                                {entry.worklog.error ??
+                                  "Waiting for the next sync."}
+                              </span>
+                            ))}
                           {entry.comment && (
                             <span className="whitespace-pre-line text-[11px]">
                               {entry.comment}
@@ -672,6 +951,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           key={editing.id || "new"}
           entry={editing}
           members={members}
+          catalog={catalog}
           canChooseMember={viewer.isAdmin && !editing.id}
           saving={busy}
           onCancel={() => setEditing(null)}

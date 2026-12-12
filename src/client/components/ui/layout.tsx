@@ -441,11 +441,15 @@ export function Item({
   meta?: ReactNode;
 }) {
   return (
-    <li className="flex list-none items-center gap-2 rounded-lg border border-stone-100 bg-stone-50/60 px-3 py-2 text-xs text-slate-700">
+    <li className="flex list-none flex-wrap items-center gap-2 rounded-lg border border-stone-100 bg-stone-50/60 px-3 py-2 text-xs text-slate-700">
       {icon && <Icon name={icon} size={14} />}
-      <span className="min-w-0 flex-1 truncate font-semibold">{children}</span>
+      <span className="min-w-0 flex-1 basis-32 truncate font-semibold">
+        {children}
+      </span>
       {meta && (
-        <span className="shrink-0 text-[11px] text-stone-500">{meta}</span>
+        <span className="ml-auto max-w-full text-[11px] text-stone-500">
+          {meta}
+        </span>
       )}
     </li>
   );

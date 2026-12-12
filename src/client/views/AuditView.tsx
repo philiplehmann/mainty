@@ -30,6 +30,8 @@ const entityTypes: { value: string; label: string }[] = [
   { value: "team", label: "Teams" },
   { value: "occurrence", label: "Task completion & assignment" },
   { value: "time_entry", label: "Time tracking" },
+  { value: "project", label: "Projects & tasks" },
+  { value: "integration", label: "Integrations" },
   { value: "expense", label: "Expenses" },
 ];
 

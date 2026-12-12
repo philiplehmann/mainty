@@ -1,5 +1,4 @@
 import { Elysia } from "elysia";
-import type { TimeEntry } from "../../../../shared/types";
 import { access } from "../../plugins/access";
 import { TimeModel } from "./model";
 import {
@@ -9,6 +8,7 @@ import {
   startTimer,
   stopTimer,
   updateEntry,
+  withBooking,
 } from "./service";
 
 export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
@@ -27,7 +27,7 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
       entry: await createEntry(
         viewer.organizationId,
         viewer,
-        body as TimeEntry,
+        withBooking(body),
       ),
     }),
     { org: true, body: TimeModel.entry },
@@ -39,7 +39,7 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
         viewer.organizationId,
         viewer,
         params.entryId,
-        body as TimeEntry,
+        withBooking(body),
       ),
     }),
     { org: true, body: TimeModel.entry },

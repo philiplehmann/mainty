@@ -11,7 +11,16 @@ import type { Actor, TimeEntry, Viewer } from "../../../../shared/types";
 import { recordAudit } from "../../../db/audit";
 import { db, type Executor } from "../../../db/connection";
 import { loadState } from "../../../db/repository";
-import { teamMembers, timeEntries } from "../../../db/schema";
+import {
+  projects,
+  projectTasks,
+  teamMembers,
+  timeEntries,
+} from "../../../db/schema";
+import {
+  reconcileWorklog,
+  removeWorklog,
+} from "../../../integrations/worklogs";
 import { balancesFor } from "../../../time-summary";
 import { RequestError } from "../../utils/errors";
 import { actorOf } from "../state/service";
@@ -26,7 +35,69 @@ function toEntry(row: Row): TimeEntry {
     startTime: row.startTime.slice(0, 5),
     endTime: row.endTime?.slice(0, 5) ?? null,
     comment: row.comment,
+    projectId: row.projectId,
+    taskId: row.taskId,
+    worklog: row.worklogIssueKey
+      ? {
+          issueKey: row.worklogIssueKey,
+          logged: Boolean(row.worklogId) && !row.worklogError,
+          error: row.worklogError,
+        }
+      : null,
   };
+}
+
+/** Request bodies may leave out the project and task. */
+export function withBooking<
+  T extends { projectId?: string | null; taskId?: string | null },
+>(input: T): T & { projectId: string | null; taskId: string | null } {
+  return {
+    ...input,
+    projectId: input.projectId ?? null,
+    taskId: input.taskId ?? null,
+  };
+}
+
+/**
+ * The project and task must belong to the organization, the task to the
+ * project. New bookings can't go to archived projects or done tasks; entries
+ * that already had them keep them.
+ */
+async function assertBooking(
+  executor: Executor,
+  orgId: string,
+  entry: Pick<TimeEntry, "projectId" | "taskId">,
+  existing?: Pick<TimeEntry, "projectId" | "taskId">,
+): Promise<void> {
+  if (entry.taskId && !entry.projectId)
+    throw new RequestError(400, "Choose the task's project.");
+  if (!entry.projectId) return;
+  const [project] = await executor
+    .select({ archived: projects.archived })
+    .from(projects)
+    .where(
+      and(eq(projects.id, entry.projectId), eq(projects.organizationId, orgId)),
+    );
+  if (!project) throw new RequestError(404, "Project not found.");
+  if (project.archived && existing?.projectId !== entry.projectId)
+    throw new RequestError(
+      400,
+      "This project is archived and takes no new time.",
+    );
+  if (!entry.taskId) return;
+  const [task] = await executor
+    .select({ projectId: projectTasks.projectId, done: projectTasks.done })
+    .from(projectTasks)
+    .where(
+      and(
+        eq(projectTasks.id, entry.taskId),
+        eq(projectTasks.organizationId, orgId),
+      ),
+    );
+  if (!task || task.projectId !== entry.projectId)
+    throw new RequestError(404, "Task not found in this project.");
+  if (task.done && existing?.taskId !== entry.taskId)
+    throw new RequestError(400, "This task is done and takes no new time.");
 }
 
 function label(entry: TimeEntry, name: string): string {
@@ -51,7 +122,9 @@ async function authorize(
   return member.name;
 }
 
-function validate(entry: Omit<TimeEntry, "id" | "memberId">): void {
+function validate(
+  entry: Pick<TimeEntry, "date" | "startTime" | "endTime" | "comment">,
+): void {
   if (!isValidISODate(entry.date))
     throw new RequestError(400, "Choose a valid date.");
   if (!isValidTime(entry.startTime))
@@ -83,7 +156,7 @@ async function entriesOn(
 
 async function assertNoOverlap(
   executor: Executor,
-  entry: Omit<TimeEntry, "id" | "comment">,
+  entry: Pick<TimeEntry, "memberId" | "date" | "startTime" | "endTime">,
   ignoreId?: string,
 ): Promise<void> {
   const clash = overlappingEntry(
@@ -210,6 +283,7 @@ export async function createEntry(
     throw new RequestError(400, "Use the timer to track open-ended time.");
   validate(entry);
   await db.transaction(async (tx) => {
+    await assertBooking(tx, orgId, entry);
     await assertNoOverlap(tx, entry);
     await tx.insert(timeEntries).values({ ...entry, organizationId: orgId });
     await recordAudit(tx, orgId, actorOf(viewer), [
@@ -222,6 +296,7 @@ export async function createEntry(
       },
     ]);
   });
+  await reconcileWorklog(orgId, entry.id);
   return entry;
 }
 
@@ -240,6 +315,7 @@ export async function updateEntry(
     throw new RequestError(400, "Enter an end time.");
   validate(next);
   await db.transaction(async (tx) => {
+    await assertBooking(tx, orgId, next, existing);
     await assertNoOverlap(tx, next, id);
     await tx
       .update(timeEntries)
@@ -249,11 +325,23 @@ export async function updateEntry(
         startTime: next.startTime,
         endTime: next.endTime,
         comment: next.comment,
+        projectId: next.projectId,
+        taskId: next.taskId,
         updatedAt: new Date(),
       })
       .where(eq(timeEntries.id, id));
     const changes = Object.fromEntries(
-      (["memberId", "date", "startTime", "endTime", "comment"] as const)
+      (
+        [
+          "memberId",
+          "date",
+          "startTime",
+          "endTime",
+          "comment",
+          "projectId",
+          "taskId",
+        ] as const
+      )
         .filter((field) => existing[field] !== next[field])
         .map((field) => [field, { from: existing[field], to: next[field] }]),
     );
@@ -268,6 +356,7 @@ export async function updateEntry(
         },
       ]);
   });
+  await reconcileWorklog(orgId, id);
   return next;
 }
 
@@ -278,6 +367,13 @@ export async function deleteEntry(
 ): Promise<void> {
   const existing = await findEntry(orgId, id);
   const name = await authorize(orgId, viewer, existing.memberId);
+  const [logged] = await db
+    .select({
+      issueKey: timeEntries.worklogIssueKey,
+      worklogId: timeEntries.worklogId,
+    })
+    .from(timeEntries)
+    .where(eq(timeEntries.id, id));
   await db.transaction(async (tx) => {
     await tx.delete(timeEntries).where(eq(timeEntries.id, id));
     await recordAudit(tx, orgId, actorOf(viewer), [
@@ -290,13 +386,24 @@ export async function deleteEntry(
       },
     ]);
   });
+  await removeWorklog(
+    orgId,
+    logged?.issueKey ?? null,
+    logged?.worklogId ?? null,
+  );
 }
 
 /** Starts the viewer's timer at their local date and time. */
 export async function startTimer(
   orgId: string,
   viewer: Viewer,
-  input: { date: string; time: string; comment?: string },
+  input: {
+    date: string;
+    time: string;
+    comment?: string;
+    projectId?: string | null;
+    taskId?: string | null;
+  },
 ): Promise<TimeEntry> {
   const entry: TimeEntry = {
     id: `time-${crypto.randomUUID()}`,
@@ -305,12 +412,15 @@ export async function startTimer(
     startTime: input.time,
     endTime: null,
     comment: input.comment?.trim() ?? "",
+    projectId: input.projectId ?? null,
+    taskId: input.taskId ?? null,
   };
   validate(entry);
   const name = await authorize(orgId, viewer, viewer.teamMemberId);
   await db.transaction(async (tx) => {
     if (await runningEntry(tx, viewer.teamMemberId))
       throw new RequestError(409, "Your timer is already running.");
+    await assertBooking(tx, orgId, entry);
     await assertNoOverlap(tx, entry);
     await tx.insert(timeEntries).values({ ...entry, organizationId: orgId });
     await recordAudit(tx, orgId, actorOf(viewer), [
@@ -340,7 +450,7 @@ export async function stopTimer(
     throw new RequestError(400, "Invalid stop time.");
   const actor: Actor = actorOf(viewer);
   const name = await authorize(orgId, viewer, viewer.teamMemberId);
-  return db.transaction(async (tx) => {
+  const stopped = await db.transaction(async (tx) => {
     const running = await runningEntry(tx, viewer.teamMemberId);
     if (!running) throw new RequestError(409, "Your timer is not running.");
     if (
@@ -383,6 +493,8 @@ export async function stopTimer(
           startTime: "00:00",
           endTime: input.time,
           comment: running.comment,
+          projectId: running.projectId,
+          taskId: running.taskId,
         };
         await assertNoOverlap(tx, continued);
         await tx
@@ -405,4 +517,6 @@ export async function stopTimer(
     ]);
     return { entries: saved, notice };
   });
+  for (const entry of stopped.entries) await reconcileWorklog(orgId, entry.id);
+  return stopped;
 }

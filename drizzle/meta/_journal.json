@@ -29,6 +29,13 @@
       "when": 1796907217765,
       "tag": "0003_finance-exports",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797034447338,
+      "tag": "0004_projects-and-integrations",
+      "breakpoints": true
     }
   ]
 }

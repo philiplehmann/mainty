@@ -8,11 +8,14 @@ import { audit } from "./modules/audit";
 import { calendar } from "./modules/calendar";
 import { expenses } from "./modules/expenses";
 import { finance } from "./modules/finance";
+import { integrations } from "./modules/integrations";
 import { organizations } from "./modules/organizations";
+import { projects } from "./modules/projects";
 import { session } from "./modules/session";
 import { state } from "./modules/state";
 import { team } from "./modules/team";
 import { time } from "./modules/time";
+import { webhooks } from "./modules/webhooks";
 import { RequestError } from "./utils/errors";
 
 const requests = new WeakMap<Request, { id: string; started: number }>();
@@ -76,6 +79,9 @@ export const app = new Elysia()
   .use(absences)
   .use(calendar)
   .use(time)
+  .use(projects)
+  .use(integrations)
+  .use(webhooks)
   .use(expenses)
   .use(finance)
   .use(audit);

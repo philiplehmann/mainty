@@ -20,6 +20,8 @@ function entry(overrides: Partial<TimeEntry> = {}): TimeEntry {
     startTime: "08:00",
     endTime: "12:00",
     comment: "",
+    projectId: null,
+    taskId: null,
     ...overrides,
   };
 }

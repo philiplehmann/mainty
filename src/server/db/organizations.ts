@@ -19,7 +19,10 @@ import {
   absences,
   calendarFeeds,
   expenses,
+  integrations,
   organizations,
+  projects,
+  projectTasks,
   taskGroups,
   tasks,
   teamMembers,
@@ -110,7 +113,7 @@ function rosterName(user: SignedInUser): string {
 }
 
 /** Bun SQL reports the SQLSTATE as `errno`; Drizzle wraps it in `cause`. */
-function isUniqueViolation(error: unknown): boolean {
+export function isUniqueViolation(error: unknown): boolean {
   for (let cause = error; cause instanceof Error; cause = cause.cause)
     if ((cause as { errno?: unknown }).errno === "23505") return true;
   return false;
@@ -269,6 +272,9 @@ export async function deleteOrganization(orgId: string): Promise<void> {
     await tx.delete(teams).where(eq(teams.organizationId, orgId));
     await tx.delete(absences).where(eq(absences.organizationId, orgId));
     await tx.delete(timeEntries).where(eq(timeEntries.organizationId, orgId));
+    await tx.delete(projectTasks).where(eq(projectTasks.organizationId, orgId));
+    await tx.delete(integrations).where(eq(integrations.organizationId, orgId));
+    await tx.delete(projects).where(eq(projects.organizationId, orgId));
     await tx.delete(expenses).where(eq(expenses.organizationId, orgId));
     await tx.delete(teamMembers).where(eq(teamMembers.organizationId, orgId));
     await tx.delete(organizations).where(eq(organizations.id, orgId));

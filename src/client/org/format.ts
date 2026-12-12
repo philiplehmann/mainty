@@ -1,4 +1,9 @@
-import type { Absence, MaintenanceState, OrgRole } from "../../shared/types";
+import type {
+  Absence,
+  IssueProvider,
+  MaintenanceState,
+  OrgRole,
+} from "../../shared/types";
 import { formatDate } from "../components/ui";
 
 export const weekdayNames = [
@@ -48,6 +53,11 @@ export function readAmount(data: FormData, name: string): number | null {
   const value = String(data.get(name) ?? "").trim();
   return value === "" ? null : Number(value);
 }
+
+export const providerLabels: Record<IssueProvider, string> = {
+  github: "GitHub",
+  jira: "Jira",
+};
 
 export function idFor(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
