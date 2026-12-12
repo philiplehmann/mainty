@@ -103,15 +103,28 @@ export async function saveSubmittedState(
     : persist(orgId, actorOf(viewer), next, "Unable to save the plan.");
 }
 
+/**
+ * JSON with object keys sorted. Request validation rebuilds objects in schema
+ * order, so the same plan can arrive with its keys in another order.
+ */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.entries(item).sort(([left], [right]) =>
+            left < right ? -1 : left > right ? 1 : 0,
+          ),
+        )
+      : item,
+  );
+}
+
 function isStateAdminOnlyChange(
   current: MaintenanceState,
   incoming: MaintenanceState,
 ): boolean {
-  return (
-    JSON.stringify(current.team) !== JSON.stringify(incoming.team) ||
-    JSON.stringify(current.groups) !== JSON.stringify(incoming.groups) ||
-    JSON.stringify(current.tasks) !== JSON.stringify(incoming.tasks) ||
-    JSON.stringify(current.teams) !== JSON.stringify(incoming.teams)
+  return (["team", "groups", "tasks", "teams"] as const).some(
+    (key) => canonicalJson(current[key]) !== canonicalJson(incoming[key]),
   );
 }
 
