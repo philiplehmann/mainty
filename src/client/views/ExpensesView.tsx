@@ -486,6 +486,7 @@ function ExpenseCard({
   showName,
   receiptHref,
   canChange,
+  canRemove,
   canReview,
   onEdit,
   onRemove,
@@ -498,6 +499,8 @@ function ExpenseCard({
   showName: boolean;
   receiptHref: string;
   canChange: boolean;
+  /** Team members can withdraw an expense only until it is approved. */
+  canRemove: boolean;
   canReview: boolean;
   onEdit: () => void;
   onRemove: () => void;
@@ -517,12 +520,14 @@ function ExpenseCard({
           canChange && (
             <>
               <IconButton icon="edit" label="Edit expense" onClick={onEdit} />
-              <IconButton
-                icon="trash"
-                label="Remove expense"
-                danger
-                onClick={onRemove}
-              />
+              {canRemove && (
+                <IconButton
+                  icon="trash"
+                  label="Remove expense"
+                  danger
+                  onClick={onRemove}
+                />
+              )}
             </>
           )
         }
@@ -670,6 +675,14 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
     );
   }
 
+  function canRemove(expense: Expense): boolean {
+    return (
+      viewer.isAdmin ||
+      (expense.memberId === viewer.teamMemberId &&
+        (expense.status === "pending" || expense.status === "rejected"))
+    );
+  }
+
   /** "CHF 12.50 · EUR 3.00" for the expenses with this status, with a preview total. */
   function totalsFor(status: ExpenseStatus): ReactNode {
     const matching = expenses.filter((expense) => expense.status === status);
@@ -779,6 +792,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                     showName={viewer.isAdmin}
                     receiptHref={receiptUrl(org, expense.id)}
                     canChange={canChange(expense)}
+                    canRemove={canRemove(expense)}
                     canReview={viewer.isAdmin}
                     onEdit={() => setEditing(expense)}
                     onRemove={() => {
