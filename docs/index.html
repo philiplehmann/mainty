@@ -278,13 +278,13 @@ footer { border-top: 1px solid var(--border); padding: 28px 0 56px; color: var(-
 		<h2>How it's built <a class="anchor" href="#architecture" aria-label="Link to this section">#</a></h2>
 		<p>
 			A Vite-built React single-page app talks to a Bun/Elysia REST API backed by PostgreSQL through Drizzle.
-			Sign-in goes through your own OIDC identity provider using Better Auth. In production a single Elysia process serves
+			Sign-in goes through your own OIDC or SAML identity provider, Google, Microsoft or GitHub, or email and password, using Better Auth. In production a single Elysia process serves
 			both the built SPA and the API from one origin.
 		</p>
 		<div class="stack">
 			<span>Bun</span><span>Elysia</span><span>React 19</span><span>TanStack Router &amp; Query</span>
 			<span>Tailwind CSS 4</span><span>Drizzle ORM</span><span>PostgreSQL 18</span>
-			<span>Better Auth (OIDC)</span><span>Garage (S3)</span><span>Playwright</span>
+			<span>Better Auth (OIDC, SAML)</span><span>Garage (S3)</span><span>Playwright</span>
 		</div>
 	</div>
 </section>
@@ -357,7 +357,7 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 		<p>You need to provide:</p>
 		<ul>
 			<li>A <strong>PostgreSQL</strong> database and <code>DATABASE_URL</code>.</li>
-			<li>An <strong>OIDC identity provider</strong> (Keycloak, Entra ID, Google Workspace, …). Register this redirect URI: <code>${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}</code>. The provider must return a verified email in <code>OIDC_DOMAIN</code>.</li>
+			<li>At least one <strong>sign-in method</strong>: an OIDC identity provider (Keycloak, Entra ID, Google Workspace, …; redirect URI <code>${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}</code>, verified email in <code>OIDC_DOMAIN</code>), a SAML 2.0 identity provider, Google, Microsoft or GitHub, or email and password with an SMTP server. See <a href="https://github.com/philiplehmann/mainty#sign-in-methods">Sign-in methods</a> in the README.</li>
 			<li><strong>S3-compatible storage</strong> for receipts (optional; without it everything works except receipt upload, which answers 503).</li>
 		</ul>
 
@@ -375,6 +375,9 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 				<tr><td data-label="Variable"><code>OIDC_DOMAIN</code></td><td data-label="Purpose">Email domain accepted for sign-in</td></tr>
 				<tr><td data-label="Variable"><code>OIDC_CLIENT_ID</code> / <code>OIDC_CLIENT_SECRET</code></td><td data-label="Purpose">OIDC client credentials</td></tr>
 				<tr><td data-label="Variable"><code>OIDC_GROUPS_CLAIM</code></td><td data-label="Purpose">Optional claim listing the user's groups, for mapping groups to owner and administrator roles (default <code>groups</code>)</td></tr>
+				<tr><td data-label="Variable"><code>SAML_DOMAIN</code>, <code>SAML_ENTRY_POINT</code>, <code>SAML_IDP_ENTITY_ID</code>, <code>SAML_IDP_CERT</code></td><td data-label="Purpose">SAML 2.0 sign-in (optional)</td></tr>
+				<tr><td data-label="Variable"><code>GOOGLE_CLIENT_ID</code>, <code>MICROSOFT_CLIENT_ID</code>, <code>GITHUB_CLIENT_ID</code> and their <code>_CLIENT_SECRET</code></td><td data-label="Purpose">Social sign-in (optional)</td></tr>
+				<tr><td data-label="Variable"><code>PASSWORD_SIGN_IN</code>, <code>SMTP_URL</code>, <code>MAIL_FROM</code></td><td data-label="Purpose">Email and password sign-in with emailed sign-up and reset links (optional)</td></tr>
 				<tr><td data-label="Variable"><code>S3_ENDPOINT</code>, <code>S3_REGION</code>, <code>S3_BUCKET</code>, <code>S3_ACCESS_KEY_ID</code>, <code>S3_SECRET_ACCESS_KEY</code></td><td data-label="Purpose">Receipt storage (optional)</td></tr>
 				<tr><td data-label="Variable"><code>EXCHANGE_RATES_URL</code></td><td data-label="Purpose">Frankfurter-compatible rate service for expense currency previews (optional; defaults to <code>https://api.frankfurter.dev/v1</code>, <code>off</code> disables)</td></tr>
 			</tbody>

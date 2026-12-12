@@ -7,6 +7,7 @@ import { FinanceModel } from "../../shared/api/finance";
 import { IntegrationModel } from "../../shared/api/integrations";
 import { OrganizationModel } from "../../shared/api/organizations";
 import { ProjectModel } from "../../shared/api/projects";
+import { SignUpModel } from "../../shared/api/session";
 import { StateModel } from "../../shared/api/state";
 import { TeamModel } from "../../shared/api/team";
 import { TimeModel } from "../../shared/api/time";
@@ -22,6 +23,7 @@ export const models = {
   IntegrationModel,
   OrganizationModel,
   ProjectModel,
+  SignUpModel,
   StateModel,
   TeamModel,
   TimeModel,

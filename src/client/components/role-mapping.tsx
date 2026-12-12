@@ -56,9 +56,9 @@ export function RoleMappingPanel() {
     >
       {!settings ? (
         <EmptyState>Loading group settings…</EmptyState>
-      ) : !settings.oidcConfigured && !settings.mapping ? (
+      ) : !settings.ssoConfigured && !settings.mapping ? (
         <EmptyState>
-          Group roles need organization sign-in (OIDC) to be set up.
+          Group roles need organization sign-in (OIDC or SAML) to be set up.
         </EmptyState>
       ) : (
         <RoleMappingForm settings={settings} />
@@ -149,7 +149,7 @@ function RoleMappingForm({ settings }: { settings: RoleMappingSettings }) {
           )}
         </form.AppField>
         <Notice testId="role-mapping-groups">
-          Groups are read from the “{settings.groupsClaim}” claim.{" "}
+          Groups are read from “{settings.groupsClaim}”.{" "}
           {settings.yourGroups === null
             ? "Sign in again to record your own groups."
             : settings.yourGroups.length

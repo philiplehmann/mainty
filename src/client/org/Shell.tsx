@@ -19,6 +19,7 @@ import {
   Logo,
   NavItem,
   Select,
+  TextLink,
 } from "../components/ui";
 import { avatarUrl, fileUrl } from "../lib/api";
 import { useOrg } from "./context";
@@ -257,6 +258,9 @@ export function Shell() {
           >
             {viewer.name} · {roleLabels[viewer.role]}
           </span>
+          <TextLink to="/account" data-testid="account-link">
+            Sign-in security
+          </TextLink>
           <Button
             size="sm"
             data-testid="sign-out"

@@ -78,6 +78,13 @@
       "when": 1797067248592,
       "tag": "0010_drop-receipt-columns",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797093314005,
+      "tag": "0011_passkeys",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,9 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccountRouteImport } from './routes/account'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as OSlugRouteImport } from './routes/o.$slug'
 import { Route as OSlugIndexRouteImport } from './routes/o.$slug.index'
 import { Route as OSlugAbsencesRouteImport } from './routes/o.$slug.absences'
@@ -29,6 +32,21 @@ import { Route as OSlugMembersMemberIdAbsencesRouteImport } from './routes/o.$sl
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountRoute = AccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignUpRoute = SignUpRouteImport.update({
+  id: '/sign-up',
+  path: '/sign-up',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OSlugRoute = OSlugRouteImport.update({
@@ -111,6 +129,9 @@ const OSlugMembersMemberIdAbsencesRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sign-up': typeof SignUpRoute
   '/o/$slug': typeof OSlugRouteWithChildren
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
@@ -129,6 +150,9 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sign-up': typeof SignUpRoute
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
   '/o/$slug/expenses': typeof OSlugExpensesRoute
@@ -146,6 +170,9 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sign-up': typeof SignUpRoute
   '/o/$slug': typeof OSlugRouteWithChildren
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
@@ -166,6 +193,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account'
+    | '/reset-password'
+    | '/sign-up'
     | '/o/$slug'
     | '/o/$slug/absences'
     | '/o/$slug/audit'
@@ -184,6 +214,9 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account'
+    | '/reset-password'
+    | '/sign-up'
     | '/o/$slug/absences'
     | '/o/$slug/audit'
     | '/o/$slug/expenses'
@@ -200,6 +233,9 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/account'
+    | '/reset-password'
+    | '/sign-up'
     | '/o/$slug'
     | '/o/$slug/absences'
     | '/o/$slug/audit'
@@ -219,6 +255,9 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountRoute: typeof AccountRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  SignUpRoute: typeof SignUpRoute
   OSlugRoute: typeof OSlugRouteWithChildren
 }
 
@@ -229,6 +268,27 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account': {
+      id: '/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-up': {
+      id: '/sign-up'
+      path: '/sign-up'
+      fullPath: '/sign-up'
+      preLoaderRoute: typeof SignUpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/o/$slug': {
@@ -386,6 +446,9 @@ const OSlugRouteWithChildren = OSlugRoute._addFileChildren(OSlugRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountRoute: AccountRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
+  SignUpRoute: SignUpRoute,
   OSlugRoute: OSlugRouteWithChildren,
 }
 export const routeTree = rootRouteImport

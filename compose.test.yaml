@@ -4,6 +4,12 @@ services:
       BETTER_AUTH_URL: http://localhost:3100
       OIDC_ISSUER: http://host.docker.internal:28080/realms/maintenance
       OIDC_DISCOVERY_URL: http://keycloak:8080/realms/maintenance
+      SAML_DOMAIN: example.com
+      SAML_SP_ENTITY_ID: maintenance-planner-saml
+      SAML_ENTRY_POINT: http://host.docker.internal:28080/realms/maintenance/protocol/saml
+      SAML_IDP_ENTITY_ID: http://host.docker.internal:28080/realms/maintenance
+      PASSWORD_SIGN_IN: "true"
+      SMTP_URL: smtp://mailpit:1025
       PLAYWRIGHT_TEST: "1"
       # Every GitHub and Jira call goes to the fake trackers below.
       TRACKER_API_OVERRIDE: http://tracker-mock:4000
@@ -28,6 +34,10 @@ services:
   postgres:
     ports:
       - "127.0.0.1:25433:5432"
+  mailpit:
+    ports:
+      # The tests read the sent email through Mailpit's API.
+      - "127.0.0.1:28025:8025"
   tracker-mock:
     image: oven/bun:1.4.5
     command: ["bun", "/mock/tracker-mock.ts"]

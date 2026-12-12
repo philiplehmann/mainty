@@ -5,10 +5,13 @@ https://philiplehmann.github.io/mainty/charts on pushes to main.
 The website remains at the Pages root. The repository contains the current
 chart version; bump Chart.yaml's version when changing the chart.
 
-Provide an external PostgreSQL database, an OIDC provider, and an S3 bucket.
-Create a Kubernetes Secret in the release namespace with DATABASE_URL,
-BETTER_AUTH_SECRET (at least 32 random characters), OIDC_CLIENT_SECRET,
-S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY.
+Provide an external PostgreSQL database, an identity provider (OIDC or
+SAML) or another sign-in method, and an S3 bucket. Create a Kubernetes Secret
+in the release namespace with DATABASE_URL, BETTER_AUTH_SECRET (at least 32
+random characters), the sign-in methods' secrets (OIDC_CLIENT_SECRET,
+GOOGLE_CLIENT_SECRET, SMTP_URL, ...), S3_ACCESS_KEY_ID, and
+S3_SECRET_ACCESS_KEY. See "Sign-in methods" in the repository README for
+every method's variables.
 
 Example values (replace the endpoints for your installation):
 

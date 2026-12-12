@@ -3,7 +3,7 @@ import type {
   ConfigResponse,
   SessionResponse,
 } from "../../../../shared/api/session";
-import { getAuthSession, getOidcDomain, isOidcConfigured } from "../../../auth";
+import { authConfig, getAuthSession } from "../../../auth";
 import {
   linkRosterEntries,
   listOrganizationsForUser,
@@ -21,8 +21,28 @@ export const session = new Elysia({ prefix: "/api" })
   .get(
     "/config",
     (): ConfigResponse => ({
-      oidcConfigured: isOidcConfigured(),
-      oidcDomain: getOidcDomain(),
+      sso: [
+        ...(authConfig.oidc
+          ? [
+              {
+                providerId: authConfig.oidc.providerId,
+                protocol: "oidc" as const,
+              },
+            ]
+          : []),
+        ...(authConfig.saml
+          ? [
+              {
+                providerId: authConfig.saml.providerId,
+                protocol: "saml" as const,
+              },
+            ]
+          : []),
+      ],
+      social: (["google", "microsoft", "github"] as const).filter(
+        (provider) => authConfig.social[provider],
+      ),
+      password: authConfig.password,
     }),
   )
   .get("/session", async ({ request }): Promise<SessionResponse> => {
@@ -30,7 +50,9 @@ export const session = new Elysia({ prefix: "/api" })
     if (!current) return { user: null, organizations: [] };
     const { user } = current;
     // Pick up roster entries an admin added since the user last signed in.
-    await linkRosterEntries(user.id, user.email);
+    // Only a proven email may claim them (every account is created verified;
+    // this guards against one that somehow isn't).
+    if (user.emailVerified) await linkRosterEntries(user.id, user.email);
     await applyStoredGroups(user);
     return { user, organizations: await listOrganizationsForUser(user.id) };
   })
