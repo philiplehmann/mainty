@@ -23,7 +23,7 @@ export interface IntegrationsResponse {
   integrations: Integration[];
 }
 
-/** `PUT /integrations/:provider` */
+/** `PUT /integrations/:provider` and `POST /integrations/:provider/webhook-secret` */
 export interface IntegrationResponse {
   integration: Integration;
 }

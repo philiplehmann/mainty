@@ -349,6 +349,9 @@ export async function openFile(
     throw new RequestError(404, "File not found.");
   const storage = requireStorage();
   const shared = kinds[row.kind].access === "organization";
+  // Images are shown inline but kept inert by the sandbox. Anything else
+  // (PDF receipts) is downloaded rather than rendered on the app's origin.
+  const image = row.contentType.startsWith("image/");
   // Stream through the API: returning the S3 file itself would redirect the
   // browser to a presigned storage URL.
   return new Response(storage.file(row.key).stream(), {
@@ -358,10 +361,8 @@ export async function openFile(
       // be cached; private ones are not kept once access might be revoked.
       shared ? "private, max-age=31536000, immutable" : "private, no-store",
       {
-        disposition: `inline; filename*=UTF-8''${encodeURIComponent(row.name)}`,
-        // Keeps images inert. PDFs keep the browser's viewer, which a sandbox
-        // would block.
-        sandbox: row.contentType.startsWith("image/"),
+        disposition: `${image ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+        sandbox: image,
       },
     ),
   });

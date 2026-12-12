@@ -1,13 +1,23 @@
 /**
- * Tracker API tokens are stored encrypted with AES-GCM. The key comes from
- * `INTEGRATION_SECRET`, or `BETTER_AUTH_SECRET` when that isn't set; changing
- * it means reconnecting every integration.
+ * Tracker API tokens and webhook secrets are stored encrypted with AES-GCM.
+ * The key comes from `INTEGRATION_SECRET`; changing it means reconnecting
+ * every integration. Outside production it falls back to `BETTER_AUTH_SECRET`
+ * so development needs one secret less, but production must keep the two
+ * apart: rotating the sign-in secret must not break integrations.
  */
 
 import { randomToken } from "../random";
 
 const encoder = new TextEncoder();
 let cachedKey: Promise<CryptoKey> | null = null;
+
+if (
+  process.env.NODE_ENV === "production" &&
+  (process.env.INTEGRATION_SECRET ?? "").length < 32
+)
+  throw new Error(
+    "INTEGRATION_SECRET must contain at least 32 characters in production.",
+  );
 
 function key(): Promise<CryptoKey> {
   cachedKey ??= (async () => {
@@ -41,6 +51,11 @@ export async function encryptSecret(plain: string): Promise<string> {
     encoder.encode(plain),
   );
   return `v1:${toBase64(iv)}:${toBase64(new Uint8Array(sealed))}`;
+}
+
+/** Whether a stored value was written by `encryptSecret`. */
+export function isEncrypted(stored: string): boolean {
+  return stored.startsWith("v1:");
 }
 
 export async function decryptSecret(stored: string): Promise<string> {

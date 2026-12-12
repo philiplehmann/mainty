@@ -679,6 +679,28 @@ export const integrations = pgTable(
 );
 
 /**
+ * Webhook deliveries a connection already applied, by SHA-256 of the signed
+ * body, so a captured delivery can't be replayed. Rows older than the replay
+ * window are pruned; older deliveries are refused by their own timestamps.
+ */
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    integrationId: text("integration_id")
+      .notNull()
+      .references(() => integrations.id, { onDelete: "cascade" }),
+    digest: text("digest").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.integrationId, table.digest] }),
+    index("webhook_deliveries_received_at").on(table.receivedAt),
+  ],
+);
+
+/**
  * Tracked working time in calendar-local time. A null end time means the timer
  * is still running; each member has at most one running entry.
  */

@@ -829,6 +829,17 @@ export function connectIntegration(
   );
 }
 
+/** Replaces the connection's webhook secret. */
+export function rotateWebhookSecret(
+  org: string,
+  provider: IssueProvider,
+): Promise<IntegrationResponse> {
+  return jsonRequest(
+    orgPath(org, `/integrations/${provider}/webhook-secret`),
+    "POST",
+  );
+}
+
 export function disconnectIntegration(
   org: string,
   provider: IssueProvider,

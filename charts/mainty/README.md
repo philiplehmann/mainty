@@ -7,8 +7,10 @@ chart version; bump Chart.yaml's version when changing the chart.
 
 Provide an external PostgreSQL database, an identity provider (OIDC or
 SAML) or another sign-in method, and an S3 bucket. Create a Kubernetes Secret
-in the release namespace with DATABASE_URL, BETTER_AUTH_SECRET (at least 32
-random characters), the sign-in methods' secrets (OIDC_CLIENT_SECRET,
+in the release namespace with DATABASE_URL, BETTER_AUTH_SECRET and
+INTEGRATION_SECRET (each at least 32 random characters; to keep integrations
+connected before INTEGRATION_SECRET existed, set it to the current
+BETTER_AUTH_SECRET), the sign-in methods' secrets (OIDC_CLIENT_SECRET,
 GOOGLE_CLIENT_SECRET, SMTP_URL, ...), S3_ACCESS_KEY_ID, and
 S3_SECRET_ACCESS_KEY. See "Sign-in methods" in the repository README for
 every method's variables.

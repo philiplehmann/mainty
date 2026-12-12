@@ -546,6 +546,19 @@ test.describe("POST /api/orgs/:org/team/:memberId/unlink", {
   }) => {
     // A throwaway organization, since the member loses access to it.
     const target = await createOrg(api, "Unlink Target Org");
+    const paymentPath = target.path(
+      `/members/${target.ids.member}/payment-details`,
+    );
+    await expectJson(
+      await api.member.put(paymentPath, {
+        iban: "DE89370400440532013000",
+        bic: null,
+        street: null,
+        postalCode: null,
+        town: "Berlin",
+        country: "DE",
+      }),
+    );
     const before = await loadState(api, target);
     const body = await expectJson(
       await api.admin.post(target.path(`/team/${target.ids.member}/unlink`)),
@@ -554,6 +567,10 @@ test.describe("POST /api/orgs/:org/team/:memberId/unlink", {
     expect(findMember(body.state.team, target.ids.member)).toMatchObject({
       accountLinked: false,
       email: "member@example.com",
+    });
+    // The bank account was the person's: whoever is linked next can't see it.
+    expect(await expectJson(await api.admin.get(paymentPath))).toEqual({
+      details: null,
     });
     // Unlinking someone without an account succeeds and changes nothing else.
     const loose = newMember();

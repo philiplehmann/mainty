@@ -311,7 +311,7 @@ cd mainty</pre><button class="copy" type="button">Copy</button></div>
 				<h3 id="create-your-env">Create your <code>.env</code> <a class="anchor" href="#create-your-env" aria-label="Link to this section">#</a></h3>
 				<div class="code"><pre>cp .env.example .env</pre><button class="copy" type="button">Copy</button></div>
 				<p>The example already contains working local values for Keycloak, PostgreSQL and Garage.</p>
-				<div class="note"><p><strong>Set a real secret.</strong> Replace <code>BETTER_AUTH_SECRET</code> in <code>.env</code> with a random string of at least 32 characters, for example the output of <code>openssl rand -base64 32</code>.</p></div>
+				<div class="note"><p><strong>Set real secrets.</strong> Replace <code>BETTER_AUTH_SECRET</code> and <code>INTEGRATION_SECRET</code> in <code>.env</code> with two different random strings of at least 32 characters, for example the output of <code>openssl rand -base64 32</code>.</p></div>
 			</li>
 			<li>
 				<h3 id="start-the-backing-services">Start the backing services <a class="anchor" href="#start-the-backing-services" aria-label="Link to this section">#</a></h3>
@@ -369,6 +369,7 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 				<tr><td data-label="Variable"><code>DATABASE_URL</code></td><td data-label="Purpose">PostgreSQL connection URL</td></tr>
 				<tr><td data-label="Variable"><code>BETTER_AUTH_URL</code></td><td data-label="Purpose">Public origin of the app; base for auth callbacks</td></tr>
 				<tr><td data-label="Variable"><code>BETTER_AUTH_SECRET</code></td><td data-label="Purpose">Random secret, at least 32 characters</td></tr>
+				<tr><td data-label="Variable"><code>INTEGRATION_SECRET</code></td><td data-label="Purpose">Another random secret of at least 32 characters that encrypts GitHub and Jira credentials; required in production. To keep connections made before it existed, set it to the current <code>BETTER_AUTH_SECRET</code></td></tr>
 				<tr><td data-label="Variable"><code>OIDC_PROVIDER_ID</code></td><td data-label="Purpose">Stable provider ID used in the callback URL</td></tr>
 				<tr><td data-label="Variable"><code>OIDC_ISSUER</code></td><td data-label="Purpose">Issuer URL; discovery at <code>/.well-known/openid-configuration</code></td></tr>
 				<tr><td data-label="Variable"><code>OIDC_DISCOVERY_URL</code></td><td data-label="Purpose">Optional override when the issuer isn't reachable from the app</td></tr>
@@ -384,7 +385,7 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 		</table>
 		</div>
 
-		<div class="note"><p>Replace every example secret from <code>.env.example</code> and the Compose files before going live: the Better Auth secret, the OIDC client secret, the Garage key and <code>GARAGE_RPC_SECRET</code>.</p></div>
+		<div class="note"><p>Replace every example secret from <code>.env.example</code> and the Compose files before going live: the Better Auth and integration secrets, the OIDC client secret, the Garage key and <code>GARAGE_RPC_SECRET</code>.</p></div>
 
 		<h3 id="database-migrations">Database migrations <a class="anchor" href="#database-migrations" aria-label="Link to this section">#</a></h3>
 		<p><code>db:push</code> is for development databases. Deployed databases apply the migrations in <code>drizzle/</code>, which ship in the Docker image: run <code>bun server/db/migrate.js</code> from the image before the app starts, for example as a Kubernetes initContainer or a pre-deploy Job (the <a href="#kubernetes-with-helm">Helm chart</a> does this for you). Concurrent runs are serialized, so one initContainer per replica is safe. After a schema change, add a migration with <code>bun run db:generate</code>.</p>
@@ -398,6 +399,7 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 				<div class="code"><pre>kubectl create secret generic mainty \
   --from-literal=DATABASE_URL='postgres://user:password@db.example.com:5432/mainty' \
   --from-literal=BETTER_AUTH_SECRET="$(openssl rand -base64 32)" \
+  --from-literal=INTEGRATION_SECRET="$(openssl rand -base64 32)" \
   --from-literal=OIDC_CLIENT_SECRET='…' \
   --from-literal=S3_ACCESS_KEY_ID='…' \
   --from-literal=S3_SECRET_ACCESS_KEY='…'</pre><button class="copy" type="button">Copy</button></div>

@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { IntegrationConnect } from "../../shared/api/integrations";
-import { providerLabels } from "../../shared/issues";
+import { normalizeEmail } from "../../shared/email";
+import { normalizeJiraBaseUrl, providerLabels } from "../../shared/issues";
 import type { Integration, IssueProvider } from "../../shared/types";
 import {
   Button,
@@ -19,6 +20,7 @@ import {
   connectIntegration,
   disconnectIntegration,
   fetchIntegrations,
+  rotateWebhookSecret,
 } from "../lib/api";
 import { schemaValidator, submitForm, useAppForm } from "../lib/app-form";
 import { keys } from "../lib/queries";
@@ -76,20 +78,38 @@ function connectionFromForm(
   };
 }
 
+/**
+ * Whether the stored token can be kept: the server only reuses a Jira token
+ * for the same site and account, so it can't be sent to another site.
+ */
+function keepsToken(
+  integration: Integration | undefined,
+  values: ConnectionFormValues,
+): boolean {
+  if (!integration) return false;
+  return (
+    integration.provider === "github" ||
+    (integration.baseUrl === normalizeJiraBaseUrl(values.baseUrl) &&
+      integration.email === normalizeEmail(values.email))
+  );
+}
+
 function connectionErrors(
   provider: IssueProvider,
-  connected: boolean,
+  integration: Integration | undefined,
   values: ConnectionFormValues,
 ) {
   const baseUrl = values.baseUrl.trim();
   const email = values.email.trim();
   return {
     token:
-      connected || values.token.trim()
+      keepsToken(integration, values) || values.token.trim()
         ? undefined
-        : provider === "github"
-          ? "The access token is required."
-          : "The API token is required.",
+        : integration
+          ? "Enter the API token again for a new site or account."
+          : provider === "github"
+            ? "The access token is required."
+            : "The API token is required.",
     ...(provider === "jira"
       ? {
           baseUrl: !baseUrl
@@ -133,8 +153,7 @@ function ConnectionForm({
         (m) => m.IntegrationModel.connect,
         (values: ConnectionFormValues) => connectionFromForm(provider, values),
         {
-          check: (values) =>
-            connectionErrors(provider, Boolean(integration), values),
+          check: (values) => connectionErrors(provider, integration, values),
         },
       ),
       onChangeAsyncDebounceMs: 250,
@@ -183,7 +202,9 @@ function ConnectionForm({
               wide={provider === "github"}
               hint={
                 integration
-                  ? "Leave empty to keep the current token."
+                  ? provider === "jira"
+                    ? "Leave empty to keep the current token. A new site or account needs the token again."
+                    : "Leave empty to keep the current token."
                   : provider === "github"
                     ? "A fine-grained token with read access to issues."
                     : "Create one at id.atlassian.com → Security → API tokens. Worklogs are written as this account."
@@ -229,12 +250,14 @@ function ConnectionPanel({
   busy,
   onConnect,
   onDisconnect,
+  onRotateSecret,
 }: {
   provider: IssueProvider;
   integration: Integration | undefined;
   busy: boolean;
   onConnect: Connect;
   onDisconnect: () => void;
+  onRotateSecret: () => void;
 }) {
   const name = providerLabels[provider];
   return (
@@ -279,7 +302,18 @@ function ConnectionPanel({
                 },
                 {
                   label: "Webhook secret",
-                  value: <Code>{integration.webhookSecret}</Code>,
+                  value: (
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Code>{integration.webhookSecret}</Code>
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={onRotateSecret}
+                      >
+                        Replace secret
+                      </Button>
+                    </span>
+                  ),
                 },
                 {
                   label: "Last sync",
@@ -359,6 +393,18 @@ export function IntegrationsView({ org, notify }: ViewProps) {
                 void act(
                   () => disconnectIntegration(org, provider),
                   `${providerLabels[provider]} disconnected.`,
+                );
+              }}
+              onRotateSecret={() => {
+                if (
+                  !window.confirm(
+                    `Replace the ${providerLabels[provider]} webhook secret? Deliveries are refused until you enter the new secret in ${providerLabels[provider]}.`,
+                  )
+                )
+                  return;
+                void act(
+                  () => rotateWebhookSecret(org, provider),
+                  "Webhook secret replaced. Enter the new one in the tracker.",
                 );
               }}
             />

@@ -67,6 +67,8 @@ ${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}
 
 The provider must return a verified email claim in `OIDC_DOMAIN`.
 
+An account stays bound to the identity provider's subject (the OIDC `sub` or SAML NameID) it first signed in with. If another subject of the same provider later presents the same email address (a recycled mailbox, or a person deleted and recreated in the identity provider), sign-in is refused with `ACCOUNT_BOUND_TO_ANOTHER_IDENTITY`, so a reused address can't take over someone else's account. When the same person really did get a new subject, an operator removes the old binding in the database: `DELETE FROM account WHERE provider_id = '<provider ID>' AND user_id = (SELECT id FROM "user" WHERE email = '<address>');`. Their next sign-in binds the new subject.
+
 ### SAML 2.0
 
 Register the app at the identity provider as a service provider:
@@ -115,7 +117,7 @@ Environment variables:
 | `PASSWORD_SIGN_IN` | `true` turns on email and password sign-in |
 | `SMTP_URL` / `MAIL_FROM` | Outgoing email for sign-up and password reset, e.g. `smtps://user:pass@smtp.example.com:465` |
 | `AUTH_ALLOWED_DOMAINS` | Optional comma-separated email domains that may create an account with a password or a social login (default: any) |
-| `INTEGRATION_SECRET` | Optional key (at least 32 characters) for encrypting GitHub and Jira tokens; defaults to `BETTER_AUTH_SECRET` |
+| `INTEGRATION_SECRET` | Key (at least 32 characters) for encrypting GitHub and Jira tokens and webhook secrets. Required in production; elsewhere it defaults to `BETTER_AUTH_SECRET`. Installations that ran without it can set it to their `BETTER_AUTH_SECRET` to keep existing connections |
 | `JIRA_ALLOWED_HOSTS` | Optional comma-separated Jira hosts besides `*.atlassian.net` |
 | `OIDC_GROUPS_CLAIM` | OIDC, optional: ID token or userinfo claim that lists the user's groups (default `groups`); see [Roles from identity provider groups](#roles-from-identity-provider-groups) |
 
@@ -223,7 +225,7 @@ Entries can be booked to a **project** and one of its **tasks** (from the timer 
 
 A task can link to an issue: paste a GitHub issue or pull request URL, `owner/repo#12`, or a Jira URL (`https://site.atlassian.net/browse/OPS-12`). When the project names its issue tracker (a GitHub repository, or a Jira site and project key), `#12`, `12` or `OPS-12` are enough. References are parsed in `src/shared/issues.ts`, and a project links each issue to one task only.
 
-Administrators connect each organization to GitHub and Jira under *Administration → Integrations* (`/api/orgs/:org/integrations`). The token is checked with the tracker, stored encrypted (AES-GCM, key from `INTEGRATION_SECRET` or else `BETTER_AUTH_SECRET`; changing it means reconnecting) and never sent to browsers. GitHub takes a fine-grained token with read access to issues; public repositories also work without a connection. Jira takes the Cloud site, an account email and an API token; the server only calls `*.atlassian.net` sites and hosts listed in `JIRA_ALLOWED_HOSTS` (comma-separated, for Jira Data Center).
+Administrators connect each organization to GitHub and Jira under *Administration → Integrations* (`/api/orgs/:org/integrations`). The token is checked with the tracker, stored encrypted (AES-GCM, key from `INTEGRATION_SECRET`; changing it means reconnecting) and never sent to browsers. A Jira token is only kept when the site and account stay the same. Webhook secrets are encrypted too and can be replaced from the integration page; each signed delivery is applied once, and deliveries older than 30 days are ignored. If a tracker sends two byte-identical deliveries (for example closing, reopening and closing an issue within the same second), the repeat is ignored too; *Sync* brings the task up to date. The first start of a version that encrypts webhook secrets encrypts the existing ones, which earlier versions can't read: replace every replica at once (or expect webhook deliveries to fail until the rollout finishes). GitHub takes a fine-grained token with read access to issues; public repositories also work without a connection. Jira takes the Cloud site, an account email and an API token; the server only calls `*.atlassian.net` sites and hosts listed in `JIRA_ALLOWED_HOSTS` (comma-separated, for Jira Data Center).
 
 With a connection, on a project with an issue tracker:
 
@@ -392,7 +394,7 @@ Tracker clients, sync and worklogs live in `src/server/integrations/`. `plugins/
 
 Use plain TypeBox types in shared schemas, not Elysia's `t`: it is the same library, but the client can't import Elysia. Two differences matter: `Type.Integer` rejects numeric strings in JSON bodies, and numbers in a query string need `Type.Number` (see `queryCount`), which Elysia converts from text.
 
-Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. `compose.yaml` is for local development and tests only: it starts Keycloak in dev mode with an `admin`/`admin` console and falls back to the published example credentials for Garage and PostgreSQL. In production, run the app image on port 3000 behind TLS with its own PostgreSQL, S3 storage and identity provider, and set every secret (`BETTER_AUTH_SECRET`, `OIDC_CLIENT_SECRET` and any other sign-in method's secrets, `SMTP_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `DATABASE_URL`) explicitly.
+Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. `compose.yaml` is for local development and tests only: it starts Keycloak in dev mode with an `admin`/`admin` console and falls back to the published example credentials for Garage and PostgreSQL. In production, run the app image on port 3000 behind TLS with its own PostgreSQL, S3 storage and identity provider, and set every secret (`BETTER_AUTH_SECRET`, `INTEGRATION_SECRET`, `OIDC_CLIENT_SECRET` and any other sign-in method's secrets, `SMTP_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `DATABASE_URL`) explicitly.
 
 ## Operational checks
 

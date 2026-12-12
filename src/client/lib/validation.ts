@@ -1,6 +1,6 @@
 import type { TSchema } from "@sinclair/typebox";
-import { type TypeCheck, TypeCompiler } from "@sinclair/typebox/compiler";
 import { type ValueError, ValueErrorType } from "@sinclair/typebox/errors";
+import { Value } from "@sinclair/typebox/value";
 import { AbsenceModel } from "../../shared/api/absences";
 import { ExpenseModel } from "../../shared/api/expenses";
 import { FinanceModel } from "../../shared/api/finance";
@@ -30,18 +30,6 @@ export const models = {
 };
 
 export type Models = typeof models;
-
-const checks = new WeakMap<TSchema, TypeCheck<TSchema>>();
-
-/** The shared schema compiled once, as the server does ahead of time. */
-function compiled<T extends TSchema>(schema: T): TypeCheck<T> {
-  let check = checks.get(schema);
-  if (!check) {
-    check = TypeCompiler.Compile(schema);
-    checks.set(schema, check);
-  }
-  return check as TypeCheck<T>;
-}
 
 /** Field names that don't read well when split into words. */
 const knownLabels: Record<string, string> = {
@@ -117,9 +105,10 @@ function describe(issue: ValueError): string {
  * form's error line; null when it does. The field is named after its property.
  */
 export function inputError(schema: TSchema, input: unknown): string | null {
-  const check = compiled(schema);
-  if (check.Check(input)) return null;
-  const issue = check.Errors(input).First();
+  // Interpreted, not compiled: the compiler builds functions from strings,
+  // which the app's Content-Security-Policy (script-src 'self') forbids.
+  if (Value.Check(schema, input)) return null;
+  const issue = Value.Errors(schema, input).First();
   return issue ? describe(innermost(issue)) : "The request is invalid.";
 }
 
@@ -134,11 +123,10 @@ export function fieldErrors(
   input: unknown,
   fields: Record<string, string> = {},
 ): Record<string, string> {
-  const check = compiled(schema);
   const errors: Record<string, string> = {};
-  if (check.Check(input)) return errors;
+  if (Value.Check(schema, input)) return errors;
   const mapped = Object.keys(fields).sort((a, b) => b.length - a.length);
-  for (const error of check.Errors(input)) {
+  for (const error of Value.Errors(schema, input)) {
     const issue = innermost(error);
     const path = issue.path.slice(1);
     const prefix = mapped.find(

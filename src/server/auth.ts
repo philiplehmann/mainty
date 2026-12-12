@@ -318,6 +318,26 @@ export const auth = betterAuth({
               "UNVERIFIED_ACCOUNT",
               "An unverified account uses this email address.",
             );
+          // Email addresses can be reassigned (a recycled mailbox, a renamed
+          // colleague), the IdP subject can't: an account already bound to
+          // another subject of this provider is not handed to a new one.
+          const bound = await database.findMany<{ accountId: string }>({
+            model: "account",
+            where: [
+              { field: "userId", value: existingUser.id },
+              { field: "providerId", value: input.providerId },
+            ],
+          });
+          if (
+            bound.length > 0 &&
+            !bound.some(
+              (account) => account.accountId === input.accountKey.accountId,
+            )
+          )
+            return reject(
+              "ACCOUNT_BOUND_TO_ANOTHER_IDENTITY",
+              "This email address belongs to another sign-in. Ask an administrator for help.",
+            );
           return {
             action: "link",
             userId: existingUser.id,

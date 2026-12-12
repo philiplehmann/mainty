@@ -15,6 +15,7 @@ export const e2eEnv = {
     "postgres://maintenance:maintenance@postgres:5432/maintenance",
   BETTER_AUTH_URL: "http://localhost:3100",
   BETTER_AUTH_SECRET: "playwright-e2e-secret-32-characters-long",
+  INTEGRATION_SECRET: "playwright-e2e-integration-secret-32-chars",
   OIDC_PROVIDER_ID: "maintenance-oidc",
   OIDC_ISSUER: "http://host.docker.internal:28080/realms/maintenance",
   OIDC_DISCOVERY_URL: "http://keycloak:8080/realms/maintenance",

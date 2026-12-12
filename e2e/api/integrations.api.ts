@@ -289,6 +289,39 @@ test.describe("PUT /integrations/:provider", { tag: "@api" }, () => {
     expect(await integrationOf(api, fresh, "github")).toEqual(integration);
   });
 
+  test("keeps a Jira token only for the same site and account", async ({
+    api,
+  }) => {
+    const fresh = await createOrg(api, "Jira Reconnect Org");
+    const first = await connect(api, fresh, "jira");
+    // Same site and account (as typed differently): the token is kept.
+    const { integration } = await expectJson(
+      await api.owner.put(fresh.path("/integrations/jira"), {
+        ...jira,
+        token: "",
+        baseUrl: "https://ACME.atlassian.net/",
+        email: "BOT@example.com",
+        timeZone: "UTC",
+      }),
+    );
+    expect(integration).toEqual({ ...first, timeZone: "UTC" });
+    // Another site or account must not receive the stored token.
+    for (const change of [
+      { baseUrl: "https://other.atlassian.net" },
+      { email: "someone@example.com" },
+    ])
+      await expectError(
+        await api.owner.put(fresh.path("/integrations/jira"), {
+          ...jira,
+          ...change,
+          token: "",
+        }),
+        400,
+        "Enter the API token again when you change the Jira site or account.",
+      );
+    expect(await integrationOf(api, fresh, "jira")).toEqual(integration);
+  });
+
   test("connects Jira with the site and email normalized", async ({ api }) => {
     const fresh = await createOrg(api, "Jira Connect Org");
     const { integration } = await expectJson(
@@ -534,6 +567,61 @@ test.describe("DELETE /integrations/:provider", { tag: "@api" }, () => {
       adminOnly("manage integrations"),
     );
     expect(await integrationOf(api, connected, "github")).toEqual(integration);
+  });
+});
+
+test.describe("POST /integrations/:provider/webhook-secret", {
+  tag: "@api",
+}, () => {
+  test("replaces the webhook secret and nothing else", async ({ api }) => {
+    const org = await createOrg(api, "Rotate Secret Org");
+    const before = await connect(api, org, "github");
+    const { integration } = await expectJson(
+      await api.admin.post(org.path("/integrations/github/webhook-secret")),
+    );
+    expect(integration).toEqual({
+      ...before,
+      webhookSecret: expect.any(String),
+    });
+    expect(integration.webhookSecret).not.toBe(before.webhookSecret);
+    expect(await integrationOf(api, org, "github")).toEqual(integration);
+  });
+
+  test("is 404 when not connected and validates the provider", async ({
+    api,
+  }) => {
+    const org = await createOrg(api, "Rotate Nothing Org");
+    await expectError(
+      await api.owner.post(org.path("/integrations/jira/webhook-secret")),
+      404,
+      "Not connected.",
+    );
+    await expectError(
+      await api.owner.post(org.path("/integrations/gitlab/webhook-secret")),
+      422,
+    );
+  });
+
+  test("checks access before replacing", async ({ api }) => {
+    const org = await createOrg(api, "Rotate Access Org");
+    const integration = await connect(api, org, "github");
+    const path = org.path("/integrations/github/webhook-secret");
+    await expectError(
+      await api.anonymous.post(path),
+      401,
+      "Sign in to use the planner.",
+    );
+    await expectError(
+      await api.outsider.post(path),
+      404,
+      "Organization not found.",
+    );
+    await expectError(
+      await api.member.post(path),
+      403,
+      adminOnly("manage integrations"),
+    );
+    expect(await integrationOf(api, org, "github")).toEqual(integration);
   });
 });
 

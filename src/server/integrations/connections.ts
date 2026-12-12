@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, notLike } from "drizzle-orm";
 import { isEmail, normalizeEmail } from "../../shared/email";
 import { normalizeJiraBaseUrl, providerLabels } from "../../shared/issues";
 import type { Actor, Integration, IssueProvider } from "../../shared/types";
@@ -9,7 +9,12 @@ import { integrations } from "../db/schema";
 import { githubAccount } from "./github";
 import { TrackerError } from "./http";
 import { type JiraCredentials, jiraAccount, jiraSiteAllowed } from "./jira";
-import { decryptSecret, encryptSecret, randomSecret } from "./secrets";
+import {
+  decryptSecret,
+  encryptSecret,
+  isEncrypted,
+  randomSecret,
+} from "./secrets";
 
 type Row = typeof integrations.$inferSelect;
 
@@ -25,7 +30,25 @@ export interface Connection {
   webhookSecret: string;
 }
 
-function toIntegration(row: Row): Integration {
+/**
+ * The webhook secret in clear, or null when it can't be decrypted because
+ * `INTEGRATION_SECRET` changed. Connections made before webhook secrets were
+ * encrypted keep a plain one until `encryptWebhookSecrets` has run.
+ */
+async function webhookSecretOf(row: Row): Promise<string | null> {
+  if (!isEncrypted(row.webhookSecret)) return row.webhookSecret;
+  try {
+    return await decryptSecret(row.webhookSecret);
+  } catch {
+    return null;
+  }
+}
+
+const keyChanged =
+  "The integration key changed. Reconnect with a new token, then enter the new webhook secret in the tracker.";
+
+async function toIntegration(row: Row): Promise<Integration> {
+  const webhookSecret = await webhookSecretOf(row);
   return {
     provider: row.provider,
     baseUrl: row.baseUrl,
@@ -33,13 +56,15 @@ function toIntegration(row: Row): Integration {
     account: row.account,
     timeZone: row.timeZone,
     webhookPath: `/api/webhooks/${row.provider}/${row.id}`,
-    webhookSecret: row.webhookSecret,
+    webhookSecret: webhookSecret ?? "",
     lastSyncAt: row.lastSyncAt?.toISOString() ?? null,
-    lastError: row.lastError,
+    lastError: webhookSecret === null ? keyChanged : row.lastError,
   };
 }
 
 async function toConnection(row: Row): Promise<Connection> {
+  const webhookSecret = await webhookSecretOf(row);
+  if (webhookSecret === null) throw new Error(keyChanged);
   return {
     id: row.id,
     organizationId: row.organizationId,
@@ -48,7 +73,7 @@ async function toConnection(row: Row): Promise<Connection> {
     email: row.email,
     token: await decryptSecret(row.secret),
     timeZone: row.timeZone,
-    webhookSecret: row.webhookSecret,
+    webhookSecret,
   };
 }
 
@@ -93,7 +118,8 @@ export async function connectionById(
     .select()
     .from(integrations)
     .where(and(eq(integrations.id, id), eq(integrations.provider, provider)));
-  return row ? toConnection(row) : null;
+  // A connection whose secrets can't be read can't check a signature either.
+  return row ? toConnection(row).catch(() => null) : null;
 }
 
 export async function listIntegrations(orgId: string): Promise<Integration[]> {
@@ -101,7 +127,7 @@ export async function listIntegrations(orgId: string): Promise<Integration[]> {
     .select()
     .from(integrations)
     .where(eq(integrations.organizationId, orgId));
-  return rows.map(toIntegration);
+  return Promise.all(rows.map(toIntegration));
 }
 
 export async function recordSync(
@@ -115,7 +141,11 @@ export async function recordSync(
 }
 
 export interface ConnectInput {
-  /** Empty keeps the stored token, e.g. to change only the time zone. */
+  /**
+   * Empty keeps the stored token, e.g. to change only the time zone. A Jira
+   * token is only kept for the same site and account: otherwise an admin
+   * could send a colleague's stored token to another Jira site.
+   */
   token: string;
   baseUrl?: string | null;
   email?: string | null;
@@ -139,10 +169,6 @@ export async function connect(
   input: ConnectInput,
 ): Promise<Integration> {
   const existing = await findRow(orgId, provider);
-  const token =
-    input.token.trim() ||
-    (existing ? await decryptSecret(existing.secret) : "");
-  if (!token) throw new RequestError(400, "Enter an API token.");
   if (!validTimeZone(input.timeZone))
     throw new RequestError(400, "Choose a valid time zone.");
   let baseUrl: string | null = null;
@@ -164,6 +190,26 @@ export async function connect(
     if (!isEmail(email))
       throw new RequestError(400, "Enter the email of the Jira account.");
   }
+  const keepsToken =
+    existing !== null &&
+    existing.baseUrl === baseUrl &&
+    existing.email === email;
+  // A stored token that can't be decrypted (the integration key changed)
+  // has to be entered again.
+  const token =
+    input.token.trim() ||
+    (existing && keepsToken
+      ? await decryptSecret(existing.secret).catch(() => "")
+      : "");
+  if (!token)
+    throw new RequestError(
+      400,
+      !existing
+        ? "Enter an API token."
+        : keepsToken
+          ? "Enter the API token again."
+          : "Enter the API token again when you change the Jira site or account.",
+    );
   let account: string;
   try {
     account =
@@ -189,6 +235,11 @@ export async function connect(
     secret: await encryptSecret(token),
     timeZone: input.timeZone,
     lastError: null,
+    // Reconnecting after the integration key changed also replaces the
+    // webhook secret, which can't be read any more.
+    ...(existing && (await webhookSecretOf(existing)) === null
+      ? { webhookSecret: await encryptSecret(randomSecret()) }
+      : {}),
   };
   const saved = await db.transaction(async (tx) => {
     const [row] = existing
@@ -203,7 +254,7 @@ export async function connect(
             id: `integration-${crypto.randomUUID()}`,
             organizationId: orgId,
             provider,
-            webhookSecret: randomSecret(),
+            webhookSecret: await encryptSecret(randomSecret()),
             ...values,
           })
           .returning();
@@ -221,6 +272,57 @@ export async function connect(
     return row;
   });
   return toIntegration(saved);
+}
+
+/**
+ * Replaces the webhook secret, e.g. after it leaked. Deliveries signed with
+ * the old one are refused until the tracker has the new one.
+ */
+export async function rotateWebhookSecret(
+  orgId: string,
+  actor: Actor,
+  provider: IssueProvider,
+): Promise<Integration> {
+  const existing = await findRow(orgId, provider);
+  if (!existing) throw new RequestError(404, "Not connected.");
+  const webhookSecret = await encryptSecret(randomSecret());
+  const saved = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(integrations)
+      .set({ webhookSecret })
+      .where(eq(integrations.id, existing.id))
+      .returning();
+    await recordAudit(tx, orgId, actor, [
+      {
+        action: "integration.webhook_secret_rotated",
+        entityType: "integration",
+        entityId: existing.id,
+        summary: `Replaced the ${providerLabels[provider]} webhook secret`,
+        changes: null,
+      },
+    ]);
+    return row;
+  });
+  return toIntegration(saved);
+}
+
+/** Encrypts webhook secrets stored in clear by earlier versions. */
+export async function encryptWebhookSecrets(): Promise<number> {
+  const rows = await db
+    .select({ id: integrations.id, webhookSecret: integrations.webhookSecret })
+    .from(integrations)
+    .where(notLike(integrations.webhookSecret, "v1:%"));
+  for (const row of rows)
+    await db
+      .update(integrations)
+      .set({ webhookSecret: await encryptSecret(row.webhookSecret) })
+      .where(
+        and(
+          eq(integrations.id, row.id),
+          eq(integrations.webhookSecret, row.webhookSecret),
+        ),
+      );
+  return rows.length;
 }
 
 export async function disconnect(

@@ -277,13 +277,13 @@ test.describe("POST /api/webhooks/github/:id", { tag: "@api" }, () => {
       issueStatus: "closed",
     });
 
-    // The same state again changes nothing.
+    // Another event with the same state changes nothing.
     expect(
       await expectJson(
         await github(
           api,
           hook,
-          githubIssueEvent(repository, "closed", 7, "Fix the pump", "closed"),
+          githubIssueEvent(repository, "edited", 7, "Fix the pump", "closed"),
         ),
       ),
     ).toEqual({ ok: true, updated: 0, created: 0 });
@@ -369,12 +369,17 @@ test.describe("POST /api/webhooks/github/:id", { tag: "@api" }, () => {
     for (const project of [manual, archived, otherRepo])
       expect(await tasksOf(api, org, project.id)).toEqual([]);
 
-    // A repeated delivery doesn't import the issue twice.
+    // The same delivery again is ignored, and another one for the issue
+    // doesn't import it twice.
     expect(await expectJson(await github(api, hook, opened))).toEqual({
       ok: true,
-      updated: 0,
-      created: 0,
+      ignored: true,
     });
+    expect(
+      await expectJson(
+        await github(api, hook, { ...opened, sender: { login: "retry" } }),
+      ),
+    ).toEqual({ ok: true, updated: 0, created: 0 });
     // Issues opened as closed aren't imported.
     expect(
       await expectJson(
@@ -549,6 +554,66 @@ test.describe("POST /api/webhooks/github/:id", { tag: "@api" }, () => {
       await expectJson(await github(api, hook, JSON.parse(limit), "ping")),
     ).toEqual({ ok: true });
   });
+
+  test("applies a delivery once and refuses replays", async ({ api }) => {
+    const repository = repo();
+    const project = await createProject(api, org, {
+      provider: "github",
+      project: repository,
+      baseUrl: null,
+    });
+    const task = await createTask(api, org, project.id, `${repository}#3`);
+    const closed = githubIssueEvent(repository, "closed", 3, "Pump", "closed");
+    const reopened = githubIssueEvent(repository, "reopened", 3, "Pump");
+    expect(await expectJson(await github(api, hook, closed))).toEqual({
+      ok: true,
+      updated: 1,
+      created: 0,
+    });
+    expect(await expectJson(await github(api, hook, reopened))).toEqual({
+      ok: true,
+      updated: 1,
+      created: 0,
+    });
+    // Replaying the captured "closed" delivery must not close it again.
+    expect(await expectJson(await github(api, hook, closed))).toEqual({
+      ok: true,
+      ignored: true,
+    });
+    expect(await taskById(api, org, task.id)).toMatchObject({ done: false });
+  });
+
+  test("refuses comment payloads relabelled as issue events and stale events", async ({
+    api,
+  }) => {
+    const repository = repo();
+    const project = await createProject(api, org, {
+      provider: "github",
+      project: repository,
+      baseUrl: null,
+    });
+    const task = await createTask(api, org, project.id, `${repository}#4`);
+    const deleted = githubIssueEvent(repository, "deleted", 4, "Pump");
+    // An issue_comment "deleted" delivery sent with an "issues" event header.
+    expect(
+      await expectJson(
+        await github(api, hook, { ...deleted, comment: { id: 1 } }),
+      ),
+    ).toEqual({ ok: true, ignored: true });
+    const old = githubIssueEvent(repository, "closed", 4, "Pump", "closed");
+    expect(
+      await expectJson(
+        await github(api, hook, {
+          ...old,
+          issue: { ...old.issue, updated_at: "2020-01-01T00:00:00Z" },
+        }),
+      ),
+    ).toEqual({ ok: true, ignored: true });
+    expect(await taskById(api, org, task.id)).toMatchObject({
+      done: false,
+      issueStatus: "",
+    });
+  });
 });
 
 test.describe("POST /api/webhooks/jira/:id", { tag: "@api" }, () => {
@@ -607,12 +672,17 @@ test.describe("POST /api/webhooks/jira/:id", { tag: "@api" }, () => {
     ]);
     for (const project of [otherSite, manual])
       expect(await tasksOf(api, org, project.id)).toEqual([]);
-    // Again: nothing new.
+    // The same delivery again is ignored, and another one for the issue
+    // doesn't import it twice.
     expect(await expectJson(await jira(api, hook, created))).toEqual({
       ok: true,
-      updated: 0,
-      created: 0,
+      ignored: true,
     });
+    expect(
+      await expectJson(
+        await jira(api, hook, { ...created, timestamp: Date.now() }),
+      ),
+    ).toEqual({ ok: true, updated: 0, created: 0 });
     // Issues created as done aren't imported.
     expect(
       await expectJson(
