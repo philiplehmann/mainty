@@ -8,7 +8,10 @@ import {
 import { access } from "../../plugins/access";
 import { actorOf } from "../state/service";
 
-const manage = { admin: "manage integrations" };
+const manage = {
+  admin: "manage integrations",
+  feature: "projects",
+} as const;
 const provider = t.Object({ provider: t.UnionEnum(issueProviderValues) });
 
 /** An organization's GitHub and Jira connections. */

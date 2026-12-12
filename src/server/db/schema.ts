@@ -19,6 +19,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { featureValues } from "../../shared/features";
 import {
   absenceStatusValues,
   absenceTypeValues,
@@ -54,6 +55,11 @@ function timeWindow(start: AnyPgColumn, end: AnyPgColumn): SQL {
   return sql`(${start} IS NULL AND ${end} IS NULL) OR (${start} IS NOT NULL AND ${end} IS NOT NULL AND ${start} < ${end})`;
 }
 
+/** A set of feature names (see `src/shared/features.ts`); duplicates are rejected by the app. */
+function featureSet(column: AnyPgColumn): SQL {
+  return sql`array_ndims(${column}) IS NULL OR (array_ndims(${column}) = 1 AND ${column} <@ ARRAY[${sql.raw(featureValues.map((feature) => `'${feature}'`).join(", "))}]::text[])`;
+}
+
 /** A tenant: every plan record belongs to exactly one organization. */
 export const organizations = pgTable(
   "organizations",
@@ -71,6 +77,13 @@ export const organizations = pgTable(
     oidcOwnerGroup: text("oidc_owner_group"),
     /** OIDC group whose members administer the organization (needs an owner group). */
     oidcAdminGroup: text("oidc_admin_group"),
+    /** The features members see unless their own overrides say otherwise. */
+    features: text("features")
+      .array()
+      .notNull()
+      .default(
+        sql`ARRAY[${sql.raw(featureValues.map((feature) => `'${feature}'`).join(", "))}]::text[]`,
+      ),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -92,6 +105,7 @@ export const organizations = pgTable(
       "organizations_oidc_admin_group",
       sql`${table.oidcAdminGroup} IS NULL OR (${table.oidcOwnerGroup} IS NOT NULL AND ${trimmedText(table.oidcAdminGroup, 200)})`,
     ),
+    check("organizations_features", featureSet(table.features)),
   ],
 );
 
@@ -149,6 +163,16 @@ export const teamMembers = pgTable(
       scale: 2,
       mode: "number",
     }),
+    /** Features this person has although the organization has them off. */
+    enabledFeatures: text("enabled_features")
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    /** Features this person doesn't have although the organization has them on. */
+    disabledFeatures: text("disabled_features")
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
   },
   (table) => [
     uniqueIndex("team_members_org_user_unique").on(
@@ -178,6 +202,12 @@ export const teamMembers = pgTable(
     check(
       "team_members_linked_email",
       sql`${table.userId} IS NULL OR ${table.email} IS NOT NULL`,
+    ),
+    check("team_members_enabled_features", featureSet(table.enabledFeatures)),
+    check("team_members_disabled_features", featureSet(table.disabledFeatures)),
+    check(
+      "team_members_feature_overrides",
+      sql`NOT (${table.enabledFeatures} && ${table.disabledFeatures})`,
     ),
     check(
       "team_members_owner_linked",

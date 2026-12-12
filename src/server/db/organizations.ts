@@ -11,6 +11,12 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { weeklySchedule } from "../../shared/availability";
 import { DEFAULT_CURRENCIES, DEFAULT_CURRENCY } from "../../shared/currency";
+import {
+  type Feature,
+  normalizeFeatures,
+  normalizeOverrides,
+  viewerFeatures,
+} from "../../shared/features";
 import { SLUG_MAX_LENGTH, slugify } from "../../shared/slug";
 import type { Actor, OrganizationSummary, OrgRole } from "../../shared/types";
 import { receiptStorage } from "../storage";
@@ -45,6 +51,10 @@ export interface Membership extends OrganizationSummary {
   /** Expense currencies from the finance settings, or the defaults. */
   currency: string;
   currencies: string[];
+  /** The organization's default features. */
+  organizationFeatures: Feature[];
+  /** What the viewer can use; see `viewerFeatures`. */
+  features: Feature[];
 }
 
 async function bumpRevision(executor: Executor, orgId: string): Promise<void> {
@@ -88,6 +98,9 @@ export async function findMembership(
       rolesFromGroups: sql<boolean>`${organizations.oidcOwnerGroup} IS NOT NULL`,
       currency: organizationFinance.currency,
       currencies: organizationFinance.currencies,
+      organizationFeatures: organizations.features,
+      enabledFeatures: teamMembers.enabledFeatures,
+      disabledFeatures: teamMembers.disabledFeatures,
     })
     .from(teamMembers)
     .innerJoin(organizations, eq(organizations.id, teamMembers.organizationId))
@@ -103,10 +116,41 @@ export async function findMembership(
       ),
     );
   if (!row) return null;
+  const { enabledFeatures, disabledFeatures, ...membership } = row;
+  const isAdmin = row.role !== "member";
+  const organizationFeatures = normalizeFeatures(row.organizationFeatures);
+  // Administrators review everyone's records, so they need what others use.
+  const others = isAdmin
+    ? (
+        await db
+          .select({
+            enabled: teamMembers.enabledFeatures,
+            disabled: teamMembers.disabledFeatures,
+          })
+          .from(teamMembers)
+          .where(
+            and(
+              eq(teamMembers.organizationId, row.id),
+              eq(teamMembers.active, true),
+              ne(teamMembers.id, row.teamMemberId),
+            ),
+          )
+      ).map(normalizeOverrides)
+    : [];
   return {
-    ...row,
+    ...membership,
     currency: row.currency ?? DEFAULT_CURRENCY,
     currencies: row.currencies ?? [...DEFAULT_CURRENCIES],
+    organizationFeatures,
+    features: viewerFeatures(
+      isAdmin,
+      organizationFeatures,
+      normalizeOverrides({
+        enabled: enabledFeatures,
+        disabled: disabledFeatures,
+      }),
+      others,
+    ),
   };
 }
 

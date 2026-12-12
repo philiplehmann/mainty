@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { absenceStatusFilters } from "../components/absences";
 import { searchBoolean, searchEnum, searchString } from "../lib/search";
+import { requireFeature } from "../org/guards";
 import { AbsencesView } from "../views/AbsencesView";
 
 export const Route = createFileRoute("/o/$slug/absences")({
@@ -17,7 +18,9 @@ export const Route = createFileRoute("/o/$slug/absences")({
     past: searchBoolean(search.past),
   }),
   /** Team members see their own absences instead. */
-  beforeLoad: ({ context, params }) => {
+  beforeLoad: (args) => {
+    requireFeature("absences")(args);
+    const { context, params } = args;
     if (!context.viewer.isAdmin)
       throw redirect({
         to: "/o/$slug/members/$memberId/absences",

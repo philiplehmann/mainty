@@ -12,6 +12,8 @@ import {
   updateExpense,
 } from "./service";
 
+const feature = { feature: "expenses" } as const;
+
 export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
   .use(access)
   .get(
@@ -23,12 +25,12 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
         query.memberId,
       ),
     }),
-    { org: true, query: ExpenseModel.query },
+    { org: feature, query: ExpenseModel.query },
   )
   .get(
     "/report",
     ({ query, viewer }) => expenseReport(viewer.organizationId, viewer, query),
-    { org: true, query: ExpenseModel.report },
+    { org: feature, query: ExpenseModel.report },
   )
   // Reference rates into the organization's currency, for previews only.
   .get(
@@ -36,14 +38,14 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
     async ({ viewer }) => ({
       exchangeRates: await latestRates(viewer.organizationCurrency),
     }),
-    { org: true },
+    { org: feature },
   )
   .post(
     "",
     async ({ body, viewer }) => ({
       expense: await createExpense(viewer.organizationId, viewer, body),
     }),
-    { org: true, body: ExpenseModel.form },
+    { org: feature, body: ExpenseModel.form },
   )
   .put(
     "/:expenseId",
@@ -55,7 +57,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
         body,
       ),
     }),
-    { org: true, body: ExpenseModel.form },
+    { org: feature, body: ExpenseModel.form },
   )
   .delete(
     "/:expenseId",
@@ -63,7 +65,7 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
       await deleteExpense(viewer.organizationId, viewer, params.expenseId);
       return { deleted: true };
     },
-    { org: true },
+    { org: feature },
   )
   .post(
     "/:expenseId/review",
@@ -75,11 +77,14 @@ export const expenses = new Elysia({ prefix: "/api/orgs/:org/expenses" })
         body,
       ),
     }),
-    { org: { admin: "review expenses" }, body: ExpenseModel.review },
+    {
+      org: { admin: "review expenses", feature: "expenses" },
+      body: ExpenseModel.review,
+    },
   )
   .get(
     "/:expenseId/receipt",
     ({ params, viewer }) =>
       openReceipt(viewer.organizationId, viewer, params.expenseId),
-    { org: true },
+    { org: feature },
   );

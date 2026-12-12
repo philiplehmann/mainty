@@ -5,6 +5,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import type { Feature } from "../../shared/features";
 import type { OrganizationSummary } from "../../shared/types";
 import {
   Avatar,
@@ -83,11 +84,14 @@ export function Shell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // biome-ignore lint/correctness/useExhaustiveDependencies: close on every page change
   useEffect(() => setMenuOpen(false), [pathname]);
-  const pendingAbsences = state.absences.filter(
-    (absence) =>
-      absence.status === "pending" &&
-      (viewer.isAdmin || absence.memberId === viewer.teamMemberId),
-  ).length;
+  const has = (feature: Feature) => viewer.features.includes(feature);
+  const pendingAbsences = has("absences")
+    ? state.absences.filter(
+        (absence) =>
+          absence.status === "pending" &&
+          (viewer.isAdmin || absence.memberId === viewer.teamMemberId),
+      ).length
+    : 0;
   return (
     <div className="planner-shell min-h-screen grid grid-cols-[248px_minmax(0,1fr)] bg-stone-50 text-slate-800">
       <aside className="planner-sidebar sticky top-0 flex h-screen min-h-screen flex-col overflow-y-auto bg-emerald-950 px-4 py-6 text-emerald-50 max-[850px]:py-3">
@@ -118,37 +122,70 @@ export function Shell() {
           className={`flex flex-1 flex-col max-[850px]:mt-4 ${menuOpen ? "" : "max-[850px]:hidden"}`}
         >
           <nav aria-label="Main navigation">
-            <NavSection title="Planning">
-              <NavLink to="/o/$slug" exact icon="calendar" label="Plan ahead" />
-              <NavLink
-                to="/o/$slug/tasks"
-                icon="tasks"
-                label="Tasks & groups"
-              />
-            </NavSection>
+            {has("planning") && (
+              <NavSection title="Planning">
+                <NavLink
+                  to="/o/$slug"
+                  exact
+                  icon="calendar"
+                  label="Plan ahead"
+                />
+                <NavLink
+                  to="/o/$slug/tasks"
+                  icon="tasks"
+                  label="Tasks & groups"
+                />
+              </NavSection>
+            )}
             <NavSection title="People">
               <NavLink to="/o/$slug/members" icon="users" label="Members" />
-              <NavLink to="/o/$slug/teams" icon="team" label="Teams" />
-              <NavLink
-                to="/o/$slug/absences"
-                icon="away"
-                label={viewer.isAdmin ? "Absence requests" : "My absences"}
-                badge={pendingAbsences}
-              />
+              {has("teams") && (
+                <NavLink to="/o/$slug/teams" icon="team" label="Teams" />
+              )}
+              {has("absences") && (
+                <NavLink
+                  to="/o/$slug/absences"
+                  icon="away"
+                  label={viewer.isAdmin ? "Absence requests" : "My absences"}
+                  badge={pendingAbsences}
+                />
+              )}
             </NavSection>
-            <NavSection title="Records">
-              <NavLink to="/o/$slug/time" icon="timer" label="Time tracking" />
-              <NavLink to="/o/$slug/projects" icon="spark" label="Projects" />
-              <NavLink to="/o/$slug/expenses" icon="receipt" label="Expenses" />
-            </NavSection>
+            {(has("time") || has("expenses")) && (
+              <NavSection title="Records">
+                {has("time") && (
+                  <NavLink
+                    to="/o/$slug/time"
+                    icon="timer"
+                    label="Time tracking"
+                  />
+                )}
+                {has("projects") && (
+                  <NavLink
+                    to="/o/$slug/projects"
+                    icon="spark"
+                    label="Projects"
+                  />
+                )}
+                {has("expenses") && (
+                  <NavLink
+                    to="/o/$slug/expenses"
+                    icon="receipt"
+                    label="Expenses"
+                  />
+                )}
+              </NavSection>
+            )}
             {viewer.isAdmin && (
               <NavSection title="Administration">
                 <NavLink to="/o/$slug/audit" icon="history" label="Audit log" />
-                <NavLink
-                  to="/o/$slug/integrations"
-                  icon="link"
-                  label="Integrations"
-                />
+                {has("projects") && (
+                  <NavLink
+                    to="/o/$slug/integrations"
+                    icon="link"
+                    label="Integrations"
+                  />
+                )}
                 <NavLink
                   to="/o/$slug/settings"
                   icon="settings"

@@ -1,4 +1,5 @@
 import type { CurrencySettings, ExchangeRates } from "../../shared/currency";
+import type { FeatureOverrides, FeatureSettings } from "../../shared/features";
 import type { MemberSummary } from "../../shared/member-summary";
 import type { RoleMapping } from "../../shared/role-mapping";
 import type { TimeReport } from "../../shared/timesheet";
@@ -187,6 +188,29 @@ export function saveRoleMapping(
   mapping: { ownerGroup: string | null; adminGroup: string | null },
 ): Promise<{ mapping: RoleMapping | null; state: MaintenanceState }> {
   return jsonRequest(orgPath(org, "/role-mapping"), "PUT", mapping);
+}
+
+export function fetchFeatureSettings(org: string): Promise<FeatureSettings> {
+  return request(orgPath(org, "/features"));
+}
+
+export function saveOrganizationFeatures(
+  org: string,
+  features: string[],
+): Promise<FeatureSettings> {
+  return jsonRequest(orgPath(org, "/features"), "PUT", { features });
+}
+
+export function saveMemberFeatures(
+  org: string,
+  memberId: string,
+  overrides: FeatureOverrides,
+): Promise<FeatureSettings> {
+  return jsonRequest(
+    orgPath(org, `/members/${encodeURIComponent(memberId)}/features`),
+    "PUT",
+    overrides,
+  );
 }
 
 /** Sends a targeted change; a 409 conflict resolves with the latest state. */

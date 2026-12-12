@@ -1,0 +1,7 @@
+ALTER TABLE "organizations" ADD COLUMN "features" text[] DEFAULT ARRAY['planning', 'teams', 'absences', 'time', 'projects', 'expenses']::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "team_members" ADD COLUMN "enabled_features" text[] DEFAULT ARRAY[]::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "team_members" ADD COLUMN "disabled_features" text[] DEFAULT ARRAY[]::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "organizations" ADD CONSTRAINT "organizations_features" CHECK (array_ndims("organizations"."features") IS NULL OR (array_ndims("organizations"."features") = 1 AND "organizations"."features" <@ ARRAY['planning', 'teams', 'absences', 'time', 'projects', 'expenses']::text[]));--> statement-breakpoint
+ALTER TABLE "team_members" ADD CONSTRAINT "team_members_enabled_features" CHECK (array_ndims("team_members"."enabled_features") IS NULL OR (array_ndims("team_members"."enabled_features") = 1 AND "team_members"."enabled_features" <@ ARRAY['planning', 'teams', 'absences', 'time', 'projects', 'expenses']::text[]));--> statement-breakpoint
+ALTER TABLE "team_members" ADD CONSTRAINT "team_members_disabled_features" CHECK (array_ndims("team_members"."disabled_features") IS NULL OR (array_ndims("team_members"."disabled_features") = 1 AND "team_members"."disabled_features" <@ ARRAY['planning', 'teams', 'absences', 'time', 'projects', 'expenses']::text[]));--> statement-breakpoint
+ALTER TABLE "team_members" ADD CONSTRAINT "team_members_feature_overrides" CHECK (NOT ("team_members"."enabled_features" && "team_members"."disabled_features"));

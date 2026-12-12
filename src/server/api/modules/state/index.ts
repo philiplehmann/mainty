@@ -54,7 +54,7 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
       };
     },
     {
-      org: true,
+      org: { feature: "planning" },
       query: t.Object({
         start: t.String(),
         weeks: t.Numeric({ minimum: 1, maximum: 52, multipleOf: 1 }),

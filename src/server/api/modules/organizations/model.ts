@@ -1,9 +1,14 @@
 import { t } from "elysia";
+import { featureValues } from "../../../../shared/features";
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from "../../../../shared/slug";
 import { id } from "../../utils/schema";
 
 const name = t.String({ minLength: 1, maxLength: 100 });
 const group = t.String({ minLength: 1, maxLength: 200 });
+const features = t.Array(t.UnionEnum(featureValues), {
+  maxItems: featureValues.length,
+  uniqueItems: true,
+});
 
 export const OrganizationModel = {
   name: t.Object({ name }),
@@ -26,4 +31,6 @@ export const OrganizationModel = {
     ownerGroup: t.Union([group, t.Null()]),
     adminGroup: t.Union([group, t.Null()]),
   }),
+  features: t.Object({ features }),
+  memberFeatures: t.Object({ enabled: features, disabled: features }),
 } as const;

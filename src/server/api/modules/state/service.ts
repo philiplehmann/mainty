@@ -119,6 +119,13 @@ function canonicalJson(value: unknown): string {
   );
 }
 
+/** Records sorted by id, to compare lists whatever their order. */
+function byId<T extends { id: string }>(records: readonly T[]): T[] {
+  return [...records].sort((left, right) =>
+    left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+  );
+}
+
 function isStateAdminOnlyChange(
   current: MaintenanceState,
   incoming: MaintenanceState,
@@ -199,6 +206,19 @@ function prepareStateUpdate(
   const currentOwn = current.absences.filter(
     (absence) => absence.memberId === ownId,
   );
+  if (
+    !viewer.features.includes("absences") &&
+    canonicalJson(byId(incoming.absences)) !== canonicalJson(byId(currentOwn))
+  )
+    return reject(403, "Absences are turned off for you in this organization.");
+  if (
+    !viewer.features.includes("planning") &&
+    canonicalJson(incoming.occurrences) !== canonicalJson(current.occurrences)
+  )
+    return reject(
+      403,
+      "The maintenance plan is turned off for you in this organization.",
+    );
   const currentOwnIds = new Set(currentOwn.map((absence) => absence.id));
   if (incoming.absences.some((absence) => !currentOwnIds.has(absence.id)))
     return reject(

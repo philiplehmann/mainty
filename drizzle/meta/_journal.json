@@ -50,6 +50,13 @@
       "when": 1797055689987,
       "tag": "0006_expense-currencies",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797060559180,
+      "tag": "0007_feature-access",
+      "breakpoints": true
     }
   ]
 }

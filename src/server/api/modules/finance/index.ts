@@ -17,7 +17,12 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
     async ({ viewer }) => ({
       settings: await getFinanceSettings(viewer.organizationId),
     }),
-    { org: { admin: "see the bank and bookkeeping settings" } },
+    {
+      org: {
+        admin: "see the bank and bookkeeping settings",
+        feature: "expenses",
+      },
+    },
   )
   .put(
     "/finance",
@@ -25,7 +30,10 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
       settings: await saveFinanceSettings(viewer.organizationId, viewer, body),
     }),
     {
-      org: { admin: "change the bank and bookkeeping settings" },
+      org: {
+        admin: "change the bank and bookkeeping settings",
+        feature: "expenses",
+      },
       body: FinanceModel.settings,
     },
   )
@@ -34,7 +42,7 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
     async ({ body, viewer }) =>
       saveCurrencySettings(viewer.organizationId, viewer, body),
     {
-      org: { admin: "change the expense currencies" },
+      org: { admin: "change the expense currencies", feature: "expenses" },
       body: FinanceModel.currencies,
     },
   )
@@ -47,7 +55,7 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
         params.memberId,
       ),
     }),
-    { org: true },
+    { org: { feature: "expenses" } },
   )
   .put(
     "/members/:memberId/payment-details",
@@ -59,7 +67,7 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
         body,
       ),
     }),
-    { org: true, body: FinanceModel.paymentDetails },
+    { org: { feature: "expenses" }, body: FinanceModel.paymentDetails },
   )
   .delete(
     "/members/:memberId/payment-details",
@@ -71,5 +79,5 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
       );
       return { deleted: true };
     },
-    { org: true },
+    { org: { feature: "expenses" } },
   );
