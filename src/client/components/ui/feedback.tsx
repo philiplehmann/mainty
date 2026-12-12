@@ -17,12 +17,16 @@ const badgeTones: Record<Tone, string> = {
 export function Badge({
   tone = "neutral",
   children,
+  testId,
 }: {
   tone?: Tone;
   children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <span
+      data-testid={testId}
       className={cx(
         "inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold",
         badgeTones[tone],
@@ -56,12 +60,16 @@ const noticeTones = {
 export function Notice({
   tone = "info",
   children,
+  testId,
 }: {
   tone?: keyof typeof noticeTones;
   children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <p
+      data-testid={testId}
       className={cx(
         "col-span-full m-0 rounded-lg px-3 py-2 text-[11px] leading-5",
         noticeTones[tone],
@@ -88,6 +96,7 @@ export function Toast({
   return (
     <div
       role={error ? "alert" : "status"}
+      data-testid={error ? "toast-error" : "toast"}
       className={cx(
         "fixed bottom-5 right-5 z-[60] flex max-w-[min(420px,calc(100vw-2rem))] items-start gap-3 rounded-xl border py-3 pl-4 pr-2 text-sm font-semibold shadow-xl",
         error
@@ -100,6 +109,7 @@ export function Toast({
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss message"
+        data-testid="toast-dismiss"
         className="-my-1 grid h-7 w-7 shrink-0 place-items-center rounded-md opacity-70 hover:bg-white/60 hover:opacity-100"
       >
         <Icon name="close" size={14} />

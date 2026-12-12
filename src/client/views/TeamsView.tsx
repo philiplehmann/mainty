@@ -53,7 +53,12 @@ export function TeamsView() {
         subtitle="Teams decide whose absences appear in each person's calendar subscription. A person can belong to several teams."
         actions={
           viewer.isAdmin && (
-            <Button variant="primary" icon="plus" onClick={() => setDialog({})}>
+            <Button
+              variant="primary"
+              icon="plus"
+              onClick={() => setDialog({})}
+              data-testid="team-new"
+            >
               New team
             </Button>
           )
@@ -103,6 +108,7 @@ function MemberChip({ id, state }: { id: string; state: MaintenanceState }) {
       to="/o/$slug/members/$memberId"
       params={{ slug: org, memberId: id }}
       className="rounded-full hover:ring-1 hover:ring-emerald-300"
+      data-testid={`team-member-${id}`}
     >
       <Badge>{memberName(state, id)}</Badge>
     </Link>
@@ -173,6 +179,7 @@ function TeamEditor({
   return (
     <Modal
       title={team ? "Edit team" : "Create a team"}
+      testId="team-dialog"
       eyebrow="Calendar sharing"
       description="When sharing is on, team members see each other's absences in their calendar subscription."
       onClose={onCancel}
@@ -180,7 +187,9 @@ function TeamEditor({
       <form noValidate onSubmit={submitForm(form)}>
         <FormGrid>
           <form.AppField name="name">
-            {(field) => <field.TextField label="Team name" />}
+            {(field) => (
+              <field.TextField label="Team name" testId="team-name" />
+            )}
           </form.AppField>
           <FieldGroup legend="Members">
             <form.Field name="memberIds">
@@ -199,6 +208,7 @@ function TeamEditor({
               <field.CheckboxField
                 label="Members can see each other's absences in their calendar"
                 hint="Only the absence type is shared; notes stay private."
+                data-testid="team-share-absences"
               />
             )}
           </form.AppField>
@@ -206,7 +216,9 @@ function TeamEditor({
             <form.FormErrors error={error} />
             <FormActions>
               <Button onClick={onCancel}>Cancel</Button>
-              <form.SubmitButton disabled={saving}>Save team</form.SubmitButton>
+              <form.SubmitButton disabled={saving} testId="team-save">
+                Save team
+              </form.SubmitButton>
             </FormActions>
           </form.AppForm>
         </FormGrid>
@@ -227,7 +239,8 @@ function TeamRow({
   onDelete?: () => void;
 }) {
   return (
-    <Card as="article" aria-label={team.name}>
+    // Keyed by name: tests know the names of the teams they create.
+    <Card as="article" aria-label={team.name} testId={`team-card-${team.name}`}>
       <CardHeader
         title={<h2 className="m-0 text-sm font-bold">{team.name}</h2>}
         badges={
@@ -242,6 +255,7 @@ function TeamRow({
                 icon="edit"
                 label={`Edit ${team.name}`}
                 onClick={onEdit}
+                testId="team-edit"
               />
             )}
             {onDelete && (
@@ -250,6 +264,7 @@ function TeamRow({
                 danger
                 label={`Delete ${team.name}`}
                 onClick={onDelete}
+                testId="team-delete"
               />
             )}
           </>

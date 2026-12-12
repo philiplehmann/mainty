@@ -20,6 +20,7 @@ export function Modal({
   onClose,
   dirty,
   wide = false,
+  testId,
 }: {
   children: ReactNode;
   title: string;
@@ -32,6 +33,8 @@ export function Modal({
    */
   dirty?: boolean;
   wide?: boolean;
+  /** The dialog's `data-testid`; its close button gets `<testId>-close`. */
+  testId?: string;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLElement>(null);
@@ -117,6 +120,7 @@ export function Modal({
       <section
         ref={dialogRef}
         role="dialog"
+        data-testid={testId}
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
@@ -145,6 +149,7 @@ export function Modal({
           <button
             type="button"
             onClick={requestClose}
+            data-testid={testId && `${testId}-close`}
             aria-label="Close dialog"
             className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-stone-50"
           >

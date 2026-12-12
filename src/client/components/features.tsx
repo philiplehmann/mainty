@@ -118,6 +118,7 @@ function OrganizationFeaturesForm({
               return (
                 <Checkbox
                   key={feature}
+                  data-testid={`org-feature-${feature}`}
                   name="features"
                   value={feature}
                   label={info.label}
@@ -155,7 +156,10 @@ function OrganizationFeaturesForm({
                 Discard
               </Button>
             )}
-            <form.SubmitButton disabled={saving || !changed}>
+            <form.SubmitButton
+              disabled={saving || !changed}
+              testId="org-features-save"
+            >
               Save features
             </form.SubmitButton>
           </FormActions>
@@ -231,6 +235,7 @@ export function MemberFeaturesPanel({
                   <Select
                     size="sm"
                     aria-label={`${info.label} for ${name}`}
+                    data-testid={`member-feature-${feature}`}
                     value={choiceOf(overrides, feature)}
                     disabled={saving}
                     onChange={(event) =>

@@ -61,7 +61,7 @@ function OrganizationPage() {
 function OrganizationError({ error }: ErrorComponentProps) {
   return (
     <CenteredCard title="Organization unavailable">
-      <FormError>
+      <FormError testId="org-unavailable-error">
         {error instanceof HttpError && error.status === 404
           ? "This organization doesn’t exist or you’re not a member of it."
           : (error instanceof Error && error.message) ||

@@ -11,6 +11,7 @@ export function Popover({
   trigger,
   label,
   children,
+  testId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -19,6 +20,8 @@ export function Popover({
   /** Accessible name for the button and the panel. */
   label: string;
   children: ReactNode;
+  /** The button's `data-testid`; the panel gets `<testId>-panel`. */
+  testId?: string;
 }) {
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -49,6 +52,7 @@ export function Popover({
         aria-label={label}
         aria-expanded={open}
         aria-controls={panelId}
+        data-testid={testId}
         onClick={() => onOpenChange(!open)}
         className={cx(
           "relative grid h-8 w-8 place-items-center rounded-lg border border-stone-200 bg-white text-stone-600 transition hover:border-emerald-200 hover:text-emerald-700",
@@ -61,6 +65,7 @@ export function Popover({
         <section
           id={panelId}
           aria-label={label}
+          data-testid={testId && `${testId}-panel`}
           className="absolute right-0 top-full z-40 mt-2 max-h-[min(560px,80vh)] w-[380px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-stone-200 bg-white shadow-2xl"
         >
           {children}

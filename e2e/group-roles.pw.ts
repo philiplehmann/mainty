@@ -66,19 +66,17 @@ for (const { role, label } of roles) {
         });
 
         await page.goto(`${org}/settings`);
-        const form = page.getByRole("form", { name: "Group role mapping" });
-        await expect(form.getByLabel("Owner group")).toHaveValue(
-          "planner-owners",
-        );
-        await expect(form.getByLabel("Administrator group")).toHaveValue(
-          "planner-admins",
-        );
+        const form = page.getByTestId("role-mapping");
         await expect(
-          form.getByText("Your groups at your latest sign-in: planner-owners."),
-        ).toBeVisible();
+          form.getByTestId("role-mapping-owner-group-input"),
+        ).toHaveValue("planner-owners");
         await expect(
-          page.getByRole("button", { name: "Transfer ownership" }),
-        ).toHaveCount(0);
+          form.getByTestId("role-mapping-admin-group-input"),
+        ).toHaveValue("planner-admins");
+        await expect(form.getByTestId("role-mapping-groups")).toContainText(
+          "Your groups at your latest sign-in: planner-owners.",
+        );
+        await expect(page.getByTestId("transfer-ownership")).toHaveCount(0);
       });
     }
 
@@ -87,12 +85,10 @@ for (const { role, label } of roles) {
         page,
       }) => {
         await page.goto(`${org}/members/group-member`);
-        await expect(
-          page.getByText("Roles follow identity provider groups", {
-            exact: false,
-          }),
-        ).toBeVisible();
-        await expect(page.getByLabel("Group Member role")).toHaveCount(0);
+        await expect(page.getByTestId("member-access")).toContainText(
+          "Roles follow identity provider groups",
+        );
+        await expect(page.getByTestId("member-role")).toHaveCount(0);
       });
     }
   });

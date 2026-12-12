@@ -169,6 +169,7 @@ export function PlanView() {
               <Select
                 size="sm"
                 aria-label="Show plan for"
+                data-testid="plan-member"
                 value={planMemberFilter}
                 onChange={(event) =>
                   setPlanMemberFilter(event.currentTarget.value)
@@ -186,6 +187,7 @@ export function PlanView() {
               <Select
                 size="sm"
                 aria-label="Choose a week"
+                data-testid="plan-week"
                 value={selectedWeek}
                 onChange={(event) => setSelectedWeek(event.currentTarget.value)}
               >
@@ -216,6 +218,7 @@ export function PlanView() {
           size="sm"
           disabled={selectedWeek === thisWeek}
           onClick={() => setSelectedWeek(thisWeek)}
+          data-testid="plan-today"
         >
           Today
         </Button>
@@ -303,6 +306,7 @@ function DayCard({
   const entries = plan.filter((item) => item.date === date);
   return (
     <section
+      data-testid={`plan-day-${date}`}
       aria-label={formatDate(date, {
         weekday: "long",
         month: "long",
@@ -381,12 +385,19 @@ function OccurrenceCard({
         : "text-blue-700";
   return (
     <article
+      // Keyed by the task's title, which tests choose; scope it by its day.
+      data-testid={`occurrence-${item.taskTitle}`}
       className={`grid grid-cols-[16px_minmax(0,1fr)] gap-2 rounded-lg border p-2 ${item.completed ? "border-emerald-100 bg-emerald-50/40" : "border-stone-100 bg-white"}`}
     >
       <button
         type="button"
         onClick={() => onComplete(item.id)}
         aria-label={item.completed ? "Mark incomplete" : "Mark complete"}
+        data-testid={
+          item.completed
+            ? "occurrence-mark-incomplete"
+            : "occurrence-mark-complete"
+        }
         className={`mt-0.5 grid h-4 w-4 place-items-center rounded border ${item.completed ? "border-emerald-700 bg-emerald-700 text-white" : "border-stone-300 bg-white text-transparent hover:border-emerald-500"}`}
       >
         <Icon name="check" size={12} />
@@ -420,6 +431,7 @@ function OccurrenceCard({
             value={record?.assigneeOverrideId ?? "__auto"}
             onChange={(event) => onAssign(item.id, event.currentTarget.value)}
             aria-label={`Assignment for ${item.taskTitle}`}
+            data-testid="occurrence-assignment"
             className="mt-1.5"
           >
             <option value="__auto">Automatic (rotation)</option>

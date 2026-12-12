@@ -18,7 +18,7 @@ export function CurrencySelect({
   return (
     <Select {...props}>
       {codes.map((code) => (
-        <option key={code} value={code}>
+        <option key={code} value={code} data-testid={`currency-option-${code}`}>
           {currencyLabel(code)}
         </option>
       ))}

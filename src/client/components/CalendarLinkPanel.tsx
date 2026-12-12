@@ -46,6 +46,7 @@ export function CalendarLinkPanel() {
           <Input
             readOnly
             aria-label="Calendar subscription URL"
+            data-testid="calendar-link-url"
             value={url ?? "Loading…"}
             onFocus={(event) => event.currentTarget.select()}
             className="bg-stone-50 font-mono text-xs"
@@ -53,6 +54,7 @@ export function CalendarLinkPanel() {
           <FormActions divider={false}>
             <Button
               disabled={!url || rotate.isPending}
+              data-testid="calendar-link-reset"
               onClick={() => {
                 if (
                   !window.confirm(

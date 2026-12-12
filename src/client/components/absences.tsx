@@ -310,8 +310,14 @@ export function AbsenceEditor({
           : "Absences recorded by an administrator are approved right away. Only task occurrences inside the dates are reassigned."
       }
       onClose={onClose}
+      testId={absence ? "absence-edit-dialog" : "absence-dialog"}
     >
-      <form className="absence-form" noValidate onSubmit={submitForm(form)}>
+      <form
+        className="absence-form"
+        data-testid="absence-form"
+        noValidate
+        onSubmit={submitForm(form)}
+      >
         <FormGrid columns={2}>
           {fixedId || !viewer.isAdmin ? (
             <Field label="Person">
@@ -319,6 +325,7 @@ export function AbsenceEditor({
                 {fixedId ? plainName(state, fixedId) : viewer.name}
                 <input
                   type="hidden"
+                  data-testid="absence-form-member"
                   name="memberId"
                   value={fixedId ?? viewer.teamMemberId}
                 />
@@ -339,7 +346,7 @@ export function AbsenceEditor({
           )}
           <form.AppField name="type">
             {(field) => (
-              <field.SelectField label="Reason">
+              <field.SelectField label="Reason" testId="absence-form-type">
                 {absenceTypes.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -379,6 +386,7 @@ export function AbsenceEditor({
                       startLabel="Away from"
                       endLabel="Back at"
                       allDayLabel="All day"
+                      testId="absence-form-hours"
                       onChange={(range) => {
                         start.handleChange(range.startTime);
                         end.handleChange(range.endTime);
@@ -400,6 +408,7 @@ export function AbsenceEditor({
             {(field) => (
               <field.TextField
                 label="Note (optional)"
+                testId="absence-form-note"
                 wide
                 placeholder="Destination, doctor's note received…"
               />
@@ -415,7 +424,7 @@ export function AbsenceEditor({
             <form.FormErrors error={error} />
             <FormActions>
               <Button onClick={onClose}>Cancel</Button>
-              <form.SubmitButton disabled={saving}>
+              <form.SubmitButton disabled={saving} testId="absence-form-save">
                 {absence
                   ? "Save absence"
                   : ownRequest
@@ -498,7 +507,10 @@ function MessageThread({
   return (
     <div className="mt-3 grid gap-2 border-t border-stone-100 pt-3">
       {messages.length ? (
-        <MessageList label={`Messages about ${owner}'s absence`}>
+        <MessageList
+          label={`Messages about ${owner}'s absence`}
+          testId="absence-messages"
+        >
           {messages.map((message) => (
             <MessageBubble
               key={message.id}
@@ -531,6 +543,7 @@ function MessageThread({
                 onBlur={field.handleBlur}
                 rows={2}
                 aria-label="Message"
+                data-testid="absence-message-input"
                 placeholder={
                   viewer.isAdmin
                     ? `Message to ${owner} (sent with a decision, too)`
@@ -548,11 +561,16 @@ function MessageThread({
               type="submit"
               icon="message"
               disabled={sending || !text.trim()}
+              data-testid="absence-message-send"
             >
               Send message
             </Button>
             {viewer.isAdmin && absence.status !== "pending" && (
-              <Button disabled={saving} onClick={() => void decide("pending")}>
+              <Button
+                disabled={saving}
+                data-testid="absence-thread-reopen"
+                onClick={() => void decide("pending")}
+              >
                 Reopen
               </Button>
             )}
@@ -560,6 +578,7 @@ function MessageThread({
               <Button
                 variant="danger"
                 disabled={saving}
+                data-testid="absence-thread-reject"
                 onClick={() => void decide("rejected")}
               >
                 Reject
@@ -570,6 +589,7 @@ function MessageThread({
                 variant="primary"
                 icon="check"
                 disabled={saving}
+                data-testid="absence-thread-approve"
                 onClick={() => void decide("approved")}
               >
                 Approve
@@ -637,6 +657,7 @@ function AbsenceCard({
   return (
     <Card
       as="article"
+      testId={`absence-card-${absence.id}`}
       aria-label={`${name} · ${absenceTypeLabel(absence.type)} · ${dateRange(absence.startDate, absence.endDate)}${hours ? ` · ${hours}` : ""}`}
       tone={absence.status === "pending" ? "attention" : "default"}
       className={past && !open ? "opacity-70" : undefined}
@@ -648,6 +669,7 @@ function AbsenceCard({
               to="/o/$slug/members/$memberId/absences"
               params={{ slug: org, memberId: absence.memberId }}
               className="hover:text-emerald-800 hover:underline"
+              data-testid="absence-member"
             >
               {name}
             </Link>
@@ -668,11 +690,13 @@ function AbsenceCard({
               <IconButton
                 icon="edit"
                 label="Edit absence"
+                testId="absence-edit"
                 onClick={() => onEdit(absence)}
               />
               <IconButton
                 icon="trash"
                 label="Remove absence"
+                testId="absence-remove"
                 danger
                 onClick={remove}
               />
@@ -733,6 +757,7 @@ function AbsenceCard({
               size="sm"
               icon="message"
               aria-expanded={open}
+              data-testid="absence-messages-toggle"
               onClick={() => setOpen((value) => !value)}
               className="ml-auto"
             >
@@ -786,16 +811,18 @@ export function AbsenceList({
   return (
     <>
       {sorted.length === 0 ? (
-        <EmptyState>{empty}</EmptyState>
+        <EmptyState testId="absences-empty">{empty}</EmptyState>
       ) : (
         <Stack gap="lg">
           {upcoming.length > 0 && (
-            <ListSection title="Current & upcoming">
+            <ListSection title="Current & upcoming" testId="absences-upcoming">
               {upcoming.map(card)}
             </ListSection>
           )}
           {past.length > 0 && (
-            <ListSection title="Past">{past.map(card)}</ListSection>
+            <ListSection title="Past" testId="absences-past">
+              {past.map(card)}
+            </ListSection>
           )}
         </Stack>
       )}

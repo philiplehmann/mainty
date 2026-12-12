@@ -271,6 +271,7 @@ export function NotificationBell({
 
   return (
     <Popover
+      testId="notifications"
       open={open}
       onOpenChange={(next) => void toggle(next)}
       label={
@@ -315,10 +316,14 @@ export function NotificationBell({
             {items.map((item) => {
               const text = describe(item);
               const fresh = isUnread(item, openedSeenAt);
+              // The key starts "<kind>:<record id>:<event>", so tests find an
+              // item by the absence, expense or change request it is about.
+              const [, record] = item.key.split(":");
               return (
                 <li key={item.key} className="list-none">
                   <button
                     type="button"
+                    data-testid={`notification-${record}-${item.event}`}
                     onClick={() => openItem(item)}
                     className="flex w-full items-start gap-3 rounded-lg border border-stone-100 bg-stone-50/60 px-3 py-2 text-left text-xs text-slate-700 transition hover:border-emerald-200 hover:bg-emerald-50/50"
                   >
@@ -336,7 +341,11 @@ export function NotificationBell({
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1 text-[10px] text-stone-400">
                       {timeAgo(item.at, now)}
-                      {fresh && <Badge tone="amber">New</Badge>}
+                      {fresh && (
+                        <Badge tone="amber" testId="notification-new">
+                          New
+                        </Badge>
+                      )}
                     </span>
                   </button>
                 </li>
@@ -348,6 +357,7 @@ export function NotificationBell({
       <footer className="border-t border-stone-100 px-4 py-3">
         <Checkbox
           label="System notifications in this browser"
+          data-testid="notifications-system"
           hint={hint}
           checked={wanted && support === "granted"}
           disabled={support === "unsupported" || support === "denied"}

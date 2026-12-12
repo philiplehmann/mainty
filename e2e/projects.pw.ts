@@ -1,9 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./auth";
 
-async function openPage(page: Page, name: string) {
-  await page.getByRole("link", { name, exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+async function openPage(page: Page, nav: string, title: string) {
+  await page.getByTestId(nav).click();
+  await expect(page.getByTestId("page-title")).toHaveText(title);
 }
 
 test("time is booked to a project task linked to a GitHub issue", {
@@ -11,133 +11,141 @@ test("time is booked to a project task linked to a GitHub issue", {
 }, async ({ browser }) => {
   const admin = await browser.newPage();
   await signIn(admin, "owner");
-  await openPage(admin, "Projects");
-  await admin.getByRole("button", { name: "New project" }).click();
-  let dialog = admin.getByRole("dialog", { name: "Create a project" });
-  await dialog.getByLabel("Project name").fill("Pump station");
-  await dialog.getByLabel("Client (optional)").fill("City water");
-  await dialog.getByLabel("Issue tracker").selectOption("github");
-  await dialog.getByLabel("Repository", { exact: true }).fill("acme/pumps");
-  await dialog.getByRole("button", { name: "Save project" }).click();
-  const project = admin.getByRole("article", { name: "Pump station" });
+  await openPage(admin, "nav-projects", "Projects");
+  await admin.getByTestId("project-new").click();
+  let dialog = admin.getByTestId("project-dialog");
+  await dialog.getByTestId("project-form-name-input").fill("Pump station");
+  await dialog.getByTestId("project-form-client-input").fill("City water");
+  await dialog
+    .getByTestId("project-form-provider-input")
+    .selectOption("github");
+  await dialog
+    .getByTestId("project-form-issue-project-input")
+    .fill("acme/pumps");
+  await dialog.getByTestId("project-form-save").click();
+  const project = admin.getByTestId("project-card-Pump station");
   await expect(project).toContainText("GitHub acme/pumps");
 
-  await project.getByRole("button", { name: "Add task" }).click();
-  dialog = admin.getByRole("dialog", { name: "Add a task" });
-  await dialog.getByLabel("Issue (optional)").fill("#12");
-  await expect(dialog.getByText("Links to acme/pumps#12.")).toBeVisible();
-  await dialog.getByLabel("Task name").fill("Replace seals");
-  await dialog.getByRole("button", { name: "Save task" }).click();
-  await expect(
-    project.getByRole("link", { name: "Open acme/pumps#12 in GitHub" }),
-  ).toHaveAttribute("href", "https://github.com/acme/pumps/issues/12");
+  await project.getByTestId("project-add-task").click();
+  dialog = admin.getByTestId("task-dialog");
+  await dialog.getByTestId("task-form-issue-input").fill("#12");
+  await expect(dialog.getByTestId("task-form-issue-hint")).toHaveText(
+    "Links to acme/pumps#12.",
+  );
+  await dialog.getByTestId("task-form-name-input").fill("Replace seals");
+  await dialog.getByTestId("task-form-save").click();
+  await expect(project.getByTestId("project-task-issue")).toHaveAttribute(
+    "href",
+    "https://github.com/acme/pumps/issues/12",
+  );
 
   // The same issue can't be linked twice in one project.
-  await project.getByRole("button", { name: "Add task" }).click();
-  dialog = admin.getByRole("dialog", { name: "Add a task" });
+  await project.getByTestId("project-add-task").click();
+  dialog = admin.getByTestId("task-dialog");
   await dialog
-    .getByLabel("Issue (optional)")
+    .getByTestId("task-form-issue-input")
     .fill("https://github.com/acme/pumps/issues/12");
-  await dialog.getByLabel("Task name").fill("Duplicate");
-  await dialog.getByRole("button", { name: "Save task" }).click();
-  await expect(dialog.getByRole("alert")).toHaveText(
+  await dialog.getByTestId("task-form-name-input").fill("Duplicate");
+  await dialog.getByTestId("task-form-save").click();
+  await expect(dialog.getByTestId("task-form-error")).toHaveText(
     "Another task in this project is already linked to this issue.",
   );
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.getByTestId("task-form-cancel").click();
 
   const member = await browser.newPage();
   await signIn(member, "member");
   await member.clock.install({ time: new Date("2026-03-03T10:00:00") });
   await member.reload();
-  await openPage(member, "Time tracking");
+  await openPage(member, "nav-time", "Time tracking");
 
-  await member.getByLabel("Project", { exact: true }).selectOption({
+  await member.getByTestId("timer-project").selectOption({
     label: "Pump station · City water",
   });
-  await member.getByLabel("Task", { exact: true }).selectOption({
+  await member.getByTestId("timer-task").selectOption({
     label: "acme/pumps#12 · Replace seals",
   });
-  await member.getByRole("button", { name: "Start timer" }).click();
-  await expect(
-    member.getByRole("status", { name: "Timer running" }),
-  ).toBeVisible();
+  await member.getByTestId("timer-start").click();
+  await expect(member.getByTestId("timer-running")).toBeVisible();
   await member.clock.fastForward("02:00:00");
-  await member.getByRole("button", { name: "Stop timer" }).click();
-  const entry = member.getByRole("article", { name: "2026-03-03 10:00–12:00" });
+  await member.getByTestId("timer-stop").click();
+  const entry = member.getByTestId("time-entry-2026-03-03-10:00");
+  await expect(entry).toContainText("10:00–12:00");
   await expect(entry).toContainText("Pump station");
   await expect(entry).toContainText("Replace seals");
+  await expect(entry.getByTestId("booking-issue")).toBeVisible();
   await expect(
-    entry.getByRole("link", { name: "Open acme/pumps#12 in GitHub" }),
-  ).toBeVisible();
-  await expect(
-    member.getByRole("region", { name: "By project" }).getByRole("row", {
-      name: /Pump station Replace seals acme\/pumps#12.* 2:00 h/,
-    }),
-  ).toBeVisible();
+    member
+      .getByTestId("time-by-project")
+      .getByTestId("time-by-project-Pump station/Replace seals"),
+  ).toHaveText(/Pump station\s*Replace seals\s*acme\/pumps#12.*2:00 h/);
 
   // Projects with time can only be archived; archived ones take no new time.
   await admin.reload();
   admin.once("dialog", (confirm) => void confirm.accept());
-  await project.getByRole("button", { name: "Delete project" }).click();
+  await project.getByTestId("project-delete").click();
   // Errors stay on screen as an alert until dismissed.
-  await expect(admin.getByRole("alert")).toHaveText(
+  await expect(admin.getByTestId("toast-error")).toHaveText(
     "This project has tracked time. Archive it instead of deleting it.",
   );
   await expect(project).toContainText("2:00 h");
-  await project.getByRole("button", { name: "Edit project" }).click();
-  dialog = admin.getByRole("dialog", { name: "Edit project" });
-  await dialog.getByLabel("Archived").check();
-  await dialog.getByRole("button", { name: "Save project" }).click();
+  await project.getByTestId("project-edit").click();
+  dialog = admin.getByTestId("project-dialog");
+  await expect(dialog).toHaveAccessibleName("Edit project");
+  await dialog.getByTestId("project-form-archived").check();
+  await dialog.getByTestId("project-form-save").click();
   await expect(project).toHaveCount(0);
-  await admin.getByRole("tab", { name: "Archived (1)" }).click();
+  const archivedTab = admin.getByTestId("projects-show-archived");
+  await expect(archivedTab).toHaveText("Archived (1)");
+  await archivedTab.click();
   await expect(project).toContainText("Archived");
 
   await member.reload();
   await expect(entry).toContainText("Pump station");
-  await expect(
-    member
-      .getByLabel("Project", { exact: true })
-      .getByRole("option", { name: /Pump station/ }),
-  ).toHaveCount(0);
+  await expect(member.getByTestId("timer-project")).not.toContainText(
+    "Pump station",
+  );
 });
 
 test("the project form explains bad input next to each field", {
   tag: "@owner",
 }, async ({ page }) => {
   await signIn(page, "owner");
-  await openPage(page, "Projects");
-  await page.getByRole("button", { name: "New project" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create a project" });
-  const name = dialog.getByLabel("Project name");
+  await openPage(page, "nav-projects", "Projects");
+  await page.getByTestId("project-new").click();
+  const dialog = page.getByTestId("project-dialog");
+  const name = dialog.getByTestId("project-form-name-input");
+  const nameError = dialog.getByTestId("project-form-name-error");
 
   // Leaving a field empty explains it once the user moves on.
   await name.focus();
   await name.blur();
-  await expect(dialog.getByText("The name is required.")).toBeVisible();
+  await expect(nameError).toHaveText("The name is required.");
   await expect(name).toHaveAttribute("aria-invalid", "true");
 
   // Submitting shows every problem, including fields not visited yet.
-  await dialog.getByLabel("Issue tracker").selectOption("jira");
-  await dialog.getByRole("button", { name: "Save project" }).click();
-  await expect(dialog.getByText("The Jira site is required.")).toBeVisible();
-  await expect(dialog.getByText("The project is required.")).toBeVisible();
-
-  await dialog.getByLabel("Jira site").fill("not a url");
+  await dialog.getByTestId("project-form-provider-input").selectOption("jira");
+  await dialog.getByTestId("project-form-save").click();
+  const site = dialog.getByTestId("project-form-issue-base-url-input");
+  const siteError = dialog.getByTestId("project-form-issue-base-url-error");
+  await expect(siteError).toHaveText("The Jira site is required.");
   await expect(
-    dialog.getByText(
-      "Enter the site's address, like https://your-site.atlassian.net.",
-    ),
-  ).toBeVisible();
+    dialog.getByTestId("project-form-issue-project-error"),
+  ).toHaveText("The project is required.");
+
+  await site.fill("not a url");
+  await expect(siteError).toHaveText(
+    "Enter the site's address, like https://your-site.atlassian.net.",
+  );
 
   // Fixing a field clears its error; the dialog saves once all are valid.
   await name.fill("Checked project");
-  await expect(dialog.getByText("The name is required.")).toBeHidden();
+  await expect(nameError).toBeHidden();
   await expect(name).not.toHaveAttribute("aria-invalid");
-  await dialog.getByLabel("Jira site").fill("https://acme.atlassian.net");
-  await dialog.getByLabel("Project key").fill("VAL");
-  await dialog.getByRole("button", { name: "Save project" }).click();
+  await site.fill("https://acme.atlassian.net");
+  await dialog.getByTestId("project-form-issue-project-input").fill("VAL");
+  await dialog.getByTestId("project-form-save").click();
   await expect(dialog).toBeHidden();
-  await expect(
-    page.getByRole("article", { name: "Checked project" }),
-  ).toContainText("Jira VAL");
+  await expect(page.getByTestId("project-card-Checked project")).toContainText(
+    "Jira VAL",
+  );
 });

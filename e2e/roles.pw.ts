@@ -7,13 +7,10 @@ import { accounts, signIn } from "./auth";
 const org = "/o/playwright-org";
 const orgApi = "/api/orgs/playwright-org";
 
-const adminLinks = [
-  "Absence requests",
-  "Audit log",
-  "Integrations",
-  "Organization",
-];
-const everyoneLinks = ["Time tracking", "Projects", "Expenses"];
+// Sidebar link test IDs (`nav-<page>`). The absences link is checked by its
+// label: administrators review "Absence requests", team members see "My absences".
+const adminLinks = ["nav-audit", "nav-integrations", "nav-settings"];
+const everyoneLinks = ["nav-time", "nav-projects", "nav-expenses"];
 
 const roles = [
   { role: "owner", label: "Owner" },
@@ -30,9 +27,9 @@ for (const { role, label } of roles) {
     });
 
     test("the session carries the role", async ({ page }) => {
-      await expect(
-        page.getByText(account.label, { exact: false }).first(),
-      ).toBeVisible();
+      await expect(page.getByTestId("nav-my-profile-role")).toHaveText(
+        account.label,
+      );
       const session = await page.evaluate(() =>
         fetch("/api/session").then((response) => response.json()),
       );
@@ -55,55 +52,49 @@ for (const { role, label } of roles) {
     });
 
     test("the sidebar and pages match the role", async ({ page }) => {
-      const nav = page.getByRole("navigation", { name: "Main navigation" });
       for (const link of adminLinks)
-        await expect(nav.getByRole("link", { name: link })).toHaveCount(
+        await expect(page.getByTestId(link)).toHaveCount(
           account.role === "member" ? 0 : 1,
         );
+      // Contains, not equals: a count of waiting requests may follow the label.
+      await expect(page.getByTestId("nav-absences")).toContainText(
+        account.role === "member" ? "My absences" : "Absence requests",
+      );
       for (const link of everyoneLinks)
-        await expect(
-          nav.getByRole("link", { name: link, exact: true }),
-        ).toHaveCount(1);
+        await expect(page.getByTestId(link)).toHaveCount(1);
 
       // Everyone sees the projects; only administrators manage them.
       await page.goto(`${org}/projects`);
-      await expect(
-        page.getByRole("heading", { level: 1, name: "Projects" }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "New project" }),
-      ).toHaveCount(account.role === "member" ? 0 : 1);
+      await expect(page.getByTestId("page-title")).toHaveText("Projects");
+      await expect(page.getByTestId("project-new")).toHaveCount(
+        account.role === "member" ? 0 : 1,
+      );
 
       await page.goto(`${org}/integrations`);
-      await expect(
-        page.getByRole("heading", {
-          level: 1,
-          name: account.role === "member" ? "Maintenance plan" : "Integrations",
-        }),
-      ).toBeVisible();
+      await expect(page.getByTestId("page-title")).toHaveText(
+        account.role === "member" ? "Maintenance plan" : "Integrations",
+      );
 
       await page.goto(`${org}/settings`);
       if (account.role === "member") {
         // Administrator pages send team members back to the plan.
-        await expect(
-          page.getByRole("heading", { level: 1, name: "Maintenance plan" }),
-        ).toBeVisible();
+        await expect(page.getByTestId("page-title")).toHaveText(
+          "Maintenance plan",
+        );
       } else {
-        await expect(
-          page.getByRole("heading", { level: 1, name: "Organization" }),
-        ).toBeVisible();
+        await expect(page.getByTestId("page-title")).toHaveText("Organization");
         // Only the owner may hand over or delete the organization.
         const ownerOnly = account.role === "owner" ? 1 : 0;
-        await expect(
-          page.getByRole("button", { name: "Transfer ownership" }),
-        ).toHaveCount(ownerOnly);
-        await expect(
-          page.getByRole("button", { name: "Delete organization" }),
-        ).toHaveCount(ownerOnly);
+        await expect(page.getByTestId("transfer-ownership")).toHaveCount(
+          ownerOnly,
+        );
+        await expect(page.getByTestId("delete-organization")).toHaveCount(
+          ownerOnly,
+        );
       }
 
       // Everyone has their own profile page.
-      await page.getByRole("link", { name: /My profile/ }).click();
+      await page.getByTestId("nav-my-profile").click();
       await page.waitForURL(`**${org}/members/${account.memberId}`);
     });
   });
@@ -113,8 +104,6 @@ for (const { role, label } of roles) {
 test.describe("signed out", { tag: "@member" }, () => {
   test("the app shows sign-in", async ({ page }) => {
     await page.goto(org);
-    await expect(
-      page.getByRole("button", { name: "Continue with organization SSO" }),
-    ).toBeVisible();
+    await expect(page.getByTestId("sign-in-sso")).toBeVisible();
   });
 });

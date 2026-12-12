@@ -104,6 +104,7 @@ export function Field({
   error,
   errorId,
   wide = false,
+  testId,
 }: {
   children: ReactNode;
   label: string;
@@ -113,9 +114,14 @@ export function Field({
   /** The error's element ID, for the control's `aria-describedby`. */
   errorId?: string;
   wide?: boolean;
+  /** The field's `data-testid`; its error gets `<testId>-error`. */
+  testId?: string;
 }) {
   return (
-    <div className={cx("grid content-start gap-1.5", wide && "col-span-full")}>
+    <div
+      data-testid={testId}
+      className={cx("grid content-start gap-1.5", wide && "col-span-full")}
+    >
       <label className="grid content-start gap-1.5 text-xs font-semibold text-stone-600">
         <span>{label}</span>
         {children}
@@ -128,6 +134,7 @@ export function Field({
       {error && (
         <span
           id={errorId}
+          data-testid={testId && `${testId}-error`}
           role="alert"
           className="text-[11px] font-semibold leading-5 text-red-700"
         >
@@ -145,6 +152,7 @@ export function FieldGroup({
   children,
   wide = false,
   boxed = false,
+  testId,
 }: {
   legend: ReactNode;
   hint?: ReactNode;
@@ -152,9 +160,12 @@ export function FieldGroup({
   wide?: boolean;
   /** Draws a border around the group, e.g. for one item of a repeated set. */
   boxed?: boolean;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <fieldset
+      data-testid={testId}
       className={cx(
         "m-0 grid min-w-0 gap-1.5",
         wide && "col-span-full",
@@ -221,10 +232,18 @@ export function FormActions({
   );
 }
 
-export function FormError({ children }: { children: ReactNode }) {
+export function FormError({
+  children,
+  testId,
+}: {
+  children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
+}) {
   return (
     <p
       role="alert"
+      data-testid={testId}
       className="col-span-full m-0 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800"
     >
       {children}
@@ -236,12 +255,16 @@ export function FormError({ children }: { children: ReactNode }) {
 export function Hint({
   children,
   className,
+  testId,
 }: {
   children: ReactNode;
   className?: string;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <p
+      data-testid={testId}
       className={cx(
         "col-span-full m-0 text-[11px] leading-5 text-stone-500",
         className,
@@ -267,14 +290,17 @@ export function FieldWithAction({
   hint,
   action,
   children,
+  testId,
 }: {
   label: string;
   hint?: ReactNode;
   action: ReactNode;
   children: ReactNode;
+  /** The field's `data-testid`; its hint gets `<testId>-hint`. */
+  testId?: string;
 }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-1.5" data-testid={testId}>
       <div className="flex flex-wrap items-end gap-2">
         <label className="grid min-w-48 flex-1 gap-1.5 text-xs font-semibold text-stone-600">
           <span>{label}</span>
@@ -283,7 +309,12 @@ export function FieldWithAction({
         <div className="flex h-10 items-center">{action}</div>
       </div>
       {hint && (
-        <span className="text-[11px] leading-5 text-stone-400">{hint}</span>
+        <span
+          data-testid={testId && `${testId}-hint`}
+          className="text-[11px] leading-5 text-stone-400"
+        >
+          {hint}
+        </span>
       )}
     </div>
   );
@@ -319,10 +350,18 @@ export function StaticValue({ children }: { children: ReactNode }) {
 /** A checkbox drawn as a toggle chip, e.g. one weekday of a schedule. */
 export function ChipCheckbox({
   label,
+  testId,
   ...props
-}: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: string }) {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
+  label: string;
+  /**
+   * The visible chip's `data-testid`, for end-to-end tests: the checkbox
+   * itself is visually hidden, so tests click and check the chip.
+   */
+  testId?: string;
+}) {
   return (
-    <label className="cursor-pointer">
+    <label className="cursor-pointer" data-testid={testId}>
       <input type="checkbox" className="peer sr-only" {...props} />
       <span className="grid h-8 min-w-11 place-items-center rounded-lg border border-stone-200 bg-white px-2 text-xs font-medium text-stone-500 peer-checked:border-emerald-300 peer-checked:bg-emerald-50 peer-checked:text-emerald-800 peer-focus-visible:outline-2 peer-focus-visible:outline-emerald-600">
         {label}
@@ -355,6 +394,7 @@ export function ListFilter({
   shown,
   total,
   actions,
+  testId,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -363,11 +403,14 @@ export function ListFilter({
   total: number;
   /** Buttons that act on the shown entries, e.g. "Select all". */
   actions?: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input
         type="search"
+        data-testid={testId}
         aria-label={label}
         placeholder={label}
         value={value}

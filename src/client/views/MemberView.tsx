@@ -71,9 +71,13 @@ export function MemberLayout() {
   const person = useMember();
   if (!person)
     return (
-      <EmptyState>
+      <EmptyState testId="member-not-found">
         This person isn’t on the roster of {viewer.organizationName}.{" "}
-        <TextLink to="/o/$slug/members" params={{ slug: org }}>
+        <TextLink
+          to="/o/$slug/members"
+          params={{ slug: org }}
+          data-testid="member-not-found-back"
+        >
           Back to members
         </TextLink>
       </EmptyState>
@@ -109,13 +113,17 @@ export function MemberLayout() {
             <Badge tone={role === "member" ? "neutral" : "green"}>
               {roleLabels[role]}
             </Badge>
-            {!person.active && <Badge tone="red">Inactive</Badge>}
+            {!person.active && (
+              <Badge tone="red" testId="member-inactive">
+                Inactive
+              </Badge>
+            )}
             {person.id === viewer.teamMemberId && (
               <Badge tone="green">This is you</Badge>
             )}
             <span>{person.email ?? "No email"}</span>
             <span>·</span>
-            <span>
+            <span data-testid="member-account-status">
               {person.accountLinked ? "Account linked" : "Not signed in yet"}
             </span>
           </>
@@ -127,12 +135,14 @@ export function MemberLayout() {
             to="/o/$slug/members/$memberId"
             params={{ slug: org, memberId: person.id }}
             activeOptions={{ exact: true }}
+            data-testid="member-tab-profile"
           >
             Profile & settings
           </TabLink>
           <TabLink
             to="/o/$slug/members/$memberId/absences"
             params={{ slug: org, memberId: person.id }}
+            data-testid="member-tab-absences"
           >
             Absences
             <CountBadge count={pending} label="waiting for approval" />
@@ -169,7 +179,7 @@ function HolidaySummary({ person }: { person: Member }) {
               ? "…"
               : formatAmount(used)}
         </span>
-        <span className="text-sm text-stone-500">
+        <span data-testid="holiday-used-of" className="text-sm text-stone-500">
           {limit !== null
             ? `of ${formatAmount(limit)} days used`
             : `day${used === 1 ? "" : "s"} taken · no entitlement set`}
@@ -186,6 +196,7 @@ function HolidaySummary({ person }: { person: Member }) {
             />
           </div>
           <p
+            data-testid="holiday-left"
             className={`mb-0 mt-2 text-xs ${over ? "font-semibold text-red-700" : "text-stone-500"}`}
           >
             {over
@@ -297,18 +308,26 @@ function DetailsForm({ person }: { person: Member }) {
   return (
     <form
       aria-label={`Details for ${person.name}`}
+      data-testid="member-details"
       {...formProps}
       noValidate
       onSubmit={submitForm(form)}
     >
       <FormGrid columns={2}>
         <form.AppField name="name">
-          {(field) => <field.TextField label="Name" disabled={readOnly} />}
+          {(field) => (
+            <field.TextField
+              label="Name"
+              disabled={readOnly}
+              testId="member-details-name"
+            />
+          )}
         </form.AppField>
         <form.AppField name="email">
           {(field) => (
             <field.TextField
               label="Email"
+              testId="member-details-email"
               hint={
                 emailLocked
                   ? "Locked to the linked account. Unlink to change it."
@@ -324,6 +343,7 @@ function DetailsForm({ person }: { person: Member }) {
           {(field) => (
             <field.TextField
               label="Contract hours per week"
+              testId="member-details-weekly-hours"
               type="number"
               step={0.25}
               disabled={readOnly}
@@ -334,6 +354,7 @@ function DetailsForm({ person }: { person: Member }) {
           {(field) => (
             <field.TextField
               label="Holiday days per year"
+              testId="member-details-vacation-days"
               type="number"
               step={0.5}
               disabled={readOnly}
@@ -344,6 +365,7 @@ function DetailsForm({ person }: { person: Member }) {
           {(field) => (
             <field.CheckboxField
               label="Active"
+              data-testid="member-details-active"
               hint={isOwner ? "The owner is always active." : undefined}
               disabled={readOnly || isOwner}
               className="col-span-2"
@@ -357,7 +379,7 @@ function DetailsForm({ person }: { person: Member }) {
               {dirty && (
                 <Hint className="mr-auto self-center">Unsaved changes</Hint>
               )}
-              <form.SubmitButton disabled={saving}>
+              <form.SubmitButton disabled={saving} testId="member-details-save">
                 Save details
               </form.SubmitButton>
             </FormActions>
@@ -386,7 +408,12 @@ function SchedulePanel({ person }: { person: Member }) {
       subtitle="Decides on which days and at which times this person can take a task."
       actions={
         canManageMember(viewer, person.id) && (
-          <Button size="sm" icon="edit" onClick={() => setEditing(true)}>
+          <Button
+            size="sm"
+            icon="edit"
+            data-testid="schedule-edit"
+            onClick={() => setEditing(true)}
+          >
             Edit working schedule
           </Button>
         )
@@ -401,14 +428,14 @@ function SchedulePanel({ person }: { person: Member }) {
                 icon="clock"
                 meta={`from ${formatDate(rule.startDate, shortDate)}${rule.endDate ? ` to ${formatDate(rule.endDate, shortDate)}` : ""}`}
               >
-                {describeRule(rule)}
+                <span data-testid="schedule-rule">{describeRule(rule)}</span>
               </Item>
             ))}
           </ItemList>
         ) : (
           <EmptyState>{describeSchedule(person.schedule)}</EmptyState>
         )}
-        <Hint>
+        <Hint testId="schedule-changes">
           {upcomingChanges
             ? `${upcomingChanges} upcoming calendar change${upcomingChanges === 1 ? "" : "s"}.`
             : "No upcoming calendar changes."}
@@ -462,6 +489,7 @@ function AccessPanel({ person }: { person: Member }) {
   return (
     <Panel
       title="Role & sign-in"
+      testId="member-access"
       subtitle={
         viewer.rolesFromGroups
           ? "Administrators configure the plan and review absences and expenses. Roles follow identity provider groups and update at each sign-in."
@@ -476,6 +504,7 @@ function AccessPanel({ person }: { person: Member }) {
               <Select
                 size="sm"
                 aria-label={`${person.name} role`}
+                data-testid="member-role"
                 value={role}
                 disabled={saving}
                 onChange={(event) => {
@@ -558,6 +587,7 @@ function TeamsPanel({ person }: { person: Member }) {
   return (
     <Panel
       title="Teams"
+      testId="member-teams"
       subtitle="Members of a sharing team see each other's absences in their calendars."
     >
       {teams.length ? (
@@ -570,7 +600,11 @@ function TeamsPanel({ person }: { person: Member }) {
         <Hint>Not in any team.</Hint>
       )}
       <div className="mt-3">
-        <TextLink to="/o/$slug/teams" params={{ slug: org }}>
+        <TextLink
+          to="/o/$slug/teams"
+          params={{ slug: org }}
+          data-testid="member-teams-manage"
+        >
           Manage teams →
         </TextLink>
       </div>
@@ -682,6 +716,7 @@ function PhotoPanel({ person }: { person: Member }) {
   return (
     <Panel
       title="Photo"
+      testId="photo-panel"
       subtitle={
         person.email
           ? `Without a photo, the Gravatar for ${person.email} is shown if there is one, otherwise initials.`
@@ -690,6 +725,7 @@ function PhotoPanel({ person }: { person: Member }) {
     >
       <ImagePicker
         label={own ? "Upload your photo" : `Upload a photo of ${person.name}`}
+        testId="photo"
         hasImage={person.avatarFileId != null}
         disabled={saving}
         hint="PNG, JPEG, WebP or GIF, up to 2 MB. It's cropped to a square."
@@ -699,6 +735,7 @@ function PhotoPanel({ person }: { person: Member }) {
             src={avatarUrl(org, person)}
             size="xl"
             tone={person.active ? "green" : "muted"}
+            testId="photo-preview"
           />
         }
         onUpload={(file, onError) => change(file, "Photo updated.")(onError)}
@@ -725,6 +762,7 @@ export function MemberAbsencesView() {
     <>
       <SectionHeading
         title={own ? "My absences" : `Absences of ${person.name}`}
+        testId="member-absences-title"
         subtitle={
           current
             ? `Away now: ${dateRange(current.startDate, current.endDate)}.`
@@ -737,6 +775,7 @@ export function MemberAbsencesView() {
             <Button
               variant="primary"
               icon="plus"
+              data-testid="absence-new"
               onClick={() => setAdding(true)}
             >
               {viewer.isAdmin ? "Record absence" : "Request time off"}

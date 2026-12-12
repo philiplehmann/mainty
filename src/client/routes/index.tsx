@@ -143,7 +143,10 @@ function OrganizationPicker({
                 hint="You become its owner and can invite others by adding their email to the team."
                 action={
                   <form.AppForm>
-                    <form.SubmitButton disabled={create.isPending}>
+                    <form.SubmitButton
+                      disabled={create.isPending}
+                      testId="org-create"
+                    >
                       Create
                     </form.SubmitButton>
                   </form.AppForm>
@@ -151,6 +154,7 @@ function OrganizationPicker({
               >
                 <Input
                   name="name"
+                  data-testid="org-create-name"
                   value={field.state.value}
                   onChange={(event) =>
                     field.handleChange(event.currentTarget.value)
@@ -176,6 +180,7 @@ function OrganizationPicker({
       </form>
       <div>
         <Button
+          data-testid="sign-out"
           variant="ghost"
           size="sm"
           onClick={async () => {

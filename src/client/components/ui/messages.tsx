@@ -5,12 +5,15 @@ import { cx } from "./cx";
 export function MessageList({
   label,
   children,
+  testId,
 }: {
   label: string;
   children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
-    <ol aria-label={label} className="m-0 grid gap-2 p-0">
+    <ol aria-label={label} data-testid={testId} className="m-0 grid gap-2 p-0">
       {children}
     </ol>
   );
@@ -22,15 +25,19 @@ export function MessageBubble({
   at,
   mine = false,
   children,
+  testId,
 }: {
   author: string;
   /** ISO timestamp. */
   at: string;
   mine?: boolean;
   children: ReactNode;
+  /** The element's `data-testid`, for end-to-end tests. */
+  testId?: string;
 }) {
   return (
     <li
+      data-testid={testId}
       className={cx(
         "list-none rounded-lg px-3 py-2 text-xs leading-5",
         mine

@@ -91,6 +91,7 @@ export function ChangeRequestDialog({
         aria-label={
           kind === "remove" ? "Request removal" : "Request a lower amount"
         }
+        data-testid={`expense-request-${kind}-form`}
         noValidate
         onSubmit={submitForm(form)}
       >
@@ -107,18 +108,28 @@ export function ChangeRequestDialog({
                   label={`New amount (${expense.currency})`}
                   inputMode="decimal"
                   placeholder="0.00"
+                  testId="expense-request-amount"
                 />
               )}
             </form.AppField>
           )}
           <form.AppField name="reason">
-            {(field) => <field.TextareaField label="Reason" rows={3} />}
+            {(field) => (
+              <field.TextareaField
+                label="Reason"
+                rows={3}
+                testId="expense-request-reason"
+              />
+            )}
           </form.AppField>
           <form.AppForm>
             <form.FormErrors error={error} />
             <FormActions>
               <Button onClick={onCancel}>Cancel</Button>
-              <form.SubmitButton disabled={saving}>
+              <form.SubmitButton
+                disabled={saving}
+                testId="expense-request-send"
+              >
                 Send request
               </form.SubmitButton>
             </FormActions>
@@ -227,7 +238,12 @@ export function PendingRequest({
       <span className="flex flex-wrap gap-2">
         {canDecide && (
           <>
-            <Button size="sm" icon="check" onClick={onAccept}>
+            <Button
+              size="sm"
+              icon="check"
+              data-testid="expense-request-accept"
+              onClick={onAccept}
+            >
               Accept request
             </Button>
             <Button size="sm" variant="danger" onClick={onDecline}>
@@ -275,7 +291,11 @@ export function Repayments({
 }) {
   if (!expense.repayments.length) return null;
   return (
-    <ul aria-label="Owed back" className="m-0 grid gap-1.5 p-0">
+    <ul
+      aria-label="Owed back"
+      data-testid="expense-repayments"
+      className="m-0 grid gap-1.5 p-0"
+    >
       {expense.repayments.map((repayment) => {
         const state = repaymentState(repayment);
         return (
@@ -294,6 +314,7 @@ export function Repayments({
               <Button
                 size="sm"
                 variant="ghost"
+                data-testid="expense-repayment-repaid"
                 onClick={() => onRepaid(repayment)}
               >
                 Mark repaid

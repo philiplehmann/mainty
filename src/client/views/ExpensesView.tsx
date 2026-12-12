@@ -133,6 +133,7 @@ function expenseData(values: ExpenseFormValues): FormData {
 
 function ExpenseForm({
   label,
+  testId,
   expense,
   members,
   viewerIsAdmin,
@@ -149,6 +150,8 @@ function ExpenseForm({
   onSaved,
 }: {
   label: string;
+  /** The form's `data-testid`, for end-to-end tests. */
+  testId: string;
   expense?: Expense;
   members: MaintenanceState["team"];
   viewerIsAdmin: boolean;
@@ -217,6 +220,7 @@ function ExpenseForm({
   return (
     <form
       aria-label={label}
+      data-testid={testId}
       {...formProps}
       noValidate
       onSubmit={submitForm(form)}
@@ -245,6 +249,7 @@ function ExpenseForm({
                 label="Amount"
                 inputMode="decimal"
                 placeholder="0.00"
+                testId="expense-amount"
               />
             )}
           </form.AppField>
@@ -256,6 +261,7 @@ function ExpenseForm({
               >
                 <CurrencySelect
                   name="currency"
+                  data-testid="expense-currency"
                   className="max-w-48"
                   codes={codes}
                   value={field.state.value}
@@ -275,6 +281,7 @@ function ExpenseForm({
               wide
               rows={2}
               placeholder="What was it for?"
+              testId="expense-comment"
             />
           )}
         </form.AppField>
@@ -288,6 +295,7 @@ function ExpenseForm({
               <FileInput
                 key={receiptInput}
                 name="receipt"
+                data-testid="expense-receipt"
                 accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,.heic"
                 onChange={(event) =>
                   field.handleChange(event.currentTarget.files?.[0] ?? null)
@@ -308,10 +316,10 @@ function ExpenseForm({
           </form.AppField>
         )}
         <form.AppForm>
-          <form.FormErrors error={error} />
+          <form.FormErrors error={error} testId="expense-error" />
           <FormActions divider={divider}>
             {actions}
-            <form.SubmitButton disabled={saving}>
+            <form.SubmitButton disabled={saving} testId="expense-save">
               {submitLabel}
             </form.SubmitButton>
           </FormActions>
@@ -520,6 +528,7 @@ function ReportDialog({
     >
       <form
         aria-label="Create expense report"
+        data-testid="expense-report-form"
         noValidate
         onSubmit={submitForm(form)}
       >
@@ -532,7 +541,7 @@ function ReportDialog({
           </form.AppField>
           <form.AppField name="status">
             {(field) => (
-              <field.SelectField label="Status">
+              <field.SelectField label="Status" testId="expense-report-status">
                 <option value="">All statuses</option>
                 {(Object.keys(expenseStatusLabels) as ExpenseStatus[]).map(
                   (value) => (
@@ -547,7 +556,10 @@ function ReportDialog({
           {viewerIsAdmin && (
             <form.AppField name="memberId">
               {(field) => (
-                <field.SelectField label="Person">
+                <field.SelectField
+                  label="Person"
+                  testId="expense-report-person"
+                >
                   <option value="">Everyone</option>
                   {members.map((member) => (
                     <option key={member.id} value={member.id}>
@@ -565,6 +577,7 @@ function ReportDialog({
                 label="Format"
                 wide
                 hint={reportOptions[format]?.hint}
+                testId="expense-report-format"
               >
                 <optgroup label="Reports">
                   {reportFormats
@@ -576,7 +589,10 @@ function ReportDialog({
                     ))}
                 </optgroup>
                 {viewerIsAdmin && (
-                  <optgroup label="Payment and accounting">
+                  <optgroup
+                    label="Payment and accounting"
+                    data-testid="expense-report-finance-formats"
+                  >
                     {reportFormats
                       .filter((value) => financeFormats.has(value))
                       .map((value) => (
@@ -596,6 +612,7 @@ function ReportDialog({
                   label="Pay on"
                   hint="The requested execution date."
                   type="date"
+                  testId="expense-report-pay-on"
                 />
               )}
             </form.AppField>
@@ -604,7 +621,7 @@ function ReportDialog({
             <form.FormErrors error={error} />
             <FormActions>
               <Button onClick={onClose}>Cancel</Button>
-              <form.SubmitButton>
+              <form.SubmitButton testId="expense-report-download">
                 {busy ? "Creating…" : "Download report"}
               </form.SubmitButton>
             </FormActions>
@@ -695,6 +712,8 @@ function ExpenseCard({
     <Card
       as="article"
       aria-label={`${name} · ${formatMoney(expense.amountCents, expense.currency)} · ${expense.date}`}
+      // Keyed by the comment, which tests choose and keep unique.
+      testId={`expense-card-${expense.comment}`}
       tone={status === "pending" ? "attention" : "default"}
     >
       <CardHeader
@@ -705,13 +724,19 @@ function ExpenseCard({
         actions={
           canChange && (
             <>
-              <IconButton icon="edit" label="Edit expense" onClick={onEdit} />
+              <IconButton
+                icon="edit"
+                label="Edit expense"
+                onClick={onEdit}
+                testId="expense-edit"
+              />
               {canRemove && (
                 <IconButton
                   icon="trash"
                   label="Remove expense"
                   danger
                   onClick={onRemove}
+                  testId="expense-remove"
                 />
               )}
             </>
@@ -742,6 +767,7 @@ function ExpenseCard({
         {expense.receipt && receiptHref ? (
           <a
             href={receiptHref}
+            data-testid="expense-receipt-link"
             target="_blank"
             rel="noreferrer"
             className="text-[11px] font-semibold text-emerald-800 underline"
@@ -763,7 +789,12 @@ function ExpenseCard({
         <CardFooter>
           {requestActions}
           {canReview && canReviewTo(status, "approved") && (
-            <Button size="sm" icon="check" onClick={() => onReview("approved")}>
+            <Button
+              size="sm"
+              icon="check"
+              data-testid="expense-approve"
+              onClick={() => onReview("approved")}
+            >
               Approve
             </Button>
           )}
@@ -771,6 +802,7 @@ function ExpenseCard({
             <Button
               size="sm"
               variant="primary"
+              data-testid="expense-reimburse"
               onClick={() => onReview("reimbursed")}
             >
               Mark reimbursed
@@ -894,7 +926,11 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
         eyebrow="Records · Expenses"
         title="Expenses"
         actions={
-          <Button icon="receipt" onClick={() => setReporting(true)}>
+          <Button
+            icon="receipt"
+            data-testid="expense-report-create"
+            onClick={() => setReporting(true)}
+          >
             Create report
           </Button>
         }
@@ -906,6 +942,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           tone="amber"
           label="waiting for review"
           value={totalsFor("pending")}
+          testId="expense-total-pending"
         />
         <Stat
           icon="check"
@@ -921,7 +958,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
         />
       </StatGrid>
       {foreign && !ratesQuery.isPending && (
-        <div className="mt-2">
+        <div className="mt-2" data-testid="expense-preview-hint">
           <Hint>
             {exchange
               ? `Amounts marked ≈ are a rough preview in ${base}, converted at reference rates from ${formatDate(exchange.date, { month: "short", day: "numeric", year: "numeric" })}. They are not an exact exchange: reimburse the amount actually paid.`
@@ -938,6 +975,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
             <div className="mb-3">
               <FilterTabs
                 label="Filter by status"
+                testId="expense-status"
                 value={filter}
                 onChange={setFilter}
                 options={[
@@ -1049,6 +1087,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                         key={kind}
                         size="sm"
                         variant="ghost"
+                        data-testid={`expense-request-${kind}`}
                         onClick={() => setAsking({ expense, kind })}
                       >
                         {kind === "remove"
@@ -1083,6 +1122,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
           >
             <ExpenseForm
               label="Submit an expense"
+              testId="expense-form"
               members={members}
               viewerIsAdmin={viewer.isAdmin}
               viewerMemberId={viewer.teamMemberId}
@@ -1110,6 +1150,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
         <Modal
           title="Edit expense"
           eyebrow="Expenses"
+          testId="expense-edit-dialog"
           description={
             !viewer.isAdmin && editing.status === "rejected"
               ? "Saving sends the expense back for review."
@@ -1121,6 +1162,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
         >
           <ExpenseForm
             label="Edit expense"
+            testId="expense-edit-form"
             expense={editing}
             members={members}
             viewerIsAdmin={viewer.isAdmin}
