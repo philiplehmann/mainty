@@ -94,6 +94,8 @@ export interface Viewer {
   role: OrgRole;
   /** Owners and admins configure the plan. */
   isAdmin: boolean;
+  /** Roles follow identity provider groups (see `RoleMapping`) and are locked in the app. */
+  rolesFromGroups: boolean;
 }
 
 export interface AssignmentPolicy {

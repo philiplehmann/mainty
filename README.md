@@ -37,6 +37,7 @@ The Compose stack imports a test realm at <http://localhost:8080>. Sign into the
 - Test administrator: `admin@example.com` / `admin123`
 - Test team member: `member@example.com` / `member123`
 - Test organization administrator: `manager@example.com` / `manager123`
+- Group-role accounts: `groupowner@example.com` / `groupowner123` (group `planner-owners`), `groupadmin@example.com` / `groupadmin123` (group `planner-admins`), `groupmember@example.com` / `groupmember123` (no group). The client sends group names in the `groups` claim.
 - OIDC discovery: <http://localhost:8080/realms/maintenance/.well-known/openid-configuration>
 - App callback: `http://localhost:3000/api/auth/sso/callback/maintenance-oidc`
 
@@ -66,17 +67,27 @@ Required environment variables:
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC client credentials |
 | `INTEGRATION_SECRET` | Optional key (at least 32 characters) for encrypting GitHub and Jira tokens; defaults to `BETTER_AUTH_SECRET` |
 | `JIRA_ALLOWED_HOSTS` | Optional comma-separated Jira hosts besides `*.atlassian.net` |
+| `OIDC_GROUPS_CLAIM` | Optional: ID token or userinfo claim that lists the user's groups (default `groups`); see [Roles from identity provider groups](#roles-from-identity-provider-groups) |
 
 ## Authorization
 
 Roles are per organization and stored on the person's roster entry (`team_members.role`):
 
-- **Owner** (exactly one per organization, always active and linked to an account) has every administrator right and can also transfer ownership to another active, signed-in member (the previous owner stays on as administrator) and delete the organization with everything in it. The creator of an organization is its first owner. A linked member's email is locked to their account (unlink to change it), except the owner's: it can be edited while the owner stays linked to the same account.
+- **Owner** (one per organization unless groups grant ownership, always active and linked to an account) has every administrator right and can also transfer ownership to another active, signed-in member (the previous owner stays on as administrator) and delete the organization with everything in it. The creator of an organization is its first owner. A linked member's email is locked to their account (unlink to change it), except the owner's: it can be edited while the owner stays linked to the same account.
 - **Administrators** can read and configure the plan, see and correct everyone's time, approve, reject and mark expenses reimbursed, read the audit log, manage the roster and account emails, change individual assignments, rename the organization, and switch other members between administrator and team member.
 - **Team members** can read the plan, mark occurrences complete, edit their own working schedule, add, edit, or remove their own absences, track and correct their own time, and submit their own expenses (editable until approved). They cannot change member identity or roster email, scheduling policy, other people's schedules or absences, or manual assignee overrides.
 
-All plan routes live under `/api/orgs/:org/…`, where `:org` is the organization's slug (the same one as in the browser URL `/o/:org`), and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:org/members/:memberId/role`, `POST /api/orgs/:org/transfer-ownership`, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
+All plan routes live under `/api/orgs/:org/…`, where `:org` is the organization's slug (the same one as in the browser URL `/o/:org`), and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:org/members/:memberId/role`, `POST /api/orgs/:org/transfer-ownership`, group-to-role mappings, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
 - `/api/state` reads and writes require an authorized session. The API independently enforces role restrictions and ignores any submitted user-link state.
+
+### Roles from identity provider groups
+
+An owner can let the identity provider decide roles under *Administration → Organization → Roles from identity provider groups* (`GET`/`PUT /api/orgs/:org/role-mapping`). It names an **owner group** and an optional **administrator group**; everyone else on the roster is a team member. Group names must match the values in the groups claim exactly (`OIDC_GROUPS_CLAIM`, default `groups`; an array of strings or a single string). For Keycloak, add a *Group Membership* mapper with *Full group path* off, so the claim holds `planner-owners` rather than `/planner-owners`.
+
+- The groups in each sign-in are stored (`user_oidc_groups`) and the person's role is updated in every organization that maps groups, also for roster entries linked later. Removing someone from a group takes effect at their next sign-in.
+- While a mapping is set, roles can't be changed in the app: the role and ownership-transfer endpoints answer 409 and the UI hides them. Several people can own the organization if the owner group has several members. An inactive roster entry is at most an administrator.
+- Setting or changing the mapping re-applies roles to the whole roster from everyone's latest recorded groups; people who haven't signed in since the groups were first recorded become team members until they do. To avoid locking themselves out, the owner can only save a mapping whose owner group was in their own latest sign-in.
+- Clearing the owner group hands roles back to the app; everyone keeps their current role. If groups left several owners, transferring ownership leaves only the new owner.
 
 ## Availability and scheduling
 
@@ -167,7 +178,7 @@ Every change is recorded with who made it and when, in the same transaction as t
 The database enforces the same rules as the app, so invalid data cannot be written even outside the API:
 
 - Enums for absence reasons, assignment modes and rotation cycles; native `date`/`time` columns.
-- `team_members`, `task_groups`, `maintenance_tasks`, `teams` and `absences` carry an `organization_id`; deleting an organization removes its records. Roster emails and account links are unique per organization, and a partial unique index allows only one owner per organization. Record IDs are global primary keys: a save is rejected if it uses an ID that belongs to another organization, and every reference (rosters, absences, team memberships, assignee overrides) must point into the same organization's plan. These cross-organization rules are enforced by the API, not by composite foreign keys, because `drizzle-kit push` cannot introspect them reliably on PostgreSQL 18.
+- `team_members`, `task_groups`, `maintenance_tasks`, `teams` and `absences` carry an `organization_id`; deleting an organization removes its records. Roster emails and account links are unique per organization; the API keeps one owner per organization unless identity provider groups grant ownership to several people. Record IDs are global primary keys: a save is rejected if it uses an ID that belongs to another organization, and every reference (rosters, absences, team memberships, assignee overrides) must point into the same organization's plan. These cross-organization rules are enforced by the API, not by composite foreign keys, because `drizzle-kit push` cannot introspect them reliably on PostgreSQL 18.
 - Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions. A person can be on several group rosters. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
 - People with time entries or expenses cannot be removed from the roster (deactivate them instead); deleting an organization also deletes its receipts from storage.
 - `integrations` holds at most one GitHub and one Jira connection per organization.

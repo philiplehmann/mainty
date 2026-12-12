@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import { isValidSlug } from "../../../../shared/slug";
+import { getOidcGroupsClaim, isOidcConfigured } from "../../../auth";
 import {
   changeOrganizationSlug,
   createOrganization,
@@ -10,11 +11,20 @@ import {
   transferOwnership,
 } from "../../../db/organizations";
 import { loadState } from "../../../db/repository";
+import {
+  getRoleMapping,
+  getUserGroups,
+  setRoleMapping,
+} from "../../../db/role-mapping";
 import { access } from "../../plugins/access";
 import { actorOf } from "../state/service";
 import { OrganizationModel } from "./model";
 
 const nameRequired = { error: "Give the organization a name." };
+const rolesLocked = {
+  error:
+    "Roles follow identity provider groups in this organization. Change group membership in the identity provider instead.",
+};
 
 export const organizations = new Elysia({ prefix: "/api/orgs" })
   .use(access)
@@ -67,6 +77,7 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
   .put(
     "/:org/members/:memberId/role",
     async ({ body, params, viewer, status }) => {
+      if (viewer.rolesFromGroups) return status(409, rolesLocked);
       if (
         !(await setMemberRole(
           viewer.organizationId,
@@ -86,6 +97,7 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
   .post(
     "/:org/transfer-ownership",
     async ({ body, viewer, status }) => {
+      if (viewer.rolesFromGroups) return status(409, rolesLocked);
       const error = await transferOwnership(
         viewer.organizationId,
         actorOf(viewer),
@@ -97,5 +109,55 @@ export const organizations = new Elysia({ prefix: "/api/orgs" })
     {
       org: { owner: "transfer ownership" },
       body: OrganizationModel.transfer,
+    },
+  )
+  .get(
+    "/:org/role-mapping",
+    async ({ viewer }) => ({
+      mapping: await getRoleMapping(viewer.organizationId),
+      oidcConfigured: isOidcConfigured(),
+      groupsClaim: getOidcGroupsClaim(),
+      yourGroups: await getUserGroups(viewer.userId),
+    }),
+    { org: { owner: "see how identity provider groups map to roles" } },
+  )
+  .put(
+    "/:org/role-mapping",
+    async ({ body, viewer, status }) => {
+      const ownerGroup = body.ownerGroup?.trim() || null;
+      const adminGroup = body.adminGroup?.trim() || null;
+      if (!ownerGroup && adminGroup)
+        return status(400, {
+          error: "Name an owner group to map an administrator group.",
+        });
+      if (ownerGroup && !isOidcConfigured())
+        return status(400, {
+          error: "Group roles need organization sign-in (OIDC) to be set up.",
+        });
+      if (ownerGroup && ownerGroup === adminGroup)
+        return status(400, {
+          error: "Use different groups for owners and administrators.",
+        });
+      // Turning the mapping on must not lock the owner out of their own organization.
+      if (
+        ownerGroup &&
+        !(await getUserGroups(viewer.userId))?.includes(ownerGroup)
+      )
+        return status(400, {
+          error: `Your latest sign-in didn't include the group “${ownerGroup}”. Join it in the identity provider and sign in again, so you stay owner.`,
+        });
+      await setRoleMapping(
+        viewer.organizationId,
+        actorOf(viewer),
+        ownerGroup ? { ownerGroup, adminGroup } : null,
+      );
+      return {
+        mapping: await getRoleMapping(viewer.organizationId),
+        state: await loadState(viewer.organizationId),
+      };
+    },
+    {
+      org: { owner: "change how identity provider groups map to roles" },
+      body: OrganizationModel.roleMapping,
     },
   );

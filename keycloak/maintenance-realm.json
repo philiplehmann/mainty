@@ -20,10 +20,29 @@
         "http://localhost:3100/api/auth/sso/callback/maintenance-oidc",
         "http://host.docker.internal:28080/api/auth/sso/callback/maintenance-oidc"
       ],
-      "webOrigins": ["http://localhost:3000", "http://localhost:3100", "http://host.docker.internal:28080"],
+      "webOrigins": [
+        "http://localhost:3000",
+        "http://localhost:3100",
+        "http://host.docker.internal:28080"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "false",
+            "claim.name": "groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -71,6 +90,66 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "username": "groupowner@example.com",
+      "email": "groupowner@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Group",
+      "lastName": "Owner",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "groupowner123",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/planner-owners"
+      ]
+    },
+    {
+      "username": "groupadmin@example.com",
+      "email": "groupadmin@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Group",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "groupadmin123",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/planner-admins"
+      ]
+    },
+    {
+      "username": "groupmember@example.com",
+      "email": "groupmember@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Group",
+      "lastName": "Member",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "groupmember123",
+          "temporary": false
+        }
+      ],
+      "groups": []
+    }
+  ],
+  "groups": [
+    {
+      "name": "planner-owners"
+    },
+    {
+      "name": "planner-admins"
     }
   ]
 }

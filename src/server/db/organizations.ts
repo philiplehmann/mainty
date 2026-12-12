@@ -39,6 +39,7 @@ interface SignedInUser {
 
 export interface Membership extends OrganizationSummary {
   organizationName: string;
+  rolesFromGroups: boolean;
 }
 
 async function bumpRevision(executor: Executor, orgId: string): Promise<void> {
@@ -79,6 +80,7 @@ export async function findMembership(
       organizationName: organizations.name,
       role: teamMembers.role,
       teamMemberId: teamMembers.id,
+      rolesFromGroups: sql<boolean>`${organizations.oidcOwnerGroup} IS NOT NULL`,
     })
     .from(teamMembers)
     .innerJoin(organizations, eq(organizations.id, teamMembers.organizationId))
@@ -333,7 +335,7 @@ export async function setMemberRole(
 
 /**
  * Hands ownership to another active, account-linked member. The previous owner
- * stays on as an admin.
+ * (or owners, if groups granted ownership before) stay on as admins.
  */
 export async function transferOwnership(
   orgId: string,

@@ -54,6 +54,7 @@ export const access = new Elysia({ name: "access" }).macro({
         teamMemberId: membership.teamMemberId,
         role: membership.role,
         isAdmin: membership.role !== "member",
+        rolesFromGroups: membership.rolesFromGroups,
       };
       if (requirement !== true) {
         if ("owner" in requirement && viewer.role !== "owner")

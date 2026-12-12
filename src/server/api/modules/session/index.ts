@@ -4,6 +4,7 @@ import {
   linkRosterEntries,
   listOrganizationsForUser,
 } from "../../../db/organizations";
+import { applyStoredGroups } from "../../../db/role-mapping";
 
 export const session = new Elysia({ prefix: "/api" })
   .get("/config", () => ({
@@ -16,6 +17,7 @@ export const session = new Elysia({ prefix: "/api" })
     const { user } = current;
     // Pick up roster entries an admin added since the user last signed in.
     await linkRosterEntries(user.id, user.email);
+    await applyStoredGroups(user);
     return { user, organizations: await listOrganizationsForUser(user.id) };
   })
   .get("/test/identity", async ({ request, status }) => {
