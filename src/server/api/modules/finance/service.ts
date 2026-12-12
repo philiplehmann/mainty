@@ -20,10 +20,10 @@ import type {
 import { fieldChanges } from "../../../audit-diff";
 import { actorOf, recordAudit } from "../../../db/audit";
 import { db } from "../../../db/connection";
+import { findMember } from "../../../db/members";
 import { memberPaymentDetails, organizationFinance } from "../../../db/schema";
 import { RequestError } from "../../utils/errors";
 import { requireMember } from "../../utils/members";
-import { assertCanManageMember } from "../../utils/permissions";
 
 const defaults: FinanceSettings = {
   iban: null,
@@ -42,6 +42,7 @@ function clean(value: string | null): string | null {
   return trimmed ? trimmed : null;
 }
 
+/** `owner` names whose account it is; a function when that needs a lookup. */
 function parseIban(value: string, owner: string): string {
   const iban = normalizeIban(value);
   if (!isValidIban(iban))
@@ -209,15 +210,6 @@ async function memberName(orgId: string, memberId: string): Promise<string> {
   return (await requireMember(orgId, memberId)).name;
 }
 
-/** Bank details are private to the member and the administrators. */
-function assertCanAccess(viewer: Viewer, memberId: string): void {
-  assertCanManageMember(
-    viewer,
-    memberId,
-    "Team members may only see and change their own bank details.",
-  );
-}
-
 function toDetails(
   row: typeof memberPaymentDetails.$inferSelect,
 ): PaymentDetails {
@@ -231,12 +223,11 @@ function toDetails(
   };
 }
 
+/** The routes have already limited team members to their own details. */
 export async function getPaymentDetails(
   orgId: string,
-  viewer: Viewer,
   memberId: string,
 ): Promise<PaymentDetails | null> {
-  assertCanAccess(viewer, memberId);
   await memberName(orgId, memberId);
   const [row] = await db
     .select()
@@ -267,23 +258,26 @@ export async function savePaymentDetails(
   memberId: string,
   input: PaymentDetails,
 ): Promise<PaymentDetails> {
-  assertCanAccess(viewer, memberId);
-  const name = await memberName(orgId, memberId);
   const town = input.town.trim();
   if (!town)
     throw new RequestError(
       400,
       "Enter the town: Swiss payment files require it from November 2026.",
     );
+  // The details are validated before the 404 for a missing member, but the
+  // IBAN error names the member when there is one.
+  const member = await findMember(orgId, memberId);
   const details: PaymentDetails = {
-    iban: parseIban(input.iban, name),
+    iban: parseIban(input.iban, member?.name ?? "this member"),
     bic: parseBic(input.bic),
     street: clean(input.street),
     postalCode: clean(input.postalCode),
     town,
     country: input.country.toUpperCase(),
   };
-  const before = await getPaymentDetails(orgId, viewer, memberId);
+  if (!member) throw new RequestError(404, "Team member not found.");
+  const name = member.name;
+  const before = await getPaymentDetails(orgId, memberId);
   await db.transaction(async (tx) => {
     await tx
       .insert(memberPaymentDetails)
@@ -313,7 +307,6 @@ export async function deletePaymentDetails(
   viewer: Viewer,
   memberId: string,
 ): Promise<void> {
-  assertCanAccess(viewer, memberId);
   const name = await memberName(orgId, memberId);
   await db.transaction(async (tx) => {
     const removed = await tx

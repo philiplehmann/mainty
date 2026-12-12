@@ -14,6 +14,10 @@ import {
 
 const feature = { feature: "absences" } as const;
 
+/** Team members name only themselves as the absence's member. */
+const ownAbsence = (denied: string) =>
+  ({ feature: "absences", member: { in: "body", denied } }) as const;
+
 export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   .use(access)
   .post(
@@ -27,7 +31,10 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
         ),
       );
     },
-    { org: feature, body: AbsenceModel.absence },
+    {
+      org: ownAbsence("Team members may only add their own absences."),
+      body: AbsenceModel.absence,
+    },
   )
   .get(
     "/messages",
@@ -38,7 +45,16 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
         query.memberId,
       ),
     }),
-    { org: feature, query: AbsenceModel.messagesQuery },
+    {
+      org: {
+        feature: "absences",
+        member: {
+          in: "query",
+          denied: "Team members may only see their own absence messages.",
+        },
+      },
+      query: AbsenceModel.messagesQuery,
+    },
   )
   .put(
     "/:absenceId",
@@ -56,7 +72,10 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
         ),
       );
     },
-    { org: feature, body: AbsenceModel.absence },
+    {
+      org: ownAbsence("Team members may only edit their own absences."),
+      body: AbsenceModel.absence,
+    },
   )
   .delete(
     "/:absenceId",

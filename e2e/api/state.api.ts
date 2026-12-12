@@ -339,7 +339,7 @@ test.describe("GET /api/orgs/:org/members/:memberId/summary", {
     for (const today of ["2030-02-30", "tomorrow", "2030-1-01", ""])
       await expectError(
         await api.owner.get(path, { today }),
-        422,
+        400,
         "Invalid date.",
       );
     await expectError(await api.owner.get(path), 422);
@@ -473,7 +473,7 @@ test.describe("GET /api/orgs/:org/plan", { tag: "@api" }, () => {
     for (const start of ["2030-02-30", "soon", "2030/01/07", ""])
       await expectError(
         await api.owner.get(org.path("/plan"), { start, weeks: 2 }),
-        422,
+        400,
         "Invalid start date.",
       );
   });
@@ -1193,6 +1193,35 @@ test.describe("PUT /api/orgs/:org/state", { tag: "@api" }, () => {
   });
 
   test.describe("validation", () => {
+    test("saves names and text without surrounding spaces", async ({ api }) => {
+      const task = newTask([org.ids.member], {
+        title: "  Sweep  ",
+        description: " daily ",
+      });
+      const teamId = uid("team");
+      const absence = newAbsence(org.ids.member, { note: " back soon " });
+      const { state } = await expectJson(
+        await save(api, org, (current) => ({
+          ...current,
+          tasks: [...current.tasks, task],
+          teams: [
+            ...current.teams,
+            { id: teamId, name: " Crew ", shareAbsences: false, memberIds: [] },
+          ],
+          absences: [...current.absences, absence],
+        })),
+      );
+      expect(
+        state.tasks.find(({ id }: { id: string }) => id === task.id),
+      ).toMatchObject({ title: "Sweep", description: "daily" });
+      expect(
+        state.teams.find(({ id }: { id: string }) => id === teamId),
+      ).toMatchObject({ name: "Crew" });
+      expect(
+        state.absences.find(({ id }: Absence) => id === absence.id),
+      ).toMatchObject({ note: "back soon" });
+    });
+
     test("refuses invalid plans with the reason", async ({ api }) => {
       const task = newTask([org.ids.member]);
       await expectJson(
@@ -1229,9 +1258,9 @@ test.describe("PUT /api/orgs/:org/state", { tag: "@api" }, () => {
           "Team member IDs must be unique.",
         ],
         [
-          "a name with surrounding spaces",
-          (state) => withTeam(state, { ...extra(), name: " Padded " }),
-          "Every team member needs an ID and a name of 80 characters or fewer, without surrounding spaces.",
+          "a blank name",
+          (state) => withTeam(state, { ...extra(), name: "   " }),
+          "Every team member needs an ID and a name of 80 characters or fewer.",
         ],
         [
           "an invalid email",
@@ -1298,18 +1327,18 @@ test.describe("PUT /api/orgs/:org/state", { tag: "@api" }, () => {
           "Task group IDs must be unique.",
         ],
         [
-          "a group name with surrounding spaces",
+          "a blank group name",
           (state) => ({
             ...state,
             groups: [
               {
                 id: uid("group"),
-                name: "Spaced ",
+                name: "   ",
                 policy: policy([org.ids.member]),
               },
             ],
           }),
-          "Every task group needs a name of 100 characters or fewer, without surrounding spaces.",
+          "Every task group needs a name of 100 characters or fewer.",
         ],
         [
           "an invalid policy anchor date",
@@ -1337,26 +1366,15 @@ test.describe("PUT /api/orgs/:org/state", { tag: "@api" }, () => {
           "Task IDs must be unique.",
         ],
         [
-          "a task title with surrounding spaces",
+          "a blank task title",
           (state) => ({
             ...state,
             tasks: [
               ...state.tasks,
-              newTask([org.ids.member], { title: " Mop" }),
+              newTask([org.ids.member], { title: "   " }),
             ],
           }),
-          "Every task needs a title of 160 characters or fewer, without surrounding spaces.",
-        ],
-        [
-          "a description with surrounding spaces",
-          (state) => ({
-            ...state,
-            tasks: [
-              ...state.tasks,
-              newTask([org.ids.member], { title: "Mop", description: "wet " }),
-            ],
-          }),
-          "Task “Mop” has a description over 1000 characters or with surrounding spaces.",
+          "Every task needs a title of 160 characters or fewer.",
         ],
         [
           "an impossible task start date",
@@ -1450,19 +1468,19 @@ test.describe("PUT /api/orgs/:org/state", { tag: "@api" }, () => {
           "Team “Ghosts” includes a person who is not in the team list.",
         ],
         [
-          "a team name with surrounding spaces",
+          "a blank team name",
           (state) => ({
             ...state,
             teams: [
               {
                 id: uid("team"),
-                name: " T",
+                name: "  ",
                 shareAbsences: false,
                 memberIds: [],
               },
             ],
           }),
-          "Every team needs a name of 100 characters or fewer, without surrounding spaces.",
+          "Every team needs a name of 100 characters or fewer.",
         ],
         [
           "duplicate absence IDs",
@@ -1535,17 +1553,6 @@ test.describe("PUT /api/orgs/:org/state", { tag: "@api" }, () => {
             ],
           }),
           "A partial-day absence must end after it starts.",
-        ],
-        [
-          "an absence note with surrounding spaces",
-          (state) => ({
-            ...state,
-            absences: [
-              ...state.absences,
-              newAbsence(org.ids.member, { note: "note " }),
-            ],
-          }),
-          "Absence notes must be 180 characters or fewer, without surrounding spaces.",
         ],
         [
           "an occurrence of a missing task",

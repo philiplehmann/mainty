@@ -476,7 +476,11 @@ test.describe("GET /api/orgs/:org/audit", { tag: "@api" }, () => {
     test("rejects dates that don't exist", async ({ api }) => {
       // The schema only checks the YYYY-MM-DD shape; the route checks the date.
       for (const params of [{ from: "2026-13-45" }, { to: "0000-00-00" }])
-        await expectError(await api.owner.get(org.path("/audit"), params), 422);
+        await expectError(
+          await api.owner.get(org.path("/audit"), params),
+          400,
+          "Invalid date.",
+        );
     });
   });
 });

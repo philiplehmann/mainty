@@ -54,6 +54,8 @@ export const app = new Elysia()
     }
     // Elysia's default answers schema violations with a 422 and the details.
     if (code === "VALIDATION") return;
+    // A thrown `status(...)`, e.g. a failed access check: send it as it is.
+    if (typeof code === "number") return;
     console.error("Request failed:", requests.get(request)?.id, error);
     set.status = code === "NOT_FOUND" ? 404 : 500;
     // Unexpected errors can carry database or library details; keep them in the log.

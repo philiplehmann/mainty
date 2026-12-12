@@ -11,7 +11,7 @@ export const audit = new Elysia({ prefix: "/api/orgs/:org/audit" })
     async ({ query, viewer, status }) => {
       for (const date of [query.from, query.to])
         if (date !== undefined && !isValidISODate(date))
-          return status(422, { error: "Invalid date." });
+          return status(400, { error: "Invalid date." });
       const limit = query.limit ?? 50;
       const events = await listAudit(viewer.organizationId, {
         before: query.before,

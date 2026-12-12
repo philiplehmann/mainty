@@ -81,6 +81,12 @@ Roles are per organization and stored on the person's roster entry (`team_member
 All plan routes live under `/api/orgs/:org/…`, where `:org` is the organization's slug (the same one as in the browser URL `/o/:org`), and answer 404 to anyone who is not an active member of that organization. Roles and account links are never taken from submitted plan state; they change only through `PUT /api/orgs/:org/members/:memberId/role`, `POST /api/orgs/:org/transfer-ownership`, group-to-role mappings, verified sign-in and administrator unlinking. A person's working schedule, absences, active flag and calendar feed are separate in each organization.
 - `/api/state` reads and writes require an authorized session. The API independently enforces role restrictions and ignores any submitted user-link state.
 
+Every route checks in the same order:
+
+1. **Access** from the request alone: sign-in (401), organization membership (404), role or feature (403), and a `memberId` in the path, query or body naming someone else while the caller isn't an administrator (403). These run before the request is validated, so a caller without access gets the 403 even for a malformed body.
+2. **Validation**: the schema (422), then the route's own checks of dates, amounts, files and text (400). Free text is trimmed rather than refused for surrounding spaces; only empty or over-long text is refused. IDs are not trimmed.
+3. **Lookup**: a record that doesn't exist, or that the caller may not see (another member's time entry or expense), is 404. Only then come refusals that depend on the record (403, e.g. changing a reimbursed expense) or its state (409).
+
 ### Features
 
 Not every organization needs everything. Under *Administration → Organization → Features* administrators choose which features the organization uses (`GET`/`PUT /api/orgs/:org/features`):

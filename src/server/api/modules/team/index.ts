@@ -1,5 +1,4 @@
 import { Elysia, t } from "elysia";
-import { canManageMember } from "../../../../shared/permissions";
 import type { WorkSchedule } from "../../../../shared/types";
 import { actorOf } from "../../../db/audit";
 import { loadState } from "../../../db/repository";
@@ -15,7 +14,13 @@ import {
   unlinkMember,
 } from "./service";
 
-const photoDenied = { error: "Team members may only change their own photo." };
+/** Team members change their own photo; administrators anyone's. */
+const ownPhoto = {
+  member: {
+    in: "params",
+    denied: "Team members may only change their own photo.",
+  },
+} as const;
 
 export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
   .use(access)
@@ -34,11 +39,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
   )
   .put(
     "/:memberId/schedule",
-    async ({ body, params, viewer, set, status }) => {
-      if (!canManageMember(viewer, params.memberId))
-        return status(403, {
-          error: "Team members may only change their own working schedule.",
-        });
+    async ({ body, params, viewer, set }) => {
       return reply(
         set,
         resultForViewer(
@@ -52,7 +53,15 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
         ),
       );
     },
-    { org: true, body: TeamModel.schedule },
+    {
+      org: {
+        member: {
+          in: "params",
+          denied: "Team members may only change their own working schedule.",
+        },
+      },
+      body: TeamModel.schedule,
+    },
   )
   // Members without an uploaded photo show this; see src/server/gravatar.ts.
   .get(
@@ -63,9 +72,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
   )
   .put(
     "/:memberId/avatar",
-    async ({ body, params, viewer, status }) => {
-      if (!canManageMember(viewer, params.memberId))
-        return status(403, photoDenied);
+    async ({ body, params, viewer }) => {
       await setAvatar(
         viewer.organizationId,
         actorOf(viewer),
@@ -76,13 +83,11 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
         state: stateForViewer(await loadState(viewer.organizationId), viewer),
       };
     },
-    { org: true, body: t.Object({ file: t.File() }) },
+    { org: ownPhoto, body: t.Object({ file: t.File() }) },
   )
   .delete(
     "/:memberId/avatar",
-    async ({ params, viewer, status }) => {
-      if (!canManageMember(viewer, params.memberId))
-        return status(403, photoDenied);
+    async ({ params, viewer }) => {
       await setAvatar(
         viewer.organizationId,
         actorOf(viewer),
@@ -93,7 +98,7 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
         state: stateForViewer(await loadState(viewer.organizationId), viewer),
       };
     },
-    { org: true },
+    { org: ownPhoto },
   )
   .post(
     "/:memberId/unlink",

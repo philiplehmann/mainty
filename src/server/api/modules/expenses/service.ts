@@ -16,16 +16,17 @@ import { idTaken } from "../../../db/ids";
 import { expenses, organizations, teamMembers } from "../../../db/schema";
 import {
   changeFiles,
+  checkUpload,
   describeFiles,
   fileHeaders,
   releaseFiles,
   removeObjects,
-  uploadFile,
+  storeUpload,
 } from "../../../files";
 import { ReportError } from "../../../reports/common";
 import { renderReport } from "../../../reports/expense-report";
 import { RequestError } from "../../utils/errors";
-import { assertCanManageMember, listedMemberId } from "../../utils/permissions";
+import { listedMemberId } from "../../utils/permissions";
 import { getFinanceSettings, paymentDetailsByMember } from "../finance/service";
 import { offsetRepayments, owedBack, repaymentLines } from "./requests";
 import {
@@ -72,8 +73,8 @@ function assertCanDelete(viewer: Viewer, row: Row): void {
     );
 }
 
-/** `currencies` are the organization's, plus the expense's current one when editing. */
-function parseFields(form: ExpenseForm, currencies: readonly string[]) {
+/** The form's fields, checked and trimmed; the currency is checked separately. */
+function parseFields(form: ExpenseForm) {
   if (!isValidISODate(form.date))
     throw new RequestError(400, "Choose a valid date.");
   const amountCents = parseAmountCents(form.amount);
@@ -83,11 +84,6 @@ function parseFields(form: ExpenseForm, currencies: readonly string[]) {
     amountCents > 100_000_000
   )
     throw new RequestError(400, "Enter an amount between 0.01 and 1,000,000.");
-  if (!currencies.includes(form.currency))
-    throw new RequestError(
-      400,
-      `${form.currency} isn't one of the organization's expense currencies.`,
-    );
   const comment = form.comment.trim();
   if (!comment || comment.length > 500)
     throw new RequestError(
@@ -95,6 +91,15 @@ function parseFields(form: ExpenseForm, currencies: readonly string[]) {
       "Describe the expense in up to 500 characters.",
     );
   return { date: form.date, amountCents, currency: form.currency, comment };
+}
+
+/** `currencies` are the organization's, plus the expense's current one when editing. */
+function assertCurrency(currency: string, currencies: readonly string[]) {
+  if (!currencies.includes(currency))
+    throw new RequestError(
+      400,
+      `${currency} isn't one of the organization's expense currencies.`,
+    );
 }
 
 export async function listExpenses(
@@ -125,21 +130,19 @@ export async function createExpense(
   viewer: Viewer,
   form: ExpenseForm,
 ): Promise<Expense> {
+  // The route refuses team members naming someone else.
   const memberId = form.memberId ?? viewer.teamMemberId;
-  assertCanManageMember(
-    viewer,
-    memberId,
-    "Team members may only submit their own expenses.",
-  );
+  const fields = parseFields(form);
+  assertCurrency(fields.currency, viewer.organizationCurrencies);
+  const checked = form.receipt
+    ? await checkUpload("receipt", form.receipt)
+    : null;
   const name = await memberName(orgId, memberId);
-  const fields = parseFields(form, viewer.organizationCurrencies);
   const id = form.id ?? `expense-${crypto.randomUUID()}`;
   // Expense IDs may come from the client and are unique across organizations.
   // Checked before the receipt upload; the insert's unique key covers races.
   if (form.id && (await idTaken(db, expenses, form.id))) throw idInUse();
-  const receipt = form.receipt
-    ? await uploadFile(orgId, "receipt", form.receipt, memberId)
-    : null;
+  const receipt = checked ? await storeUpload(orgId, checked, memberId) : null;
   // changeFiles removes the upload again if the insert fails.
   return changeFiles([receipt], async (tx) => {
     const [inserted] = await tx
@@ -180,17 +183,21 @@ export async function updateExpense(
   id: string,
   form: ExpenseForm,
 ): Promise<Expense> {
+  const fields = parseFields(form);
+  const checked = form.receipt
+    ? await checkUpload("receipt", form.receipt)
+    : null;
   // Fail fast before uploading; the check is repeated on the locked row below.
   const existing = await findRow(orgId, id);
   assertCanChange(viewer, existing);
   // A currency the organization no longer offers stays valid for old expenses.
-  const fields = parseFields(form, [
+  assertCurrency(fields.currency, [
     ...viewer.organizationCurrencies,
     existing.currency,
   ]);
   const name = await memberName(orgId, existing.memberId);
-  const receipt = form.receipt
-    ? await uploadFile(orgId, "receipt", form.receipt, existing.memberId)
+  const receipt = checked
+    ? await storeUpload(orgId, checked, existing.memberId)
     : null;
   const dropReceipt = Boolean(receipt) || form.removeReceipt === "true";
   return changeFiles([receipt], async (tx) => {
@@ -345,10 +352,10 @@ export async function reviewExpense(
   id: string,
   review: { status: ExpenseStatus; note: string },
 ): Promise<Expense> {
-  const existing = await findRow(orgId, id);
   const note = review.note.trim();
   if (review.status === "rejected" && !note)
     throw new RequestError(400, "Say why the expense is rejected.");
+  const existing = await findRow(orgId, id);
   assertTransition(existing.status, review.status);
   const name = await memberName(orgId, existing.memberId);
   const row = await db.transaction(async (tx) => {

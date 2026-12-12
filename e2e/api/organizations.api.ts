@@ -450,8 +450,14 @@ test.describe("organizations", { tag: "@api" }, () => {
       await expectJson(
         await api.owner.post(target.path("/team"), newMember({ id: unlinked })),
       );
+      await expectError(
+        await api.owner.post(target.path("/transfer-ownership"), {
+          memberId: "nobody",
+        }),
+        404,
+        "Team member not found.",
+      );
       for (const [memberId, message] of [
-        ["nobody", "Team member not found."],
         [target.ids.owner, "This person already owns the organization."],
         [
           unlinked,

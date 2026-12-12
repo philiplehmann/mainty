@@ -23,7 +23,7 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
     "/members/:memberId/summary",
     async ({ params, query, viewer, set }) => {
       if (!isValidISODate(query.today)) {
-        set.status = 422;
+        set.status = 400;
         return { error: "Invalid date." };
       }
       const summary = memberSummary(
@@ -43,7 +43,7 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
     "/plan",
     async ({ query, viewer, set }) => {
       if (!isValidISODate(query.start)) {
-        set.status = 422;
+        set.status = 400;
         return { error: "Invalid start date." };
       }
       return {

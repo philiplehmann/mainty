@@ -7,6 +7,7 @@ import {
   toClock,
   yearBounds,
 } from "../../../../shared/dates";
+import { canManageMember } from "../../../../shared/permissions";
 import {
   entryMinutes,
   overlappingEntry,
@@ -27,7 +28,7 @@ import {
 import { balancesFor } from "../../../time-summary";
 import { RequestError } from "../../utils/errors";
 import { requireMember } from "../../utils/members";
-import { assertCanManageMember, listedMemberId } from "../../utils/permissions";
+import { listedMemberId } from "../../utils/permissions";
 
 type Row = typeof timeEntries.$inferSelect;
 
@@ -108,23 +109,14 @@ function label(entry: TimeEntry, name: string): string {
   return `time for ${name} on ${entry.date} (${entry.startTime}–${entry.endTime ?? "running"})`;
 }
 
-/** Members manage their own time; administrators anyone's. Returns the member's name. */
-async function authorize(
-  orgId: string,
-  viewer: Viewer,
-  memberId: string,
-): Promise<string> {
-  assertCanManageMember(
-    viewer,
-    memberId,
-    "Team members may only track their own time.",
-  );
-  return (await requireMember(orgId, memberId)).name;
-}
-
-function validate(
-  entry: Pick<TimeEntry, "date" | "startTime" | "endTime" | "comment">,
-): void {
+/**
+ * The entry with its comment trimmed, or a 400. Runs before any lookup; the
+ * routes have already refused team members naming someone else.
+ */
+function validate<
+  T extends Pick<TimeEntry, "date" | "startTime" | "endTime" | "comment">,
+>(input: T): T {
+  const entry = { ...input, comment: input.comment.trim() };
   if (!isValidISODate(entry.date))
     throw new RequestError(400, "Choose a valid date.");
   if (!isValidTime(entry.startTime))
@@ -135,11 +127,14 @@ function validate(
       entry.endTime <= entry.startTime)
   )
     throw new RequestError(400, "The end time must be after the start time.");
-  if (entry.comment !== entry.comment.trim() || entry.comment.length > 500)
-    throw new RequestError(
-      400,
-      "Comments must be 500 characters or fewer, without surrounding spaces.",
-    );
+  if (entry.comment.length > 500)
+    throw new RequestError(400, "Comments must be 500 characters or fewer.");
+  return entry;
+}
+
+/** The member's name; 404 when they aren't in the organization. */
+async function memberName(orgId: string, memberId: string): Promise<string> {
+  return (await requireMember(orgId, memberId)).name;
 }
 
 async function entriesOn(
@@ -171,12 +166,21 @@ async function assertNoOverlap(
     );
 }
 
-async function findEntry(orgId: string, id: string): Promise<TimeEntry> {
+/**
+ * The entry, if the viewer may manage it. Team members only see their own
+ * time, so someone else's entry is a 404 as if it didn't exist.
+ */
+async function findEntry(
+  orgId: string,
+  viewer: Viewer,
+  id: string,
+): Promise<TimeEntry> {
   const [row] = await db
     .select()
     .from(timeEntries)
     .where(and(eq(timeEntries.id, id), eq(timeEntries.organizationId, orgId)));
-  if (!row) throw new RequestError(404, "Time entry not found.");
+  if (!row || !canManageMember(viewer, row.memberId))
+    throw new RequestError(404, "Time entry not found.");
   return toEntry(row);
 }
 
@@ -205,7 +209,12 @@ export async function listTime(
     today?: string;
   },
 ): Promise<TimeReport> {
-  if (!isValidISODate(query.from) || !isValidISODate(query.to))
+  if (
+    !isValidISODate(query.from) ||
+    !isValidISODate(query.to) ||
+    (query.today !== undefined && !isValidISODate(query.today)) ||
+    (query.month !== undefined && !isValidISODate(`${query.month}-01`))
+  )
     throw new RequestError(400, "Choose valid dates.");
   const memberId = listedMemberId(
     viewer,
@@ -236,8 +245,6 @@ export async function listTime(
     running: await runningEntry(db, viewer.teamMemberId),
   };
   if (query.month && query.today) {
-    if (!isValidISODate(query.today) || !isValidISODate(`${query.month}-01`))
-      throw new RequestError(400, "Choose valid dates.");
     report.todayWorked = (
       await entriesOn(db, viewer.teamMemberId, query.today)
     ).reduce((total, entry) => total + entryMinutes(entry), 0);
@@ -271,12 +278,12 @@ export async function listTime(
 export async function createEntry(
   orgId: string,
   viewer: Viewer,
-  entry: TimeEntry,
+  input: TimeEntry,
 ): Promise<TimeEntry> {
-  const name = await authorize(orgId, viewer, entry.memberId);
-  if (entry.endTime === null)
+  if (input.endTime === null)
     throw new RequestError(400, "Use the timer to track open-ended time.");
-  validate(entry);
+  const entry = validate(input);
+  const name = await memberName(orgId, entry.memberId);
   await db.transaction(async (tx) => {
     // Entry IDs come from the client and are unique across organizations.
     if (await idTaken(tx, timeEntries, entry.id))
@@ -304,14 +311,12 @@ export async function updateEntry(
   id: string,
   patch: TimeEntry,
 ): Promise<TimeEntry> {
-  const existing = await findEntry(orgId, id);
-  await authorize(orgId, viewer, existing.memberId);
-  const name = await authorize(orgId, viewer, patch.memberId);
-  const next = { ...patch, id };
+  const next = validate({ ...patch, id });
+  const existing = await findEntry(orgId, viewer, id);
+  const name = await memberName(orgId, next.memberId);
   // Only a running entry may stay open; the timer stops it.
   if (next.endTime === null && existing.endTime !== null)
     throw new RequestError(400, "Enter an end time.");
-  validate(next);
   await db.transaction(async (tx) => {
     await assertBooking(tx, orgId, next, existing);
     await assertNoOverlap(tx, next, id);
@@ -357,8 +362,8 @@ export async function deleteEntry(
   viewer: Viewer,
   id: string,
 ): Promise<void> {
-  const existing = await findEntry(orgId, id);
-  const name = await authorize(orgId, viewer, existing.memberId);
+  const existing = await findEntry(orgId, viewer, id);
+  const name = await memberName(orgId, existing.memberId);
   const [logged] = await db
     .select({
       issueKey: timeEntries.worklogIssueKey,
@@ -397,18 +402,17 @@ export async function startTimer(
     taskId?: string | null;
   },
 ): Promise<TimeEntry> {
-  const entry: TimeEntry = {
+  const entry: TimeEntry = validate({
     id: `time-${crypto.randomUUID()}`,
     memberId: viewer.teamMemberId,
     date: input.date,
     startTime: input.time,
     endTime: null,
-    comment: input.comment?.trim() ?? "",
+    comment: input.comment ?? "",
     projectId: input.projectId ?? null,
     taskId: input.taskId ?? null,
-  };
-  validate(entry);
-  const name = await authorize(orgId, viewer, viewer.teamMemberId);
+  });
+  const name = await memberName(orgId, viewer.teamMemberId);
   await db.transaction(async (tx) => {
     if (await runningEntry(tx, viewer.teamMemberId))
       throw new RequestError(409, "Your timer is already running.");
@@ -441,7 +445,7 @@ export async function stopTimer(
   if (!isValidISODate(input.date) || !isValidTime(input.time))
     throw new RequestError(400, "Invalid stop time.");
   const actor: Actor = actorOf(viewer);
-  const name = await authorize(orgId, viewer, viewer.teamMemberId);
+  const name = await memberName(orgId, viewer.teamMemberId);
   const stopped = await db.transaction(async (tx) => {
     const running = await runningEntry(tx, viewer.teamMemberId);
     if (!running) throw new RequestError(409, "Your timer is not running.");

@@ -10,6 +10,15 @@ import {
   savePaymentDetails,
 } from "./service";
 
+/** Bank details are private to the member and the administrators. */
+const ownDetails = {
+  feature: "expenses",
+  member: {
+    in: "params",
+    denied: "Team members may only see and change their own bank details.",
+  },
+} as const;
+
 export const finance = new Elysia({ prefix: "/api/orgs/:org" })
   .use(access)
   .get(
@@ -49,13 +58,9 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
   .get(
     "/members/:memberId/payment-details",
     async ({ params, viewer }) => ({
-      details: await getPaymentDetails(
-        viewer.organizationId,
-        viewer,
-        params.memberId,
-      ),
+      details: await getPaymentDetails(viewer.organizationId, params.memberId),
     }),
-    { org: { feature: "expenses" } },
+    { org: ownDetails },
   )
   .put(
     "/members/:memberId/payment-details",
@@ -67,7 +72,7 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
         body,
       ),
     }),
-    { org: { feature: "expenses" }, body: FinanceModel.paymentDetails },
+    { org: ownDetails, body: FinanceModel.paymentDetails },
   )
   .delete(
     "/members/:memberId/payment-details",
@@ -79,5 +84,5 @@ export const finance = new Elysia({ prefix: "/api/orgs/:org" })
       );
       return { deleted: true };
     },
-    { org: { feature: "expenses" } },
+    { org: ownDetails },
   );

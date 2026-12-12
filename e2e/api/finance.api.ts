@@ -148,6 +148,30 @@ test.describe("finance settings", { tag: "@api" }, () => {
         "Only organization administrators may change the expense currencies.",
       );
     });
+
+    test("access is checked before the body", async ({ api }) => {
+      // A body that breaks the schema still gets the 403, not a 422.
+      await expectError(
+        await api.member.put(org.path("/finance"), { iban: 42 }),
+        403,
+        "Only organization administrators may change the bank and bookkeeping settings.",
+      );
+      await expectError(
+        await api.member.put(paymentPath(org, org.ids.owner), {}),
+        403,
+        "Team members may only see and change their own bank details.",
+      );
+      await expectError(
+        await api.anonymous.put(org.path("/finance"), {}),
+        401,
+        "Sign in to use the planner.",
+      );
+      await expectError(
+        await api.outsider.put(org.path("/finance"), {}),
+        404,
+        "Organization not found.",
+      );
+    });
   });
 
   test.describe("GET /finance", () => {
@@ -751,6 +775,19 @@ test.describe("member payment details", { tag: "@api" }, () => {
           403,
           "Team members may only see and change their own bank details.",
         );
+    });
+
+    test("invalid details are a 400 even for an unknown member", async ({
+      api,
+    }) => {
+      await expectError(
+        await api.admin.put(paymentPath(org, "no-such-member"), {
+          ...paymentDetails(),
+          town: "   ",
+        }),
+        400,
+        "Enter the town: Swiss payment files require it from November 2026.",
+      );
     });
 
     test("an unknown member is 404 for administrators", async ({ api }) => {

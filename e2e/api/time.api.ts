@@ -433,6 +433,29 @@ test.describe("time", { tag: "@api" }, () => {
       );
     });
 
+    test("checks access before the body, and the body before lookups", async ({
+      api,
+    }) => {
+      // Naming someone else is refused even when the body is malformed.
+      await expectError(
+        await api.member.post(org.path("/time"), {
+          ...newEntry(org.ids.owner, freshDate()),
+          startTime: "not a time",
+        }),
+        403,
+        "Team members may only track their own time.",
+      );
+      // An invalid entry is a 400 even when the entry doesn't exist.
+      await expectError(
+        await api.member.put(org.path(`/time/${uid("missing")}`), {
+          ...newEntry(org.ids.member, freshDate()),
+          date: "2031-02-30",
+        }),
+        400,
+        "Choose a valid date.",
+      );
+    });
+
     test("administrators add time for others", async ({ api }) => {
       const date = freshDate();
       for (const [client, memberId] of [
@@ -500,16 +523,16 @@ test.describe("time", { tag: "@api" }, () => {
         );
     });
 
-    test("comments may not have surrounding spaces", async ({ api }) => {
-      for (const comment of [" padded", "padded "])
-        await expectError(
+    test("comments are saved without surrounding spaces", async ({ api }) => {
+      for (const comment of [" padded", "padded ", "  padded  "]) {
+        const { entry } = await expectJson<{ entry: { comment: string } }>(
           await api.member.post(
             org.path("/time"),
             newEntry(org.ids.member, freshDate(), { comment }),
           ),
-          400,
-          "Comments must be 500 characters or fewer, without surrounding spaces.",
         );
+        expect(entry.comment).toBe("padded");
+      }
     });
 
     test("entries of one person may not overlap", async ({ api }) => {
@@ -690,7 +713,6 @@ test.describe("time", { tag: "@api" }, () => {
         withoutEnd,
         { ...valid, id: "" },
         { ...valid, id: "x".repeat(121) },
-        { ...valid, memberId: "" },
         { ...valid, date: "2031-1-1" },
         { ...valid, date: 20310101 },
         { ...valid, startTime: "9:00" },
@@ -703,6 +725,11 @@ test.describe("time", { tag: "@api" }, () => {
         { ...valid, taskId: 7 },
       ])
         await expectError(await api.member.post(org.path("/time"), body), 422);
+      // Naming anyone but themselves is an access failure, checked first.
+      await expectError(
+        await api.member.post(org.path("/time"), { ...valid, memberId: "" }),
+        403,
+      );
     });
   });
 
@@ -781,13 +808,14 @@ test.describe("time", { tag: "@api" }, () => {
     test("team members may not change others' entries", async ({ api }) => {
       const body = newEntry(org.ids.owner, freshDate());
       await expectJson(await api.owner.post(org.path("/time"), body));
+      // Others' time is hidden from team members, so it looks missing.
       await expectError(
         await api.member.put(org.path(`/time/${body.id}`), {
           ...body,
           memberId: org.ids.member,
         }),
-        403,
-        "Team members may only track their own time.",
+        404,
+        "Time entry not found.",
       );
       // Nor give their own entry to someone else.
       const own = newEntry(org.ids.member, freshDate());
@@ -844,11 +872,13 @@ test.describe("time", { tag: "@api" }, () => {
         400,
         "The end time must be after the start time.",
       );
-      await expectError(
-        await api.member.put(path, { ...body, comment: "trailing " }),
-        400,
-        "Comments must be 500 characters or fewer, without surrounding spaces.",
-      );
+      expect(
+        (
+          await expectJson<{ entry: { comment: string } }>(
+            await api.member.put(path, { ...body, comment: "trailing " }),
+          )
+        ).entry.comment,
+      ).toBe("trailing");
       await expectError(
         await api.member.put(path, { ...body, startTime: "7:00" }),
         422,
@@ -1024,8 +1054,8 @@ test.describe("time", { tag: "@api" }, () => {
       await expectJson(await api.admin.post(org.path("/time"), body));
       await expectError(
         await api.member.delete(org.path(`/time/${body.id}`)),
-        403,
-        "Team members may only track their own time.",
+        404,
+        "Time entry not found.",
       );
       expect(
         (await entriesOn(api.admin, org, date)).map(({ id }) => id),
