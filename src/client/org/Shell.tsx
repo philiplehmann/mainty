@@ -209,7 +209,6 @@ export function Shell() {
             <Avatar
               name={me?.name ?? viewer.name}
               src={me ? avatarUrl(org, me) : null}
-              email={me?.email ?? viewer.email}
               size="sm"
             />
             <span className="min-w-0">
@@ -265,7 +264,6 @@ export function Shell() {
                 <Avatar
                   name={person.name}
                   src={avatarUrl(org, person)}
-                  email={person.email}
                   size="sm"
                   tone={(["green", "amber", "blue"] as const)[index % 3]}
                 />

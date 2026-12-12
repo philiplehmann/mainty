@@ -96,7 +96,6 @@ export function MemberLayout() {
           <Avatar
             name={person.name}
             src={avatarUrl(org, person)}
-            email={person.email}
             size="lg"
             tone={person.active ? "green" : "muted"}
           />
@@ -651,7 +650,6 @@ function PhotoPanel({ person }: { person: Member }) {
           <Avatar
             name={person.name}
             src={avatarUrl(org, person)}
-            email={person.email}
             size="xl"
             tone={person.active ? "green" : "muted"}
           />

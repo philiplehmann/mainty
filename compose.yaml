@@ -82,6 +82,7 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-maintenance-local-client-secret}
       PLAYWRIGHT_TEST: ${PLAYWRIGHT_TEST:-0}
       EXCHANGE_RATES_URL: ${EXCHANGE_RATES_URL:-https://api.frankfurter.dev/v1}
+      GRAVATAR_URL: ${GRAVATAR_URL:-https://gravatar.com/avatar}
       S3_ENDPOINT: ${APP_S3_ENDPOINT:-http://garage:3900}
       S3_REGION: ${S3_REGION:-garage}
       S3_BUCKET: ${S3_BUCKET:-receipts}

@@ -511,7 +511,7 @@ function ExpenseCard({
   preview: string | null;
   name: string;
   showName: boolean;
-  /** Null when the expense has no receipt. */
+  /** Null when there is no receipt, or the viewer may not open it. */
   receiptHref: string | null;
   canChange: boolean;
   /** Team members can withdraw an expense only until it is approved. */
@@ -582,6 +582,11 @@ function ExpenseCard({
             Receipt: {expense.receipt.name} ({formatBytes(expense.receipt.size)}
             )
           </a>
+        ) : expense.receipt ? (
+          <span className="text-[11px] text-stone-500">
+            Receipt: {expense.receipt.name} (expenses are turned off for you, so
+            you can't open it)
+          </span>
         ) : (
           <span className="text-[11px] text-amber-700">No receipt</span>
         )}
@@ -828,7 +833,13 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                     preview={preview.one(expense)}
                     name={nameOf(state, expense.memberId)}
                     showName={viewer.isAdmin}
-                    receiptHref={fileUrl(org, expense.receipt?.fileId)}
+                    receiptHref={
+                      // Receipts need the viewer's own expenses feature, which
+                      // administrators may lack while reviewing others.
+                      viewer.ownFeatures.includes("expenses")
+                        ? fileUrl(org, expense.receipt?.fileId)
+                        : null
+                    }
                     canChange={canChange(expense)}
                     canRemove={canRemove(expense)}
                     canReview={viewer.isAdmin}

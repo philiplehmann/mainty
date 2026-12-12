@@ -246,6 +246,37 @@ test.describe("GET /files/:fileId", { tag: "@api" }, () => {
     }
     expect((await api.member.get(filePath(org, receipt))).status()).toBe(200);
   });
+
+  test("administrators need expenses themselves to open receipts", async ({
+    api,
+  }) => {
+    const features = org.path(`/members/${org.ids.admin}/features`);
+    await expectJson(
+      await api.owner.put(features, { enabled: [], disabled: ["expenses"] }),
+    );
+    try {
+      // They still review the others' expenses, since members use them…
+      const { viewer } = await expectJson(
+        await api.admin.get(org.path("/state")),
+      );
+      expect(viewer.features).toContain("expenses");
+      expect(viewer.ownFeatures).not.toContain("expenses");
+      expect((await api.admin.get(org.path("/expenses"))).status()).toBe(200);
+      // …but can't open the receipts. Photos and logos stay visible.
+      await expectError(
+        await api.admin.get(filePath(org, receipt)),
+        404,
+        "File not found.",
+      );
+      expect((await api.admin.get(filePath(org, photo))).status()).toBe(200);
+      expect((await api.admin.get(filePath(org, logo))).status()).toBe(200);
+    } finally {
+      await expectJson(
+        await api.owner.put(features, { enabled: [], disabled: [] }),
+      );
+    }
+    expect((await api.admin.get(filePath(org, receipt))).status()).toBe(200);
+  });
 });
 
 test.describe("PUT and DELETE /logo", { tag: "@api" }, () => {
@@ -504,6 +535,79 @@ test.describe("PUT and DELETE /team/:memberId/avatar", { tag: "@api" }, () => {
       await api.owner.get(filePath(org, photo)),
       404,
       "File not found.",
+    );
+  });
+});
+
+test.describe("GET /team/:memberId/gravatar", { tag: "@api" }, () => {
+  // The test stand-in (GRAVATAR_URL in compose.test.yaml) has an image for
+  // member@example.com, a non-image for manager@example.com and nothing else.
+  let org: TestOrg;
+  test.beforeAll(async ({ api }) => {
+    org = await createOrg(api, "Gravatar Org");
+  });
+
+  const gravatarPath = (memberId: string) =>
+    org.path(`/team/${memberId}/gravatar`);
+
+  test("serves a member's Gravatar through the server", async ({ api }) => {
+    for (const client of [api.owner, api.admin, api.member]) {
+      const response = await client.get(gravatarPath(org.ids.member));
+      expect(response.status()).toBe(200);
+      const headers = response.headers();
+      expect(headers["content-type"]).toBe("image/png");
+      expect(headers["cache-control"]).toBe("private, max-age=3600");
+      expect(headers["content-security-policy"]).toBe(
+        "default-src 'none'; sandbox",
+      );
+      expect(headers["x-content-type-options"]).toBe("nosniff");
+      expect(Buffer.from(await response.body()).equals(PNG)).toBe(true);
+    }
+  });
+
+  test("is 404 without a Gravatar, so avatars show initials", async ({
+    api,
+  }) => {
+    // No Gravatar for the owner's address.
+    await expectError(
+      await api.member.get(gravatarPath(org.ids.owner)),
+      404,
+      "No Gravatar for this member.",
+    );
+    // The service answered something that isn't an image.
+    await expectError(
+      await api.member.get(gravatarPath(org.ids.admin)),
+      404,
+      "No Gravatar for this member.",
+    );
+    // No email at all.
+    const unlinked = newMember({ name: "No Email" });
+    await expectJson(await api.owner.post(org.path("/team"), unlinked));
+    await expectError(
+      await api.member.get(gravatarPath(unlinked.id)),
+      404,
+      "No Gravatar for this member.",
+    );
+  });
+
+  test("an unknown member is 404", async ({ api }) => {
+    await expectError(
+      await api.member.get(gravatarPath(uid("member"))),
+      404,
+      "Team member not found.",
+    );
+  });
+
+  test("needs a session and membership", async ({ api }) => {
+    await expectError(
+      await api.anonymous.get(gravatarPath(org.ids.member)),
+      401,
+      "Sign in to use the planner.",
+    );
+    await expectError(
+      await api.outsider.get(gravatarPath(org.ids.member)),
+      404,
+      "Organization not found.",
     );
   });
 });

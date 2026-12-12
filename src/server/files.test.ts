@@ -105,9 +105,9 @@ describe("sniffFileType for images", () => {
 describe("mayOpenFile", () => {
   const all = [...featureValues];
   const noExpenses = all.filter((feature) => feature !== "expenses");
-  const admin = { isAdmin: true, teamMemberId: "admin", features: all };
-  const member = { isAdmin: false, teamMemberId: "ada", features: all };
-  const colleague = { isAdmin: false, teamMemberId: "bob", features: all };
+  const admin = { isAdmin: true, teamMemberId: "admin", ownFeatures: all };
+  const member = { isAdmin: false, teamMemberId: "ada", ownFeatures: all };
+  const colleague = { isAdmin: false, teamMemberId: "bob", ownFeatures: all };
   const receipt = { kind: "receipt" as const, memberId: "ada" };
   const photo = { kind: "image" as const, memberId: "ada" };
   const logo = { kind: "image" as const, memberId: null };
@@ -117,7 +117,7 @@ describe("mayOpenFile", () => {
       expect(mayOpenFile(viewer, photo)).toBe(true);
       expect(mayOpenFile(viewer, logo)).toBe(true);
     }
-    expect(mayOpenFile({ ...colleague, features: noExpenses }, photo)).toBe(
+    expect(mayOpenFile({ ...colleague, ownFeatures: noExpenses }, photo)).toBe(
       true,
     );
   });
@@ -132,10 +132,10 @@ describe("mayOpenFile", () => {
   });
 
   test("receipts need the expenses feature, also for administrators", () => {
-    expect(mayOpenFile({ ...member, features: noExpenses }, receipt)).toBe(
+    expect(mayOpenFile({ ...member, ownFeatures: noExpenses }, receipt)).toBe(
       false,
     );
-    expect(mayOpenFile({ ...admin, features: noExpenses }, receipt)).toBe(
+    expect(mayOpenFile({ ...admin, ownFeatures: noExpenses }, receipt)).toBe(
       false,
     );
   });

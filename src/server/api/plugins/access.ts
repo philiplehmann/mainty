@@ -67,6 +67,7 @@ export const access = new Elysia({ name: "access" }).macro({
         rolesFromGroups: membership.rolesFromGroups,
         organizationFeatures: membership.organizationFeatures,
         features: membership.features,
+        ownFeatures: membership.ownFeatures,
       };
       if (requirement !== true) {
         if (

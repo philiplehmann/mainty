@@ -13,6 +13,7 @@ import { weeklySchedule } from "../../shared/availability";
 import { DEFAULT_CURRENCIES, DEFAULT_CURRENCY } from "../../shared/currency";
 import {
   type Feature,
+  memberFeatures,
   normalizeFeatures,
   normalizeOverrides,
   viewerFeatures,
@@ -55,6 +56,8 @@ export interface Membership extends OrganizationSummary {
   organizationFeatures: Feature[];
   /** What the viewer can use; see `viewerFeatures`. */
   features: Feature[];
+  /** The viewer's own features, without what other members use. */
+  ownFeatures: Feature[];
 }
 
 async function bumpRevision(executor: Executor, orgId: string): Promise<void> {
@@ -139,20 +142,17 @@ export async function findMembership(
           )
       ).map(normalizeOverrides)
     : [];
+  const own = normalizeOverrides({
+    enabled: enabledFeatures,
+    disabled: disabledFeatures,
+  });
   return {
     ...membership,
     currency: row.currency ?? DEFAULT_CURRENCY,
     currencies: row.currencies ?? [...DEFAULT_CURRENCIES],
     organizationFeatures,
-    features: viewerFeatures(
-      isAdmin,
-      organizationFeatures,
-      normalizeOverrides({
-        enabled: enabledFeatures,
-        disabled: disabledFeatures,
-      }),
-      others,
-    ),
+    features: viewerFeatures(isAdmin, organizationFeatures, own, others),
+    ownFeatures: memberFeatures(organizationFeatures, own),
   };
 }
 

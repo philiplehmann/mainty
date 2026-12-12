@@ -4,11 +4,7 @@ import { e2eEnv } from "./e2e/test-env";
 const browserUse = {
   ...devices["Desktop Chrome"],
   launchOptions: {
-    args: [
-      // Gravatar fails at once, so avatars show initials and tests never wait
-      // on (or depend on) an outside service.
-      "--host-resolver-rules=MAP host.docker.internal 127.0.0.1, MAP gravatar.com ~NOTFOUND",
-    ],
+    args: ["--host-resolver-rules=MAP host.docker.internal 127.0.0.1"],
   },
 };
 

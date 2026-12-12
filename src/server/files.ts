@@ -257,15 +257,18 @@ export async function organizationFileKeys(orgId: string): Promise<string[]> {
 
 /**
  * Whether a member of the file's organization may download it: logos and
- * photos are for everyone, receipts for their member and administrators, and
- * only for those who have the kind's feature (receipts need expenses).
+ * photos are for everyone, receipts for their member and administrators.
+ * Receipts also need the viewer's own expenses feature: administrators who
+ * have expenses turned off can't open them, even though they still see the
+ * features other members use.
  */
 export function mayOpenFile(
-  viewer: Pick<Viewer, "isAdmin" | "teamMemberId" | "features">,
+  viewer: Pick<Viewer, "isAdmin" | "teamMemberId" | "ownFeatures">,
   file: { kind: FileKind; memberId: string | null },
 ): boolean {
   const rules = kinds[file.kind];
-  if (rules.feature && !viewer.features.includes(rules.feature)) return false;
+  if (rules.feature && !viewer.ownFeatures.includes(rules.feature))
+    return false;
   return (
     rules.access === "organization" ||
     viewer.isAdmin ||
@@ -279,7 +282,7 @@ export function mayOpenFile(
  */
 export async function openFile(
   orgId: string,
-  viewer: Pick<Viewer, "isAdmin" | "teamMemberId" | "features">,
+  viewer: Pick<Viewer, "isAdmin" | "teamMemberId" | "ownFeatures">,
   id: string,
 ): Promise<Response> {
   const [row] = await db

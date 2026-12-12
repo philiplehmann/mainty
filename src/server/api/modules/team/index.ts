@@ -4,7 +4,13 @@ import { loadState } from "../../../db/repository";
 import { access } from "../../plugins/access";
 import { actorOf, resultForViewer, stateForViewer } from "../state/service";
 import { TeamModel } from "./model";
-import { addMember, setAvatar, setSchedule, unlinkMember } from "./service";
+import {
+  addMember,
+  openGravatar,
+  setAvatar,
+  setSchedule,
+  unlinkMember,
+} from "./service";
 
 const photoDenied = { error: "Team members may only change their own photo." };
 
@@ -50,6 +56,13 @@ export const team = new Elysia({ prefix: "/api/orgs/:org/team" })
       return result.body;
     },
     { org: true, body: TeamModel.schedule },
+  )
+  // Members without an uploaded photo show this; see src/server/gravatar.ts.
+  .get(
+    "/:memberId/gravatar",
+    ({ params, viewer }) =>
+      openGravatar(viewer.organizationId, params.memberId),
+    { org: true },
   )
   .put(
     "/:memberId/avatar",

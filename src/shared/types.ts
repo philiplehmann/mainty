@@ -122,6 +122,12 @@ export interface Viewer {
   organizationFeatures: Feature[];
   /** The features this viewer can use (see `viewerFeatures`). */
   features: Feature[];
+  /**
+   * The viewer's own features, without what administrators get from other
+   * members. Decides access to the viewer's own use of a feature, such as
+   * opening receipts.
+   */
+  ownFeatures: Feature[];
 }
 
 export interface AssignmentPolicy {

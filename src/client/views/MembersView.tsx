@@ -187,7 +187,6 @@ export function MembersView() {
                   <Avatar
                     name={person.name}
                     src={avatarUrl(org, person)}
-                    email={person.email}
                     tone={person.active ? "green" : "muted"}
                   />
                   <span className="min-w-0 flex-1">
