@@ -421,9 +421,8 @@ env:
 			</li>
 			<li>
 				<h4 id="helm-install">Install the chart <a class="anchor" href="#helm-install" aria-label="Link to this section">#</a></h4>
-				<div class="code"><pre>helm repo add mainty https://philiplehmann.github.io/mainty/charts
-helm repo update
-helm upgrade --install mainty mainty/mainty -f values.yaml</pre><button class="copy" type="button">Copy</button></div>
+				<div class="code"><pre>helm upgrade --install mainty oci://ghcr.io/philiplehmann/charts/mainty -f values.yaml</pre><button class="copy" type="button">Copy</button></div>
+				<p class="muted">Each image build publishes a new chart version whose app version is that build's image tag.</p>
 				<p>Point your ingress or gateway at the <code>&lt;release&gt;-mainty</code> Service (<code>mainty-mainty</code> with the command above) on port 80, with TLS, and serve it on the origin you set in <code>BETTER_AUTH_URL</code>. Run the same <code>helm upgrade --install</code> command to upgrade.</p>
 				<p>The startup and liveness probes call <code>/health</code>, which only checks that the process is up. The readiness probe calls <code>/ready</code>, which also checks PostgreSQL: while the database is unreachable, the pod stops getting traffic but isn't restarted.</p>
 			</li>

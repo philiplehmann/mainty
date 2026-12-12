@@ -1,9 +1,11 @@
 # Mainty Helm chart
 
-The existing GitHub Pages workflow publishes this chart at
-https://philiplehmann.github.io/mainty/charts on pushes to main.
-The website remains at the Pages root. The repository contains the current
-chart version; bump Chart.yaml's version when changing the chart.
+CI publishes this chart to `oci://ghcr.io/philiplehmann/charts/mainty` after
+every image push to main. Each publish gets its own chart version, Chart.yaml's
+major.minor with the CI run number as patch (for example 0.1.142), and its
+appVersion is that run's image tag (for example 0.1.0-142), so a plain
+`helm upgrade` rolls out the newest image. Bump Chart.yaml's major or minor
+version for breaking chart changes.
 
 Provide an external PostgreSQL database, an identity provider (OIDC or
 SAML) or another sign-in method, and an S3 bucket. Create a Kubernetes Secret
@@ -39,13 +41,11 @@ INTEGRATION_SECRET, the client secrets, SMTP_URL, the S3 keys) can't be put in
 cluster:
 
 ```sh
-helm template mainty mainty/mainty -f values.yaml > /dev/null
+helm template mainty oci://ghcr.io/philiplehmann/charts/mainty -f values.yaml > /dev/null
 ```
 
 ```sh
-helm repo add mainty https://philiplehmann.github.io/mainty/charts
-helm repo update
-helm upgrade --install mainty mainty/mainty -f values.yaml
+helm upgrade --install mainty oci://ghcr.io/philiplehmann/charts/mainty -f values.yaml
 ```
 
 Route your ingress or gateway to the release's ClusterIP Service on port 80.
@@ -80,5 +80,5 @@ refused. Scale to zero before upgrading to avoid that, then upgrade:
 
 ```sh
 kubectl scale deployment mainty-mainty --replicas=0
-helm upgrade --install mainty mainty/mainty -f values.yaml
+helm upgrade --install mainty oci://ghcr.io/philiplehmann/charts/mainty -f values.yaml
 ```
