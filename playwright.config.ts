@@ -36,7 +36,9 @@ export default defineConfig({
     command: "bun run e2e/start-stack.ts",
     url: "http://127.0.0.1:3100/health",
     reuseExistingServer: false,
-    timeout: 120_000,
+    // A cold CI runner pulls Postgres and Keycloak, waits for Keycloak to boot
+    // (up to 2 minutes, see e2e/start-stack.ts), then builds the app image.
+    timeout: 600_000,
     env: e2eEnv,
   },
   globalTeardown: "./e2e/global-teardown.ts",
