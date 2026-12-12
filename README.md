@@ -276,7 +276,7 @@ A database created with `db:push` has no migration history, so `migrate` would t
 
 - `src/client/` is the React SPA that Vite builds: `main.tsx`, the router, `routes/`, `views/`, `components/` (with the component library in `components/ui/`), `org/` (the organization shell, context and route guards) and `lib/` (API calls, queries and search-param helpers).
 - `src/server/` is the Bun/Elysia process: `api-listener.ts`, the API in `api/`, the database layer in `db/`, Better Auth, file storage (`files.ts`), the audit diff and the iCal feed.
-- `src/shared/` is plain TypeScript that both sides use: the domain types, dates, availability, the scheduler, timesheets, absence review rules and slugs. It must not depend on the browser, on Bun or on the database.
+- `src/shared/` is plain TypeScript that both sides use: the domain types, the API contract in `api/`, dates and formats, availability, the scheduler, timesheets, absence review rules and slugs. It must not depend on the browser, on Bun or on the database.
 
 Biome enforces these boundaries with `noRestrictedImports`: the client can't import from `server/`, the server can't import from `client/`, and `shared/` imports only shared code. Unit tests sit next to the code they test.
 
@@ -325,12 +325,21 @@ Pages are TanStack Router file routes in `src/client/routes/` (`routeTree.gen.ts
 - `hk check --all` — run Biome, type-check, unit tests, and Knip across the repo.
 - `bun run typecheck` — type-check the project.
 
-The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, calendar, time, projects, integrations, webhooks, expenses, finance, files, audit). Tracker clients, sync and worklogs live in `src/server/integrations/`. has up to three files:
-- `index.ts` is the controller: routes plus request schemas.
-- `model.ts` holds the `t` schemas.
-- `service.ts` holds the business logic.
+The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, calendar, time, projects, integrations, webhooks, expenses, finance, files, audit) has:
+- `index.ts`, the controller: routes, with the request schemas from `src/shared/api/`.
+- `service.ts`, the business logic.
 
-`plugins/access.ts` provides the `signedIn` and `org` macros. They resolve the user or org viewer, enforce roles, and reject cross-origin changes. Shared schema primitives live in `utils/`.
+Tracker clients, sync and worklogs live in `src/server/integrations/`. `plugins/access.ts` provides the `signedIn` and `org` macros. They resolve the user or org viewer, enforce roles, and reject cross-origin changes.
+
+### API contract
+
+`src/shared/api/<topic>.ts` describes each module's routes for both sides:
+
+- `<Topic>Model` holds the request schemas (body, query, params) as plain TypeBox (`@sinclair/typebox`), built from the primitives in `primitives.ts`. Elysia compiles them ahead of time; use them in the route options. Only Elysia-specific parts, like uploaded files (`t.File()`), are added on the server.
+- Input types are derived from the schemas with `Static<...>`, and response types (`ExpenseResponse`, `ChangeResponse`, …) are declared next to them. Handlers are checked against the response types with a return type or `satisfies`, and `src/client/lib/api.ts` uses the same types, so a changed contract fails the typecheck on both sides.
+- The client checks a request body against its schema before sending it (`assertInput` in `api.ts`, compiled with TypeBox's `TypeCompiler` in `src/client/lib/validation.ts`), so forms show what the server would reject. The validator and schemas load on the first such request, which keeps TypeBox out of the initial bundle.
+
+Use plain TypeBox types in shared schemas, not Elysia's `t`: it is the same library, but the client can't import Elysia. Two differences matter: `Type.Integer` rejects numeric strings in JSON bodies, and numbers in a query string need `Type.Number` (see `queryCount`), which Elysia converts from text.
 
 Locally, Vite and Elysia run as separate processes for HMR and API service. In the production image, a single Elysia listener serves the built Vite SPA and the API from the same origin. `compose.yaml` is for local development and tests only: it starts Keycloak in dev mode with an `admin`/`admin` console and falls back to the published example credentials for Garage and PostgreSQL. In production, run the app image on port 3000 behind TLS with its own PostgreSQL, S3 storage and OIDC provider, and set every secret (`BETTER_AUTH_SECRET`, `OIDC_CLIENT_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `DATABASE_URL`) explicitly.
 

@@ -19,6 +19,6 @@ Always run these steps before finishing a change, in this order, and fix any fai
 
 - `src/client/`: the React SPA (TanStack Router and Query, component library in `components/ui/`).
 - `src/server/`: the Bun/Elysia API, database layer and auth.
-- `src/shared/`: plain TypeScript used by both sides.
+- `src/shared/`: plain TypeScript used by both sides. `src/shared/api/` holds the API contract: request schemas (plain TypeBox, never Elysia's `t`) and response types. See "API contract" in the README.
 
 Biome rejects imports across these boundaries.
