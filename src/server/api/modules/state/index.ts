@@ -1,4 +1,5 @@
-import { Elysia, t } from "elysia";
+import { Elysia } from "elysia";
+import { StateModel } from "../../../../shared/api/state";
 import { isValidISODate } from "../../../../shared/dates";
 import type { MaintenanceState } from "../../../../shared/types";
 import { loadState } from "../../../db/repository";
@@ -6,7 +7,6 @@ import { memberSummary } from "../../../member-summary";
 import { buildPlan } from "../../../scheduler";
 import { access } from "../../plugins/access";
 import { reply } from "../../utils/reply";
-import { StateModel } from "./model";
 import { resultForViewer, saveSubmittedState, stateForViewer } from "./service";
 
 export const state = new Elysia({ prefix: "/api/orgs/:org" })
@@ -37,7 +37,7 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
       }
       return summary;
     },
-    { org: true, query: t.Object({ today: t.String() }) },
+    { org: true, query: StateModel.summaryQuery },
   )
   .get(
     "/plan",
@@ -56,10 +56,7 @@ export const state = new Elysia({ prefix: "/api/orgs/:org" })
     },
     {
       org: { feature: "planning" },
-      query: t.Object({
-        start: t.String(),
-        weeks: t.Numeric({ minimum: 1, maximum: 52, multipleOf: 1 }),
-      }),
+      query: StateModel.planQuery,
     },
   )
   .put(

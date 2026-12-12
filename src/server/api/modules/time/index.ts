@@ -1,6 +1,6 @@
 import { Elysia } from "elysia";
+import { TimeModel } from "../../../../shared/api/time";
 import { access } from "../../plugins/access";
-import { TimeModel } from "./model";
 import {
   createEntry,
   deleteEntry,

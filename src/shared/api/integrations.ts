@@ -1,0 +1,17 @@
+import { Type } from "@sinclair/typebox";
+import { issueProviderValues } from "../types";
+import { nullable, oneOf } from "./primitives";
+
+/** Request schemas of `/api/orgs/:org/integrations`. */
+export const IntegrationModel = {
+  params: Type.Object({
+    org: Type.String(),
+    provider: oneOf(issueProviderValues),
+  }),
+  connect: Type.Object({
+    token: Type.String({ maxLength: 500 }),
+    baseUrl: Type.Optional(nullable(Type.String({ maxLength: 200 }))),
+    email: Type.Optional(nullable(Type.String({ maxLength: 254 }))),
+    timeZone: Type.String({ minLength: 1, maxLength: 64 }),
+  }),
+} as const;

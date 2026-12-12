@@ -1,40 +1,40 @@
-import { z } from "zod/mini";
+import { type Static, Type } from "@sinclair/typebox";
 import {
   type AbsenceMessage,
   absenceStatusValues,
   absenceTypeValues,
 } from "../types";
-import { clock, endClock, id, isoDate } from "./primitives";
+import { clock, endClock, id, isoDate, nullable, oneOf } from "./primitives";
 
 /** Request schemas of `/api/orgs/:org/absences`. */
 export const AbsenceModel = {
   /** Approval fields are not part of the input; the server sets them. */
-  absence: z.object({
+  absence: Type.Object({
     id,
     memberId: id,
-    type: z.enum(absenceTypeValues),
+    type: oneOf(absenceTypeValues),
     startDate: isoDate,
     endDate: isoDate,
-    startTime: z.nullable(clock),
-    endTime: z.nullable(endClock),
-    note: z.string().check(z.maxLength(180)),
+    startTime: nullable(clock),
+    endTime: nullable(endClock),
+    note: Type.String({ maxLength: 180 }),
   }),
-  review: z.object({
-    status: z.enum(absenceStatusValues),
-    message: z.optional(z.string().check(z.maxLength(1000))),
+  review: Type.Object({
+    status: oneOf(absenceStatusValues),
+    message: Type.Optional(Type.String({ maxLength: 1000 })),
   }),
-  message: z.object({
-    body: z.string().check(z.minLength(1), z.maxLength(1000)),
+  message: Type.Object({
+    body: Type.String({ minLength: 1, maxLength: 1000 }),
   }),
-  messagesQuery: z.object({
-    memberId: z.optional(id),
+  messagesQuery: Type.Object({
+    memberId: Type.Optional(id),
   }),
 } as const;
 
 /** An absence as submitted: the approval fields are decided by the server. */
-export type AbsenceInput = z.infer<typeof AbsenceModel.absence>;
+export type AbsenceInput = Static<typeof AbsenceModel.absence>;
 
-export type AbsenceReview = z.infer<typeof AbsenceModel.review>;
+export type AbsenceReview = Static<typeof AbsenceModel.review>;
 
 /** `GET /absences/messages` */
 export interface AbsenceMessagesResponse {

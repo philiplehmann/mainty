@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
-import { ExpenseModel } from "./model";
+import { ExpenseModel } from "../../../../shared/api/expenses";
+import { expenseForm } from "./form";
 
 const app = new Elysia()
-  .post("/form", ({ body }) => body, { body: ExpenseModel.form })
+  .post("/form", ({ body }) => body, { body: expenseForm })
   .get("/report", ({ query }) => query, { query: ExpenseModel.report });
 
 describe("expense request models", () => {

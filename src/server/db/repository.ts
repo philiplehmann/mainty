@@ -8,6 +8,7 @@ import {
 } from "../../shared/availability";
 import { addDaysISO, isValidISODate, toClock } from "../../shared/dates";
 import { isEmail, normalizeEmail } from "../../shared/email";
+import { STATE_LIMITS } from "../../shared/limits";
 import { splitOccurrenceId } from "../../shared/occurrences";
 import {
   type Actor,
@@ -20,7 +21,6 @@ import {
 } from "../../shared/types";
 import { diffStates, same } from "../audit-diff";
 import { releaseFiles, removeObjects } from "../files";
-import { STATE_LIMITS } from "../limits";
 import { recordAudit } from "./audit";
 import { revokeFeeds } from "./calendar-tokens";
 import { db, type Executor } from "./connection";

@@ -5,11 +5,7 @@ import type {
   AbsenceReview,
 } from "../../../../shared/api/absences";
 import { canManageMember } from "../../../../shared/permissions";
-import type {
-  Absence,
-  AbsenceMessage,
-  Viewer,
-} from "../../../../shared/types";
+import type { Absence, AbsenceMessage, Viewer } from "../../../../shared/types";
 import { actorOf } from "../../../db/audit";
 import { db } from "../../../db/connection";
 import { findMember } from "../../../db/members";

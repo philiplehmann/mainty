@@ -1,6 +1,6 @@
 import { Elysia } from "elysia";
+import { ProjectModel } from "../../../../shared/api/projects";
 import { access } from "../../plugins/access";
-import { ProjectModel } from "./model";
 import {
   deleteProject,
   deleteTask,
