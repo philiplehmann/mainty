@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import { type Feature, featureInfo } from "../../../shared/features";
+import { isAdminRole } from "../../../shared/permissions";
 import type { Viewer } from "../../../shared/types";
 import { getAuthSession } from "../../auth";
 import { findMembership } from "../../db/organizations";
@@ -63,7 +64,7 @@ export const access = new Elysia({ name: "access" }).macro({
         organizationCurrencies: membership.currencies,
         teamMemberId: membership.teamMemberId,
         role: membership.role,
-        isAdmin: membership.role !== "member",
+        isAdmin: isAdminRole(membership.role),
         rolesFromGroups: membership.rolesFromGroups,
         organizationFeatures: membership.organizationFeatures,
         features: membership.features,

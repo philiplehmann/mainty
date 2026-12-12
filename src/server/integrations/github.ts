@@ -1,3 +1,4 @@
+import { githubIssueLink } from "../../shared/issues";
 import type { IssueDetails, IssueLink } from "../../shared/types";
 import { trackerJson } from "./http";
 
@@ -67,11 +68,7 @@ export async function githubOpenIssues(
     .filter((issue) => !issue.pull_request)
     .map((issue) => ({
       ...details(issue),
-      issue: {
-        provider: "github",
-        key: `${repository}#${issue.number}`,
-        url: `https://github.com/${repository}/issues/${issue.number}`,
-      },
+      issue: githubIssueLink(repository, issue.number),
     }));
 }
 

@@ -4,13 +4,18 @@
  * the expense account against the payable account.
  */
 
+import { centsToDecimal } from "../../shared/currency";
 import {
-  bookable,
+  addMonthsISO,
+  compactISODate as compact,
+  lastDayOfMonthISO,
+} from "../../shared/dates";
+import {
+  bookkeeping,
   dateRange,
   documentNumber,
   type ExpenseReport,
   type FinanceContext,
-  ledgerAccounts,
   ReportError,
 } from "./common";
 import { encodeCp1252 } from "./cp1252";
@@ -105,8 +110,6 @@ function text(value: string, max: number): string {
   return clean ? `"${clean.replaceAll('"', '""')}"` : "";
 }
 
-const compact = (iso: string) => iso.replaceAll("-", "");
-
 /** The fiscal year containing `date`, as its first and last day. */
 export function fiscalYear(
   date: string,
@@ -115,9 +118,8 @@ export function fiscalYear(
   const [year, month] = date.split("-").map(Number);
   const startYear = month >= startMonth ? year : year - 1;
   const start = `${startYear}-${String(startMonth).padStart(2, "0")}-01`;
-  const end = new Date(Date.UTC(startYear + 1, startMonth - 1, 0))
-    .toISOString()
-    .slice(0, 10);
+  // The fiscal year ends with the month before the next one starts.
+  const end = lastDayOfMonthISO(addMonthsISO(start, 11));
   return { start, end };
 }
 
@@ -151,19 +153,18 @@ export function datev(
     throw new ReportError(
       "Enter the DATEV consultant and client numbers under Settings → Finance first.",
     );
-  const accounts = ledgerAccounts(settings);
   const length = settings.accountLength;
-  const expenseAccount = accountNumber(accounts.expense, "expense account", [
-    length,
-  ]);
-  const payableAccount = accountNumber(accounts.payable, "payable account", [
-    length,
-    length + 1,
-  ]);
-  const lines = bookable(report.lines);
-  const repayments = report.repayments ?? [];
-  if (!lines.length && !repayments.length)
-    throw new ReportError("There are no approved expenses in this period.");
+  const {
+    accounts: { expense: expenseAccount, payable: payableAccount },
+    lines,
+    repayments,
+  } = bookkeeping(report, finance, (accounts) => ({
+    expense: accountNumber(accounts.expense, "expense account", [length]),
+    payable: accountNumber(accounts.payable, "payable account", [
+      length,
+      length + 1,
+    ]),
+  }));
   const currencies = [
     ...new Set([...lines, ...repayments].map((line) => line.currency)),
   ];
@@ -217,7 +218,7 @@ export function datev(
   ) => {
     const [, month, day] = entry.date.split("-");
     const row = [
-      (entry.amountCents / 100).toFixed(2).replace(".", ","),
+      centsToDecimal(entry.amountCents, ","),
       text(side, 1),
       text(entry.currency, 3),
       "",

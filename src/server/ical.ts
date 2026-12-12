@@ -1,4 +1,4 @@
-import { addDaysISO } from "../shared/dates";
+import { addDaysISO, compactISODate } from "../shared/dates";
 
 /** An all-day event spans `startDate` through `endDate`, both inclusive. */
 interface AllDayEvent {
@@ -64,10 +64,6 @@ export function foldLine(line: string): string {
   return parts.join("\r\n ");
 }
 
-function compactDate(date: string): string {
-  return date.replaceAll("-", "");
-}
-
 function utcStamp(date: Date): string {
   return `${date.toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
 }
@@ -80,16 +76,16 @@ function eventLines(event: CalendarEvent, stamp: string): string[] {
   ];
   if ("time" in event) {
     lines.push(
-      `DTSTART:${compactDate(event.date)}T${event.time.replace(":", "")}00`,
+      `DTSTART:${compactISODate(event.date)}T${event.time.replace(":", "")}00`,
       `DURATION:PT${event.durationMinutes}M`,
     );
     if (event.dailyCount && event.dailyCount > 1)
       lines.push(`RRULE:FREQ=DAILY;COUNT=${event.dailyCount}`);
   } else {
     lines.push(
-      `DTSTART;VALUE=DATE:${compactDate(event.startDate)}`,
+      `DTSTART;VALUE=DATE:${compactISODate(event.startDate)}`,
       // DTEND is exclusive for all-day events.
-      `DTEND;VALUE=DATE:${compactDate(addDaysISO(event.endDate, 1))}`,
+      `DTEND;VALUE=DATE:${compactISODate(addDaysISO(event.endDate, 1))}`,
       "TRANSP:TRANSPARENT",
     );
     if (event.status) lines.push(`STATUS:${event.status}`);

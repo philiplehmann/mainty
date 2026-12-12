@@ -17,15 +17,13 @@ import type {
   PaymentDetails,
   Viewer,
 } from "../../../../shared/types";
-import { recordAudit } from "../../../db/audit";
+import { fieldChanges } from "../../../audit-diff";
+import { actorOf, recordAudit } from "../../../db/audit";
 import { db } from "../../../db/connection";
-import {
-  memberPaymentDetails,
-  organizationFinance,
-  teamMembers,
-} from "../../../db/schema";
+import { memberPaymentDetails, organizationFinance } from "../../../db/schema";
 import { RequestError } from "../../utils/errors";
-import { actorOf } from "../state/service";
+import { requireMember } from "../../utils/members";
+import { assertCanManageMember } from "../../utils/permissions";
 
 const defaults: FinanceSettings = {
   iban: null,
@@ -122,11 +120,12 @@ export async function saveFinanceSettings(
         target: organizationFinance.organizationId,
         set: { ...settings, updatedAt: new Date() },
       });
-    const changes: Record<string, { from: unknown; to: unknown }> = {};
-    const masked = { before: forAudit(before), after: forAudit(settings) };
-    for (const key of Object.keys(settings) as (keyof FinanceSettings)[])
-      if (before[key] !== settings[key])
-        changes[key] = { from: masked.before[key], to: masked.after[key] };
+    const changes = fieldChanges(
+      before,
+      settings,
+      Object.keys(settings) as (keyof FinanceSettings)[],
+      (value, field) => forAudit(value)[field],
+    );
     if (Object.keys(changes).length)
       await recordAudit(tx, orgId, actorOf(viewer), [
         {
@@ -207,23 +206,16 @@ export async function saveCurrencySettings(
 }
 
 async function memberName(orgId: string, memberId: string): Promise<string> {
-  const [member] = await db
-    .select({ name: teamMembers.name })
-    .from(teamMembers)
-    .where(
-      and(eq(teamMembers.id, memberId), eq(teamMembers.organizationId, orgId)),
-    );
-  if (!member) throw new RequestError(404, "Team member not found.");
-  return member.name;
+  return (await requireMember(orgId, memberId)).name;
 }
 
 /** Bank details are private to the member and the administrators. */
 function assertCanAccess(viewer: Viewer, memberId: string): void {
-  if (!viewer.isAdmin && memberId !== viewer.teamMemberId)
-    throw new RequestError(
-      403,
-      "Team members may only see and change their own bank details.",
-    );
+  assertCanManageMember(
+    viewer,
+    memberId,
+    "Team members may only see and change their own bank details.",
+  );
 }
 
 function toDetails(

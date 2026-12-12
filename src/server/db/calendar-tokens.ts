@@ -1,10 +1,22 @@
-import { eq } from "drizzle-orm";
-import { db } from "./connection";
+import { eq, inArray } from "drizzle-orm";
+import { randomToken } from "../random";
+import { db, type Executor } from "./connection";
 import { calendarFeeds } from "./schema";
 
-function newToken(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return Buffer.from(bytes).toString("base64url");
+const newToken = () => randomToken(32);
+
+/**
+ * Deletes the members' feed URLs, e.g. when the account they were issued to is
+ * unlinked or removed, so they stop working.
+ */
+export async function revokeFeeds(
+  executor: Executor,
+  memberIds: readonly string[],
+): Promise<void> {
+  if (memberIds.length)
+    await executor
+      .delete(calendarFeeds)
+      .where(inArray(calendarFeeds.memberId, [...memberIds]));
 }
 
 export async function getOrCreateFeedToken(memberId: string): Promise<string> {

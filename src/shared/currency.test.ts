@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  centsToDecimal,
   changeCurrencySettings,
+  claimedCents,
   currencyCodes,
   DEFAULT_CURRENCIES,
   DEFAULT_CURRENCY,
   isCurrencyCode,
+  moneyText,
+  parseAmountCents,
   previewInBase,
 } from "./currency";
 
@@ -73,5 +77,25 @@ describe("previewInBase", () => {
   test("has no preview without a usable rate", () => {
     expect(previewInBase(100, "JPY", exchange)).toBeNull();
     expect(previewInBase(100, "USD", exchange)).toBeNull();
+  });
+});
+
+describe("amounts", () => {
+  test("parseAmountCents reads dots and commas", () => {
+    expect(parseAmountCents("12,50")).toBe(1250);
+    expect(parseAmountCents("0.1")).toBe(10);
+    expect(parseAmountCents("abc")).toBeNaN();
+  });
+
+  test("formats cents", () => {
+    expect(centsToDecimal(123456)).toBe("1234.56");
+    expect(centsToDecimal(5, ",")).toBe("0,05");
+    expect(moneyText(1250, "CHF")).toBe("CHF 12.50");
+  });
+
+  test("claimedCents subtracts repayments", () => {
+    expect(
+      claimedCents(1000, [{ amountCents: 300 }, { amountCents: 200 }]),
+    ).toBe(500);
   });
 });

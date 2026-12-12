@@ -1,6 +1,10 @@
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { describeSchedule, weeklySchedule } from "../../shared/availability";
+import {
+  absenceOn,
+  describeSchedule,
+  weeklySchedule,
+} from "../../shared/availability";
 import {
   Avatar,
   Badge,
@@ -19,6 +23,7 @@ import {
   Stack,
 } from "../components/ui";
 import { avatarUrl } from "../lib/api";
+import { optionalText } from "../lib/form";
 import { useDirtyForm } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { useOrg } from "../org/context";
@@ -93,7 +98,7 @@ export function MembersView() {
                 draft.team.push({
                   id,
                   name,
-                  email: String(data.get("email") ?? "").trim() || null,
+                  email: optionalText(data, "email"),
                   accountLinked: false,
                   role: "member",
                   active: true,
@@ -169,13 +174,7 @@ export function MembersView() {
               (absence) =>
                 absence.memberId === person.id && absence.status === "pending",
             ).length;
-            const away = state.absences.some(
-              (absence) =>
-                absence.memberId === person.id &&
-                absence.status !== "rejected" &&
-                absence.startDate <= today &&
-                absence.endDate >= today,
-            );
+            const away = Boolean(absenceOn(state.absences, person.id, today));
             return (
               <li key={person.id}>
                 <CardLink

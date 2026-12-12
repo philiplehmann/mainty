@@ -1,4 +1,5 @@
 import type { CurrencySettings, ExchangeRates } from "../../shared/currency";
+import type { ReportFormat } from "../../shared/expenses";
 import type { FeatureOverrides, FeatureSettings } from "../../shared/features";
 import type { MemberSummary } from "../../shared/member-summary";
 import type { RoleMapping } from "../../shared/role-mapping";
@@ -464,17 +465,8 @@ export function markRepaymentRepaid(
   );
 }
 
-export type ExpenseReportFormat =
-  | "xlsx"
-  | "pdf"
-  | "csv"
-  | "pain001"
-  | "datev"
-  | "xbrl-gl"
-  | "journal";
-
 export interface ExpenseReportQuery {
-  format: ExpenseReportFormat;
+  format: ReportFormat;
   from?: string;
   to?: string;
   status?: ExpenseStatus;

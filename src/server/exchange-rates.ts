@@ -1,4 +1,6 @@
-import type { ExchangeRates } from "../shared/currency";
+import { type ExchangeRates, isCurrencyCode } from "../shared/currency";
+import { isValidISODate } from "../shared/dates";
+import { optionalServiceUrl } from "./service-url";
 
 /**
  * Reference exchange rates for rough previews of expenses in the
@@ -19,22 +21,19 @@ interface Cached {
 
 const cache = new Map<string, Cached>();
 
-function serviceUrl(): string | null {
-  const url = (process.env.EXCHANGE_RATES_URL ?? DEFAULT_URL).trim();
-  return url && url !== "off" ? url.replace(/\/+$/, "") : null;
-}
+const serviceUrl = () => optionalServiceUrl("EXCHANGE_RATES_URL", DEFAULT_URL);
 
 /** Keeps only well-formed rates; anything else counts as unavailable. */
 export function parseRates(base: string, body: unknown): ExchangeRates | null {
   if (!body || typeof body !== "object") return null;
   const { base: bodyBase, date, rates } = body as Record<string, unknown>;
   if (bodyBase !== base || typeof date !== "string") return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (!isValidISODate(date)) return null;
   if (!rates || typeof rates !== "object") return null;
   const clean: Record<string, number> = {};
   for (const [code, rate] of Object.entries(rates))
     if (
-      /^[A-Z]{3}$/.test(code) &&
+      isCurrencyCode(code) &&
       typeof rate === "number" &&
       Number.isFinite(rate) &&
       rate > 0

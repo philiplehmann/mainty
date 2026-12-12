@@ -1,4 +1,6 @@
 import { and, eq } from "drizzle-orm";
+import { isEmail, normalizeEmail } from "../../shared/email";
+import { normalizeJiraBaseUrl, providerLabels } from "../../shared/issues";
 import type { Actor, Integration, IssueProvider } from "../../shared/types";
 import { RequestError } from "../api/utils/errors";
 import { recordAudit } from "../db/audit";
@@ -22,11 +24,6 @@ export interface Connection {
   timeZone: string;
   webhookSecret: string;
 }
-
-export const trackerNames: Record<IssueProvider, string> = {
-  github: "GitHub",
-  jira: "Jira",
-};
 
 function toIntegration(row: Row): Integration {
   return {
@@ -151,8 +148,8 @@ export async function connect(
   let baseUrl: string | null = null;
   let email: string | null = null;
   if (provider === "jira") {
-    baseUrl = (input.baseUrl ?? "").trim().replace(/\/+$/, "").toLowerCase();
-    email = (input.email ?? "").trim().toLowerCase();
+    baseUrl = normalizeJiraBaseUrl(input.baseUrl ?? null);
+    email = normalizeEmail(input.email ?? "");
     let allowed = false;
     try {
       allowed = new URL(baseUrl).origin === baseUrl && jiraSiteAllowed(baseUrl);
@@ -164,7 +161,7 @@ export async function connect(
         400,
         "Enter your Jira Cloud site as https://your-site.atlassian.net.",
       );
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    if (!isEmail(email))
       throw new RequestError(400, "Enter the email of the Jira account.");
   }
   let account: string;
@@ -182,7 +179,7 @@ export async function connect(
       400,
       error instanceof TrackerError
         ? error.message
-        : `${trackerNames[provider]} could not be checked.`,
+        : `${providerLabels[provider]} could not be checked.`,
     );
   }
   const values = {
@@ -215,7 +212,7 @@ export async function connect(
         action: existing ? "integration.updated" : "integration.connected",
         entityType: "integration",
         entityId: row.id,
-        summary: `${existing ? "Updated" : "Connected"} ${trackerNames[provider]} as ${account}`,
+        summary: `${existing ? "Updated" : "Connected"} ${providerLabels[provider]} as ${account}`,
         changes: {
           after: { baseUrl, email, account, timeZone: input.timeZone },
         },
@@ -240,7 +237,7 @@ export async function disconnect(
         action: "integration.disconnected",
         entityType: "integration",
         entityId: existing.id,
-        summary: `Disconnected ${trackerNames[provider]} (${existing.account})`,
+        summary: `Disconnected ${providerLabels[provider]} (${existing.account})`,
         changes: null,
       },
     ]);

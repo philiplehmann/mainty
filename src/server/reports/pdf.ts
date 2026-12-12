@@ -4,7 +4,7 @@
  * text including the euro sign; other characters print as "?".
  */
 
-import { winAnsi } from "./cp1252";
+import { QUESTION_MARK, winAnsi } from "./cp1252";
 
 /** A4 landscape, in points. */
 export const PAGE = { width: 842, height: 595 } as const;
@@ -108,13 +108,13 @@ function charWidth(char: string, bold: boolean): number {
   const base = char.normalize("NFD")[0];
   if (base !== char && base.charCodeAt(0) >= 32 && base.charCodeAt(0) <= 126)
     return table[base.charCodeAt(0) - 32];
-  return winAnsi(char) === 63 ? table[31] : 556; // "?" or a digit-wide glyph
+  return winAnsi(char) === QUESTION_MARK ? table[31] : 556; // "?" or a digit-wide glyph
 }
 
 /** Characters the fonts can't show become "?"; line breaks become spaces. */
 function printable(text: string): string {
   return [...text.replace(/\s+/g, " ")]
-    .map((char) => (winAnsi(char) === 63 ? "?" : char))
+    .map((char) => (winAnsi(char) === QUESTION_MARK ? "?" : char))
     .join("");
 }
 

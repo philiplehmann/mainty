@@ -1,6 +1,7 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { sso } from "@better-auth/sso";
 import { betterAuth } from "better-auth";
+import { normalizeEmail } from "../shared/email";
 import { parseGroupsClaim } from "../shared/role-mapping";
 import { authSchema } from "./db/auth-schema";
 import { db } from "./db/connection";
@@ -90,14 +91,14 @@ export const auth = betterAuth({
             input.protocol === "oidc" &&
             input.verifiedIdTokenClaims.email_verified === true &&
             typeof input.verifiedIdTokenClaims.email === "string"
-              ? input.verifiedIdTokenClaims.email.trim().toLowerCase()
+              ? normalizeEmail(input.verifiedIdTokenClaims.email)
               : null;
           const verifiedEmail =
             verifiedEmailClaim ??
             (input.protocol === "oidc" &&
             input.providerUser.emailVerified &&
             input.providerUser.email.trim().length > 0
-              ? input.providerUser.email.trim().toLowerCase()
+              ? normalizeEmail(input.providerUser.email)
               : null);
           if (
             input.protocol !== "oidc" ||
@@ -113,7 +114,7 @@ export const auth = betterAuth({
               message: "Sign in requires a verified OIDC email address.",
             };
           }
-          if (input.providerUser.email.trim().toLowerCase() !== verifiedEmail) {
+          if (normalizeEmail(input.providerUser.email) !== verifiedEmail) {
             return {
               action: "reject",
               code: "OIDC_EMAIL_MISMATCH",

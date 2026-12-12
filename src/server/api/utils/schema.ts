@@ -1,4 +1,5 @@
 import { t } from "elysia";
+import { AMOUNT_PATTERN, CURRENCY_PATTERN } from "../../../shared/currency";
 import { STATE_LIMITS } from "../../limits";
 
 // Request schemas mirror the database constraints so bad input fails fast.
@@ -26,10 +27,17 @@ export const clock = t.String({ pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" });
 export const endClock = t.String({
   pattern: "^(?:(?:[01]\\d|2[0-3]):[0-5]\\d|24:00)$",
 });
-export const weekdays = t.Array(t.Integer({ minimum: 0, maximum: 6 }), {
-  maxItems: 7,
-  uniqueItems: true,
-});
+/** Distinct weekdays, 0 (Monday) to 6 (Sunday). */
+const weekdayList = (minItems = 0) =>
+  t.Array(t.Integer({ minimum: 0, maximum: 6 }), {
+    minItems,
+    maxItems: 7,
+    uniqueItems: true,
+  });
+export const weekdays = weekdayList();
+/** A money amount as typed, e.g. "12.50" or "12,5". */
+export const amountText = t.String({ pattern: AMOUNT_PATTERN });
+export const currencyCode = t.String({ pattern: CURRENCY_PATTERN });
 /** A nullable amount with at most two decimals (validated further on save). */
 export function amount(maximum: number) {
   return t.Union([t.Number({ minimum: 0, maximum }), t.Null()]);
@@ -51,11 +59,7 @@ export const scheduleSchema = t.Object({
   rules: t.Array(
     t.Object({
       id,
-      weekdays: t.Array(t.Integer({ minimum: 0, maximum: 6 }), {
-        minItems: 1,
-        maxItems: 7,
-        uniqueItems: true,
-      }),
+      weekdays: weekdayList(1),
       startTime: t.Union([clock, t.Null()]),
       endTime: t.Union([endClock, t.Null()]),
       intervalWeeks,

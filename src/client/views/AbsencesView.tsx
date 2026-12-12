@@ -1,5 +1,6 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
+import { isEffective } from "../../shared/absence-review";
 import { type AbsenceStatus, absenceStatusValues } from "../../shared/types";
 import {
   AbsenceEditor,
@@ -42,7 +43,7 @@ export function AbsencesView() {
     state.absences
       .filter(
         (absence) =>
-          absence.status !== "rejected" &&
+          isEffective(absence) &&
           absence.startDate <= today &&
           absence.endDate >= today,
       )

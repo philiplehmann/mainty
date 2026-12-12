@@ -11,6 +11,8 @@ import {
   saveFinanceSettings,
   savePaymentDetails,
 } from "../lib/api";
+import { optionalNumber, optionalText } from "../lib/form";
+import { keys } from "../lib/queries";
 import { useDirtyForm } from "../lib/unsaved";
 import { useOrg } from "../org/context";
 import { errorMessage } from "../views/shared";
@@ -38,17 +40,6 @@ const months = Array.from({ length: 12 }, (_, index) =>
     new Date(Date.UTC(2026, index, 1)),
   ),
 );
-
-/** Reads a text field; empty means "not set". */
-function textValue(data: FormData, name: string): string | null {
-  const value = String(data.get(name) ?? "").trim();
-  return value || null;
-}
-
-function numberValue(data: FormData, name: string): number | null {
-  const value = textValue(data, name);
-  return value === null ? null : Number(value);
-}
 
 /**
  * Runs a form's save with a busy flag: a confirmation on success, the error
@@ -197,19 +188,19 @@ export function FinanceSettingsPanel() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const next: FinanceSettings = {
-      iban: textValue(data, "iban"),
-      bic: textValue(data, "bic"),
-      expenseAccount: textValue(data, "expenseAccount"),
-      payableAccount: textValue(data, "payableAccount"),
-      datevConsultant: numberValue(data, "datevConsultant"),
-      datevClient: numberValue(data, "datevClient"),
+      iban: optionalText(data, "iban"),
+      bic: optionalText(data, "bic"),
+      expenseAccount: optionalText(data, "expenseAccount"),
+      payableAccount: optionalText(data, "payableAccount"),
+      datevConsultant: optionalNumber(data, "datevConsultant"),
+      datevClient: optionalNumber(data, "datevClient"),
       fiscalYearStartMonth: Number(data.get("fiscalYearStartMonth")),
       accountLength: Number(data.get("accountLength")),
     };
     void save(async () => {
       const saved = await saveFinanceSettings(org, next);
       queryClient.setQueryData(["finance", org], saved);
-      await queryClient.invalidateQueries({ queryKey: ["audit", org] });
+      await queryClient.invalidateQueries({ queryKey: keys.audit(org) });
     }, "Finance settings saved.");
   }
 
@@ -347,17 +338,17 @@ export function PaymentDetailsPanel({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const next: PaymentDetails = {
-      iban: textValue(data, "iban") ?? "",
-      bic: textValue(data, "bic"),
-      street: textValue(data, "street"),
-      postalCode: textValue(data, "postalCode"),
-      town: textValue(data, "town") ?? "",
-      country: (textValue(data, "country") ?? "").toUpperCase(),
+      iban: optionalText(data, "iban") ?? "",
+      bic: optionalText(data, "bic"),
+      street: optionalText(data, "street"),
+      postalCode: optionalText(data, "postalCode"),
+      town: optionalText(data, "town") ?? "",
+      country: (optionalText(data, "country") ?? "").toUpperCase(),
     };
     void save(async () => {
       const saved = await savePaymentDetails(org, memberId, next);
       queryClient.setQueryData(key, saved);
-      await queryClient.invalidateQueries({ queryKey: ["audit", org] });
+      await queryClient.invalidateQueries({ queryKey: keys.audit(org) });
     }, "Bank details saved.");
   }
 

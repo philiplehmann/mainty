@@ -1,3 +1,4 @@
+import { localDateISO } from "../../../../shared/dates";
 import { buildFeedEvents } from "../../../calendar-feed";
 import { findMemberIdByToken } from "../../../db/calendar-tokens";
 import { featuresOfMember } from "../../../db/features";
@@ -8,12 +9,6 @@ import { appOrigin } from "../../utils/origin";
 
 export function calendarUrl(token: string): string {
   return `${appOrigin()}/api/calendar/${token}.ics`;
-}
-
-/** Today's date in the server's local time zone. */
-function localToday(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 /**
@@ -28,7 +23,8 @@ export async function renderFeed(token: string): Promise<string | null> {
   const memberId = token ? await findMemberIdByToken(token) : null;
   const scope = memberId ? await findMemberOrganization(memberId) : null;
   if (!memberId || !scope) return null;
-  const today = localToday();
+  // Today in the server's local time zone.
+  const today = localDateISO();
   // Feature changes don't bump the plan revision, so they are part of the key.
   const features = await featuresOfMember(memberId);
   const key = `${scope.organizationId}\u0000${scope.revision}\u0000${memberId}\u0000${today}\u0000${features.join()}`;

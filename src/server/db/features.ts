@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import {
   type Feature,
   type FeatureOverrides,
@@ -9,8 +9,10 @@ import {
   normalizeOverrides,
 } from "../../shared/features";
 import type { Actor } from "../../shared/types";
+import { fieldChanges } from "../audit-diff";
 import { recordAudit } from "./audit";
 import { db } from "./connection";
+import { memberInOrg } from "./members";
 import { organizations, teamMembers } from "./schema";
 
 function labels(features: readonly Feature[]): string {
@@ -117,20 +119,19 @@ export async function setMemberFeatures(
         disabled: teamMembers.disabledFeatures,
       })
       .from(teamMembers)
-      .where(
-        and(
-          eq(teamMembers.organizationId, orgId),
-          eq(teamMembers.id, memberId),
-        ),
-      )
+      .where(memberInOrg(orgId, memberId))
       .for("update");
     if (!previous) return false;
     const before = normalizeOverrides(previous);
-    if (
-      before.enabled.join() === overrides.enabled.join() &&
-      before.disabled.join() === overrides.disabled.join()
-    )
-      return true;
+    const changes = fieldChanges(
+      { enabledFeatures: before.enabled, disabledFeatures: before.disabled },
+      {
+        enabledFeatures: overrides.enabled,
+        disabledFeatures: overrides.disabled,
+      },
+      ["enabledFeatures", "disabledFeatures"],
+    );
+    if (!Object.keys(changes).length) return true;
     await tx
       .update(teamMembers)
       .set({
@@ -138,14 +139,6 @@ export async function setMemberFeatures(
         disabledFeatures: overrides.disabled,
       })
       .where(eq(teamMembers.id, memberId));
-    const changes: Record<string, { from: unknown; to: unknown }> = {};
-    if (before.enabled.join() !== overrides.enabled.join())
-      changes.enabledFeatures = { from: before.enabled, to: overrides.enabled };
-    if (before.disabled.join() !== overrides.disabled.join())
-      changes.disabledFeatures = {
-        from: before.disabled,
-        to: overrides.disabled,
-      };
     await recordAudit(tx, orgId, actor, [
       {
         action: "member.features_changed",

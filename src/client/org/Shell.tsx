@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { Feature } from "../../shared/features";
+import { canManageMember } from "../../shared/permissions";
 import type { OrganizationSummary } from "../../shared/types";
 import { NotificationBell } from "../components/notifications";
 import {
@@ -93,7 +94,7 @@ export function Shell() {
     ? state.absences.filter(
         (absence) =>
           absence.status === "pending" &&
-          (viewer.isAdmin || absence.memberId === viewer.teamMemberId),
+          canManageMember(viewer, absence.memberId),
       ).length
     : 0;
   return (

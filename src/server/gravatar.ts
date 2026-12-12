@@ -6,7 +6,9 @@
  * Defaults to gravatar.com; `GRAVATAR_URL` points to another service with the
  * same `/<sha256>?s=<size>&d=404` interface, and `off` turns it off.
  */
+import { normalizeEmail } from "../shared/email";
 import { sniffFileType } from "./files";
+import { optionalServiceUrl } from "./service-url";
 
 const DEFAULT_URL = "https://gravatar.com/avatar";
 /** Large enough for the biggest avatar on a high-density screen. */
@@ -32,15 +34,12 @@ interface Cached {
 
 const cache = new Map<string, Cached>();
 
-function serviceUrl(): string | null {
-  const url = (process.env.GRAVATAR_URL ?? DEFAULT_URL).trim();
-  return url && url !== "off" ? url.replace(/\/+$/, "") : null;
-}
+const serviceUrl = () => optionalServiceUrl("GRAVATAR_URL", DEFAULT_URL);
 
 /** Gravatar's SHA-256 of the trimmed, lowercased address. */
 export function gravatarHash(email: string): string {
   return new Bun.CryptoHasher("sha256")
-    .update(email.trim().toLowerCase())
+    .update(normalizeEmail(email))
     .digest("hex");
 }
 

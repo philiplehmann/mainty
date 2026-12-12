@@ -1,7 +1,24 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { type ExchangeRates, previewInBase } from "../../shared/currency";
+import {
+  AMOUNT_PATTERN,
+  claimedCents,
+  type ExchangeRates,
+  previewInBase,
+} from "../../shared/currency";
+import { monthBounds } from "../../shared/dates";
+import {
+  canChangeExpense,
+  canRemoveExpense,
+  canReviewTo,
+  expenseStatusLabels,
+  financeFormats,
+  type ReportFormat,
+  reportFormats,
+  requestableKinds,
+} from "../../shared/expenses";
+import { canManageMember } from "../../shared/permissions";
 import type {
   Expense,
   ExpenseRequestKind,
@@ -11,7 +28,6 @@ import type {
 import { CurrencySelect } from "../components/CurrencySelect";
 import {
   ChangeRequestDialog,
-  claimedCents,
   DeclineRequestDialog,
   PendingRequest,
   Repayments,
@@ -48,7 +64,6 @@ import {
 import {
   decideExpenseRequest,
   deleteExpense,
-  type ExpenseReportFormat,
   fetchExchangeRates,
   fetchExpenseReport,
   fetchExpenses,
@@ -60,16 +75,11 @@ import {
   withdrawExpenseRequest,
 } from "../lib/api";
 import { downloadBlob } from "../lib/csv";
+import { keys } from "../lib/queries";
 import { useDirtyForm } from "../lib/unsaved";
-import { formatMoney } from "../org/format";
-import { errorMessage, nameOf, type ViewProps } from "./shared";
-
-const statusLabels: Record<ExpenseStatus, string> = {
-  pending: "Pending",
-  approved: "Approved",
-  rejected: "Rejected",
-  reimbursed: "Reimbursed",
-};
+import { useAction } from "../lib/use-action";
+import { activeMembers, formatMoney, plainName } from "../org/format";
+import { errorMessage, type ViewProps } from "./shared";
 
 const statusTone: Record<ExpenseStatus, Tone> = {
   pending: "amber",
@@ -141,7 +151,7 @@ function ExpenseFields({
             name="amount"
             required
             inputMode="decimal"
-            pattern="\d{1,7}([.,]\d{1,2})?"
+            pattern={AMOUNT_PATTERN}
             placeholder="0.00"
             defaultValue={
               expense ? (expense.amountCents / 100).toFixed(2) : undefined
@@ -212,7 +222,7 @@ function ReviewDialog({
     <Modal
       title="Reject expense"
       eyebrow="Expenses"
-      description={`${nameOf(state, expense.memberId)} · ${formatMoney(expense.amountCents, expense.currency)} · ${expense.comment}`}
+      description={`${plainName(state, expense.memberId)} · ${formatMoney(expense.amountCents, expense.currency)} · ${expense.comment}`}
       onClose={onCancel}
     >
       <form
@@ -245,63 +255,37 @@ function ReviewDialog({
   );
 }
 
-const reportFormats: {
-  value: ExpenseReportFormat;
-  label: string;
-  hint: string;
-  finance?: boolean;
-}[] = [
-  {
-    value: "xlsx",
+/** How each report format is offered; `financeFormats` are for administrators. */
+const reportOptions: Record<ReportFormat, { label: string; hint: string }> = {
+  xlsx: {
     label: "Excel (.xlsx)",
     hint: "One row per expense, plus totals per currency and status.",
   },
-  {
-    value: "pdf",
+  pdf: {
     label: "PDF",
     hint: "A printable list with totals, for approval or filing.",
   },
-  {
-    value: "csv",
+  csv: {
     label: "CSV",
     hint: "One row per expense, for spreadsheets and other systems.",
   },
-  {
-    value: "pain001",
+  pain001: {
     label: "Bank payment file (ISO 20022 pain.001)",
     hint: "Pays approved expenses: one transfer per person and currency, to the IBAN on their member page. Upload it to e-banking; then mark the expenses reimbursed.",
-    finance: true,
   },
-  {
-    value: "datev",
+  datev: {
     label: "DATEV posting batch (EXTF)",
     hint: "Approved and reimbursed expenses as DATEV postings, within one fiscal year and currency.",
-    finance: true,
   },
-  {
-    value: "xbrl-gl",
+  "xbrl-gl": {
     label: "XBRL Global Ledger",
     hint: "Approved and reimbursed expenses as journal entries in the XBRL GL 2016 standard.",
-    finance: true,
   },
-  {
-    value: "journal",
+  journal: {
     label: "Accounting journal CSV (bexio, Abacus, Banana)",
     hint: "Approved and reimbursed expenses with debit and credit account, for your accounting software's import.",
-    finance: true,
   },
-];
-
-/** First and last day of the month that contains `date`. */
-function monthOf(date: string): { from: string; to: string } {
-  const [year, month] = date.split("-").map(Number);
-  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const prefix = date.slice(0, 7);
-  return {
-    from: `${prefix}-01`,
-    to: `${prefix}-${String(last).padStart(2, "0")}`,
-  };
-}
+};
 
 function ReportDialog({
   org,
@@ -320,9 +304,9 @@ function ReportDialog({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [format, setFormat] = useState<ExpenseReportFormat>("xlsx");
-  const month = monthOf(today);
-  const chosen = reportFormats.find((option) => option.value === format);
+  const [format, setFormat] = useState<ReportFormat>("xlsx");
+  const month = monthBounds(today);
+  const chosen = reportOptions[format];
   return (
     <Modal
       title="Create expense report"
@@ -376,11 +360,13 @@ function ReportDialog({
           <Field label="Status">
             <Select name="status" defaultValue={status === "all" ? "" : status}>
               <option value="">All statuses</option>
-              {(Object.keys(statusLabels) as ExpenseStatus[]).map((value) => (
-                <option key={value} value={value}>
-                  {statusLabels[value]}
-                </option>
-              ))}
+              {(Object.keys(expenseStatusLabels) as ExpenseStatus[]).map(
+                (value) => (
+                  <option key={value} value={value}>
+                    {expenseStatusLabels[value]}
+                  </option>
+                ),
+              )}
             </Select>
           </Field>
           {viewerIsAdmin && (
@@ -401,25 +387,25 @@ function ReportDialog({
               name="format"
               value={format}
               onChange={(event) =>
-                setFormat(event.currentTarget.value as ExpenseReportFormat)
+                setFormat(event.currentTarget.value as ReportFormat)
               }
             >
               <optgroup label="Reports">
                 {reportFormats
-                  .filter((option) => !option.finance)
-                  .map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
+                  .filter((value) => !financeFormats.has(value))
+                  .map((value) => (
+                    <option key={value} value={value}>
+                      {reportOptions[value].label}
                     </option>
                   ))}
               </optgroup>
               {viewerIsAdmin && (
                 <optgroup label="Payment and accounting">
                   {reportFormats
-                    .filter((option) => option.finance)
-                    .map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
+                    .filter((value) => financeFormats.has(value))
+                    .map((value) => (
+                      <option key={value} value={value}>
+                        {reportOptions[value].label}
                       </option>
                     ))}
                 </optgroup>
@@ -534,7 +520,9 @@ function ExpenseCard({
     >
       <CardHeader
         title={formatMoney(expense.amountCents, expense.currency)}
-        badges={<Badge tone={statusTone[status]}>{statusLabels[status]}</Badge>}
+        badges={
+          <Badge tone={statusTone[status]}>{expenseStatusLabels[status]}</Badge>
+        }
         actions={
           canChange && (
             <>
@@ -595,12 +583,12 @@ function ExpenseCard({
       {(canReview || requestActions) && (
         <CardFooter>
           {requestActions}
-          {canReview && status !== "approved" && status !== "reimbursed" && (
+          {canReview && canReviewTo(status, "approved") && (
             <Button size="sm" icon="check" onClick={() => onReview("approved")}>
               Approve
             </Button>
           )}
-          {canReview && status === "approved" && (
+          {canReview && canReviewTo(status, "reimbursed") && (
             <Button
               size="sm"
               variant="primary"
@@ -609,7 +597,7 @@ function ExpenseCard({
               Mark reimbursed
             </Button>
           )}
-          {canReview && status !== "rejected" && status !== "reimbursed" && (
+          {canReview && canReviewTo(status, "rejected") && (
             <Button
               size="sm"
               variant="danger"
@@ -618,7 +606,7 @@ function ExpenseCard({
               Reject…
             </Button>
           )}
-          {canReview && status !== "pending" && (
+          {canReview && canReviewTo(status, "pending") && (
             <Button
               size="sm"
               variant="ghost"
@@ -636,7 +624,6 @@ function ExpenseCard({
 const route = getRouteApi("/o/$slug/expenses");
 
 export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
-  const queryClient = useQueryClient();
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const filter = search.status ?? "all";
@@ -653,12 +640,11 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
     kind: ExpenseRequestKind;
   } | null>(null);
   const [declining, setDeclining] = useState<Expense | null>(null);
-  const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [editError, setEditError] = useState("");
   const submitForm = useDirtyForm();
   const query = useQuery({
-    queryKey: ["expenses", org],
+    queryKey: keys.expenses(org),
     queryFn: () => fetchExpenses(org),
   });
   const expenses = query.data?.expenses ?? [];
@@ -671,59 +657,28 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
   });
   const exchange = ratesQuery.data?.exchangeRates ?? null;
   const preview = previewer(exchange, base);
-  const members = state.team.filter((member) => member.active);
+  const members = activeMembers(state);
   const shown =
     filter === "all"
       ? expenses
       : expenses.filter((expense) => expense.status === filter);
 
-  async function act(
-    action: () => Promise<unknown>,
-    message: string,
-    onError?: (message: string) => void,
-  ) {
-    setBusy(true);
-    try {
-      await action();
-      notify(message);
-      await queryClient.invalidateQueries({ queryKey: ["expenses", org] });
-      await queryClient.invalidateQueries({ queryKey: ["audit", org] });
-      return true;
-    } catch (error) {
-      if (onError) onError(errorMessage(error));
-      else notify(errorMessage(error), true);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function canChange(expense: Expense): boolean {
-    return (
-      viewer.isAdmin ||
-      (expense.memberId === viewer.teamMemberId &&
-        expense.status !== "reimbursed")
-    );
-  }
+  const { busy, act } = useAction(notify, [
+    keys.expenses(org),
+    keys.audit(org),
+  ]);
 
   /** What the viewer may ask for: approved ones removed, paid ones also lowered. */
   function requestKinds(expense: Expense): ExpenseRequestKind[] {
-    if (expense.changeRequest || claimedCents(expense) <= 0) return [];
-    const own = expense.memberId === viewer.teamMemberId;
-    if (expense.status === "reimbursed" && (own || viewer.isAdmin))
-      return ["remove", "reduce"];
+    if (
+      expense.changeRequest ||
+      claimedCents(expense.amountCents, expense.repayments) <= 0 ||
+      !canManageMember(viewer, expense.memberId)
+    )
+      return [];
     // Administrators remove an unpaid expense directly.
-    if (expense.status === "approved" && own && !viewer.isAdmin)
-      return ["remove"];
-    return [];
-  }
-
-  function canRemove(expense: Expense): boolean {
-    return (
-      viewer.isAdmin ||
-      (expense.memberId === viewer.teamMemberId &&
-        (expense.status === "pending" || expense.status === "rejected"))
-    );
+    if (viewer.isAdmin && expense.status === "approved") return [];
+    return requestableKinds(expense.status);
   }
 
   /** "CHF 12.50 · EUR 3.00" for the expenses with this status, with a preview total. */
@@ -810,10 +765,10 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                 onChange={setFilter}
                 options={[
                   { value: "all" as const, label: "All" },
-                  ...(Object.keys(statusLabels) as ExpenseStatus[]).map(
+                  ...(Object.keys(expenseStatusLabels) as ExpenseStatus[]).map(
                     (status) => ({
                       value: status,
-                      label: statusLabels[status],
+                      label: expenseStatusLabels[status],
                       count: expenses.filter(
                         (expense) => expense.status === status,
                       ).length,
@@ -831,7 +786,7 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                     key={expense.id}
                     expense={expense}
                     preview={preview.one(expense)}
-                    name={nameOf(state, expense.memberId)}
+                    name={plainName(state, expense.memberId)}
                     showName={viewer.isAdmin}
                     receiptHref={
                       // Receipts need the viewer's own expenses feature, which
@@ -840,8 +795,8 @@ export function ExpensesView({ org, viewer, state, today, notify }: ViewProps) {
                         ? fileUrl(org, expense.receipt?.fileId)
                         : null
                     }
-                    canChange={canChange(expense)}
-                    canRemove={canRemove(expense)}
+                    canChange={canChangeExpense(viewer, expense)}
+                    canRemove={canRemoveExpense(viewer, expense)}
                     canReview={viewer.isAdmin}
                     onEdit={() => setEditing(expense)}
                     onRemove={() => {

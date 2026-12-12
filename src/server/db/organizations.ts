@@ -1,16 +1,8 @@
-import {
-  and,
-  eq,
-  inArray,
-  isNull,
-  like,
-  ne,
-  notExists,
-  sql,
-} from "drizzle-orm";
+import { and, eq, isNull, like, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { weeklySchedule } from "../../shared/availability";
 import { DEFAULT_CURRENCIES, DEFAULT_CURRENCY } from "../../shared/currency";
+import { normalizeEmail } from "../../shared/email";
 import {
   type Feature,
   memberFeatures,
@@ -18,14 +10,17 @@ import {
   normalizeOverrides,
   viewerFeatures,
 } from "../../shared/features";
+import { isAdminRole } from "../../shared/permissions";
 import { SLUG_MAX_LENGTH, slugify } from "../../shared/slug";
 import type { Actor, OrganizationSummary, OrgRole } from "../../shared/types";
 import { releaseOrganizationFiles, removeObjects } from "../files";
 import { recordAudit } from "./audit";
-import { db, type Executor } from "./connection";
+import { revokeFeeds } from "./calendar-tokens";
+import { db, type Executor, isUniqueViolation } from "./connection";
+import { findMember, memberInOrg } from "./members";
+import { bumpRevision } from "./revision";
 import {
   absences,
-  calendarFeeds,
   expenses,
   integrations,
   organizationFinance,
@@ -58,13 +53,6 @@ export interface Membership extends OrganizationSummary {
   features: Feature[];
   /** The viewer's own features, without what other members use. */
   ownFeatures: Feature[];
-}
-
-async function bumpRevision(executor: Executor, orgId: string): Promise<void> {
-  await executor
-    .update(organizations)
-    .set({ revision: sql`${organizations.revision} + 1` })
-    .where(eq(organizations.id, orgId));
 }
 
 /** Organizations where the user has an active roster entry. */
@@ -122,7 +110,7 @@ export async function findMembership(
     );
   if (!row) return null;
   const { enabledFeatures, disabledFeatures, ...membership } = row;
-  const isAdmin = row.role !== "member";
+  const isAdmin = isAdminRole(row.role);
   const organizationFeatures = normalizeFeatures(row.organizationFeatures);
   // Administrators review everyone's records, so they need what others use.
   const others = isAdmin
@@ -176,13 +164,6 @@ function rosterName(user: SignedInUser): string {
   return name || user.email.split("@")[0] || "Owner";
 }
 
-/** Bun SQL reports the SQLSTATE as `errno`; Drizzle wraps it in `cause`. */
-export function isUniqueViolation(error: unknown): boolean {
-  for (let cause = error; cause instanceof Error; cause = cause.cause)
-    if ((cause as { errno?: unknown }).errno === "23505") return true;
-  return false;
-}
-
 /** The name's slug, or the first free `<slug>-2`, `<slug>-3`, … variant. */
 async function freeSlug(executor: Executor, name: string): Promise<string> {
   const base = slugify(name)
@@ -228,7 +209,7 @@ async function insertOrganization(
       id: memberId,
       organizationId: orgId,
       name: rosterName(user),
-      email: user.email.trim().toLowerCase(),
+      email: normalizeEmail(user.email),
       userId: user.id,
       role: "owner",
       active: true,
@@ -367,25 +348,11 @@ export async function setMemberRole(
   role: Exclude<OrgRole, "owner">,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [previous] = await tx
-      .select({ role: teamMembers.role, name: teamMembers.name })
-      .from(teamMembers)
-      .where(
-        and(
-          eq(teamMembers.organizationId, orgId),
-          eq(teamMembers.id, memberId),
-        ),
-      );
+    const previous = await findMember(orgId, memberId, tx);
     const updated = await tx
       .update(teamMembers)
       .set({ role })
-      .where(
-        and(
-          eq(teamMembers.organizationId, orgId),
-          eq(teamMembers.id, memberId),
-          ne(teamMembers.role, "owner"),
-        ),
-      )
+      .where(and(memberInOrg(orgId, memberId), ne(teamMembers.role, "owner")))
       .returning({ id: teamMembers.id });
     if (!updated.length) return false;
     if (previous && previous.role !== role)
@@ -421,12 +388,7 @@ export async function transferOwnership(
     const [target] = await tx
       .select()
       .from(teamMembers)
-      .where(
-        and(
-          eq(teamMembers.organizationId, orgId),
-          eq(teamMembers.id, toMemberId),
-        ),
-      );
+      .where(memberInOrg(orgId, toMemberId));
     if (!target) return "Team member not found.";
     if (target.role === "owner")
       return "This person already owns the organization.";
@@ -474,7 +436,7 @@ export async function linkRosterEntries(
     .where(
       and(
         isNull(teamMembers.userId),
-        sql`lower(${teamMembers.email}) = ${email.trim().toLowerCase()}`,
+        sql`lower(${teamMembers.email}) = ${normalizeEmail(email)}`,
         notExists(
           db
             .select({ id: linked.id })
@@ -494,13 +456,10 @@ export async function linkRosterEntries(
       name: teamMembers.name,
     });
   // A feed URL issued while the entry belonged to someone else must not carry over.
-  if (rows.length)
-    await db.delete(calendarFeeds).where(
-      inArray(
-        calendarFeeds.memberId,
-        rows.map((row) => row.id),
-      ),
-    );
+  await revokeFeeds(
+    db,
+    rows.map((row) => row.id),
+  );
   for (const row of rows) {
     await recordAudit(db, row.organizationId, { userId, name: row.name }, [
       {

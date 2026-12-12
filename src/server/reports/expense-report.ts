@@ -1,7 +1,11 @@
+import { csv } from "../../shared/csv";
+import {
+  type ReportFormat,
+  expenseStatusLabels as statusLabels,
+} from "../../shared/expenses";
 import { type ExpenseStatus, expenseStatusValues } from "../../shared/types";
 import {
   amount,
-  csv,
   type ExpenseReport,
   type FinanceContext,
   type ReportLine,
@@ -21,38 +25,12 @@ import {
 import { xbrlGl } from "./xbrl-gl";
 import { type Cell, type Row, xlsx } from "./xlsx";
 
-export const reportFormats = [
-  "xlsx",
-  "pdf",
-  "csv",
-  "pain001",
-  "datev",
-  "xbrl-gl",
-  "journal",
-] as const;
-export type ReportFormat = (typeof reportFormats)[number];
-
-/** Payment and accounting files: administrators only, need finance settings. */
-export const financeFormats: ReadonlySet<ReportFormat> = new Set([
-  "pain001",
-  "datev",
-  "xbrl-gl",
-  "journal",
-]);
-
 export interface CurrencyTotal {
   currency: string;
   byStatus: Record<ExpenseStatus, number>;
   /** Everything except rejected expenses, in cents. */
   claimed: number;
 }
-
-const statusLabels: Record<ExpenseStatus, string> = {
-  pending: "Pending",
-  approved: "Approved",
-  rejected: "Rejected",
-  reimbursed: "Reimbursed",
-};
 
 /** Totals per currency (alphabetical), in cents. */
 export function currencyTotals(lines: ReportLine[]): CurrencyTotal[] {

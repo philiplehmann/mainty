@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import { access } from "../../plugins/access";
+import { reply } from "../../utils/reply";
 import { resultForViewer } from "../state/service";
 import { AbsenceModel } from "./model";
 import {
@@ -18,12 +19,13 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   .post(
     "",
     async ({ body, viewer, set }) => {
-      const result = resultForViewer(
-        await addAbsence(viewer.organizationId, viewer, body),
-        viewer,
+      return reply(
+        set,
+        resultForViewer(
+          await addAbsence(viewer.organizationId, viewer, body),
+          viewer,
+        ),
       );
-      set.status = result.status;
-      return result.body;
     },
     { org: feature, body: AbsenceModel.absence },
   )
@@ -41,43 +43,46 @@ export const absences = new Elysia({ prefix: "/api/orgs/:org/absences" })
   .put(
     "/:absenceId",
     async ({ body, params, viewer, set }) => {
-      const result = resultForViewer(
-        await updateAbsence(
-          viewer.organizationId,
+      return reply(
+        set,
+        resultForViewer(
+          await updateAbsence(
+            viewer.organizationId,
+            viewer,
+            params.absenceId,
+            body,
+          ),
           viewer,
-          params.absenceId,
-          body,
         ),
-        viewer,
       );
-      set.status = result.status;
-      return result.body;
     },
     { org: feature, body: AbsenceModel.absence },
   )
   .delete(
     "/:absenceId",
     async ({ params, viewer, set }) => {
-      const result = resultForViewer(
-        await removeAbsence(viewer.organizationId, viewer, params.absenceId),
-        viewer,
+      return reply(
+        set,
+        resultForViewer(
+          await removeAbsence(viewer.organizationId, viewer, params.absenceId),
+          viewer,
+        ),
       );
-      set.status = result.status;
-      return result.body;
     },
     { org: feature },
   )
   .post(
     "/:absenceId/review",
     async ({ body, params, viewer, set }) => {
-      const result = await reviewAbsence(
-        viewer.organizationId,
-        viewer,
-        params.absenceId,
-        body,
+      return reply(
+        set,
+        await reviewAbsence(
+          viewer.organizationId,
+          viewer,
+          params.absenceId,
+          body,
+        ),
       );
-      set.status = result.status;
-      return result.body;
     },
     {
       org: { admin: "approve or reject absences", feature: "absences" },

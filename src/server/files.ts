@@ -10,6 +10,7 @@ import { S3Client } from "bun";
 import { and, eq, inArray } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
 import type { Feature } from "../shared/features";
+import { canManageMember } from "../shared/permissions";
 import type { fileKindValues, Viewer } from "../shared/types";
 import { RequestError } from "./api/utils/errors";
 import { db, type Executor } from "./db/connection";
@@ -282,9 +283,30 @@ export function mayOpenFile(
     return false;
   return (
     rules.access === "organization" ||
+    // Administrators also open member files that no longer have an owner.
     viewer.isAdmin ||
-    (file.memberId !== null && file.memberId === viewer.teamMemberId)
+    (file.memberId !== null && canManageMember(viewer, file.memberId))
   );
+}
+
+/**
+ * Headers for a file the API sends: never sniffed, cached as `cache` says, and
+ * with `sandbox` kept inert (no scripts or requests) even when opened directly.
+ */
+export function fileHeaders(
+  contentType: string,
+  cache: string,
+  extra: { sandbox?: boolean; disposition?: string } = {},
+): Record<string, string> {
+  return {
+    "Content-Type": contentType,
+    ...(extra.disposition ? { "Content-Disposition": extra.disposition } : {}),
+    "Cache-Control": cache,
+    "X-Content-Type-Options": "nosniff",
+    ...(extra.sandbox
+      ? { "Content-Security-Policy": "default-src 'none'; sandbox" }
+      : {}),
+  };
 }
 
 /**
@@ -307,20 +329,17 @@ export async function openFile(
   // Stream through the API: returning the S3 file itself would redirect the
   // browser to a presigned storage URL.
   return new Response(storage.file(row.key).stream(), {
-    headers: {
-      "Content-Type": row.contentType,
-      "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+    headers: fileHeaders(
+      row.contentType,
       // A file never changes (a new upload gets a new ID), so shared ones may
       // be cached; private ones are not kept once access might be revoked.
-      "Cache-Control": shared
-        ? "private, max-age=31536000, immutable"
-        : "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-      // Keeps images inert even when opened directly. PDFs keep the browser's
-      // viewer, which a sandbox would block.
-      ...(row.contentType.startsWith("image/")
-        ? { "Content-Security-Policy": "default-src 'none'; sandbox" }
-        : {}),
-    },
+      shared ? "private, max-age=31536000, immutable" : "private, no-store",
+      {
+        disposition: `inline; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+        // Keeps images inert. PDFs keep the browser's viewer, which a sandbox
+        // would block.
+        sandbox: row.contentType.startsWith("image/"),
+      },
+    ),
   });
 }

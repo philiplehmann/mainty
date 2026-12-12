@@ -5,9 +5,15 @@ import {
   exceptionOn,
   formatWindow,
   validateWorkSchedule,
+  weekdayShort,
   workingWindowsOn,
 } from "../../shared/availability";
-import { addDaysISO, getMondayISO, getWeekdayIndex } from "../../shared/dates";
+import {
+  addDaysISO,
+  addMonthsISO,
+  getMondayISO,
+  getWeekdayIndex,
+} from "../../shared/dates";
 import type {
   Absence,
   MaintenanceState,
@@ -16,13 +22,7 @@ import type {
   WorkRule,
   WorkSchedule,
 } from "../../shared/types";
-import {
-  absenceHours,
-  addMonthsISO,
-  idFor,
-  longDate,
-  weekdayShort,
-} from "../org/format";
+import { absenceHours, idFor, longDate } from "../org/format";
 import {
   Button,
   CalendarGrid,
@@ -48,6 +48,19 @@ import {
  * A date range: type the dates, or click the first and last day in the
  * calendar. Submits as `startDate` and `endDate`.
  */
+
+/** The days a month calendar shows: whole weeks, Monday to Sunday. */
+function monthGrid(month: string): string[] {
+  const nextMonth = addMonthsISO(month, 1);
+  const days: string[] = [];
+  for (
+    let date = getMondayISO(month);
+    date < nextMonth || getWeekdayIndex(date) !== 0;
+    date = addDaysISO(date, 1)
+  )
+    days.push(date);
+  return days;
+}
 export function DateRangePicker({
   startDate,
   endDate,
@@ -63,14 +76,7 @@ export function DateRangePicker({
   // Set after the first click, until the second click picks the end.
   const [anchor, setAnchor] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
-  const nextMonth = addMonthsISO(month, 1);
-  const days: string[] = [];
-  for (
-    let date = getMondayISO(month);
-    date < nextMonth || getWeekdayIndex(date) !== 0;
-    date = addDaysISO(date, 1)
-  )
-    days.push(date);
+  const days = monthGrid(month);
   const preview =
     anchor && hovered
       ? anchor <= hovered
@@ -139,7 +145,7 @@ export function DateRangePicker({
           label={formatDate(month, { month: "long", year: "numeric" })}
           hint={anchor ? "Select the last day" : "Select the first day"}
           onPrevious={() => setMonth(addMonthsISO(month, -1))}
-          onNext={() => setMonth(nextMonth)}
+          onNext={() => setMonth(addMonthsISO(month, 1))}
         />
         <CalendarGrid dense onMouseLeave={() => setHovered(null)}>
           {days.map((date) => {
@@ -335,14 +341,7 @@ function ScheduleCalendar({
 }) {
   const [month, setMonth] = useState(`${today.slice(0, 7)}-01`);
   const [selected, setSelected] = useState<string | null>(null);
-  const nextMonth = addMonthsISO(month, 1);
-  const days: string[] = [];
-  for (
-    let date = getMondayISO(month);
-    date < nextMonth || getWeekdayIndex(date) !== 0;
-    date = addDaysISO(date, 1)
-  )
-    days.push(date);
+  const days = monthGrid(month);
   const absenceFor = (date: string) =>
     absences.find(
       (absence) => absence.startDate <= date && absence.endDate >= date,
@@ -369,7 +368,7 @@ function ScheduleCalendar({
           <PeriodSwitcher
             label={formatDate(month, { month: "long", year: "numeric" })}
             onPrevious={() => setMonth(addMonthsISO(month, -1))}
-            onNext={() => setMonth(nextMonth)}
+            onNext={() => setMonth(addMonthsISO(month, 1))}
           />
         }
       />

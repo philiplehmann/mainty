@@ -62,8 +62,3 @@ export function useOrg(): OrgContextValue {
   if (!value) throw new Error("useOrg must be used inside an organization.");
   return value;
 }
-
-/** Administrators manage everyone; members manage their own records. */
-export function canManageMember(viewer: Viewer, memberId: string): boolean {
-  return viewer.isAdmin || viewer.teamMemberId === memberId;
-}

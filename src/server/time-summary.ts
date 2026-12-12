@@ -1,4 +1,4 @@
-import { addDaysISO } from "../shared/dates";
+import { addDaysISO, monthBounds, yearBounds } from "../shared/dates";
 import {
   entryMinutes,
   summarizeTime,
@@ -7,10 +7,6 @@ import {
 import type { MaintenanceState, TimeEntry } from "../shared/types";
 
 type Member = MaintenanceState["team"][number];
-function lastDayOfMonth(month: string): string {
-  const [year, index] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, index, 0)).toISOString().slice(0, 10);
-}
 
 /**
  * Balances count from the first tracked day of the year through yesterday, so
@@ -24,9 +20,7 @@ export function balancesFor(
   today: string,
 ): TimeBalances {
   const own = entries.filter((entry) => entry.memberId === member.id);
-  const year = month.slice(0, 4);
-  const monthStart = `${month}-01`;
-  const monthEnd = lastDayOfMonth(month);
+  const { from: monthStart, to: monthEnd } = monthBounds(month);
   const monthWorked = own
     .filter((entry) => entry.date >= monthStart && entry.date <= monthEnd)
     .reduce((total, entry) => total + entryMinutes(entry), 0);
@@ -48,7 +42,8 @@ export function balancesFor(
     return summarizeTime(member, state.absences, entries, start, end);
   };
   const monthSummary = clip(monthStart, monthEnd);
-  const yearSummary = clip(`${year}-01-01`, `${year}-12-31`);
+  const year = yearBounds(month);
+  const yearSummary = clip(year.from, year.to);
   return {
     monthWorked,
     monthTarget: monthSummary.targetMinutes,
