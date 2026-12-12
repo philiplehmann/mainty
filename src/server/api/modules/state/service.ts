@@ -1,4 +1,7 @@
-import { withReview } from "../../../../shared/absence-review";
+import {
+  type AbsenceInput,
+  withReview,
+} from "../../../../shared/absence-review";
 import type { Actor, MaintenanceState, Viewer } from "../../../../shared/types";
 import { loadState, saveState } from "../../../db/repository";
 import { taskOccursOn } from "../../../scheduler";
@@ -119,6 +122,16 @@ function canonicalJson(value: unknown): string {
   );
 }
 
+/** An absence without the approval fields the server sets. */
+function absenceInput({
+  status: _status,
+  reviewedBy: _reviewedBy,
+  reviewedAt: _reviewedAt,
+  ...input
+}: MaintenanceState["absences"][number]): AbsenceInput {
+  return input;
+}
+
 /** Records sorted by id, to compare lists whatever their order. */
 function byId<T extends { id: string }>(records: readonly T[]): T[] {
   return [...records].sort((left, right) =>
@@ -206,9 +219,11 @@ function prepareStateUpdate(
   const currentOwn = current.absences.filter(
     (absence) => absence.memberId === ownId,
   );
+  // Compare what clients submit: the approval fields aren't part of the input.
   if (
     !viewer.features.includes("absences") &&
-    canonicalJson(byId(incoming.absences)) !== canonicalJson(byId(currentOwn))
+    canonicalJson(byId(incoming.absences.map(absenceInput))) !==
+      canonicalJson(byId(currentOwn.map(absenceInput)))
   )
     return reject(403, "Absences are turned off for you in this organization.");
   if (

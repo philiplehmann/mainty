@@ -5,7 +5,7 @@ import { id, oneOf } from "../../utils/schema";
 
 const name = t.String({ minLength: 1, maxLength: 100 });
 const group = t.String({ minLength: 1, maxLength: 200 });
-const features = t.Array(t.UnionEnum(featureValues), {
+const features = t.Array(oneOf(featureValues), {
   maxItems: featureValues.length,
   uniqueItems: true,
 });
