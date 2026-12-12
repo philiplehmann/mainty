@@ -7,6 +7,7 @@ import {
   EmptyState,
   Field,
   FormActions,
+  FormError,
   FormGrid,
   Hint,
   Input,
@@ -59,27 +60,35 @@ function ConnectionPanel({
   provider: IssueProvider;
   integration: Integration | undefined;
   busy: boolean;
-  onConnect: (input: {
-    token: string;
-    baseUrl?: string;
-    email?: string;
-    timeZone: string;
-  }) => Promise<boolean>;
+  onConnect: (
+    input: {
+      token: string;
+      baseUrl?: string;
+      email?: string;
+      timeZone: string;
+    },
+    onError: (message: string) => void,
+  ) => Promise<boolean>;
   onDisconnect: () => void;
 }) {
   const name = providerLabels[provider];
+  const [error, setError] = useState("");
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     const text = (field: string) => String(data.get(field) ?? "").trim();
-    void onConnect({
-      token: text("token"),
-      timeZone: text("timeZone") || browserTimeZone(),
-      ...(provider === "jira"
-        ? { baseUrl: text("baseUrl"), email: text("email") }
-        : {}),
-    }).then((saved) => saved && form.reset());
+    setError("");
+    void onConnect(
+      {
+        token: text("token"),
+        timeZone: text("timeZone") || browserTimeZone(),
+        ...(provider === "jira"
+          ? { baseUrl: text("baseUrl"), email: text("email") }
+          : {}),
+      },
+      setError,
+    ).then((saved) => saved && form.reset());
   }
   return (
     <Panel
@@ -201,6 +210,7 @@ function ConnectionPanel({
                 />
               </Field>
             )}
+            {error && <FormError>{error}</FormError>}
             <FormActions>
               <Button variant="primary" type="submit" disabled={busy}>
                 {integration ? `Update ${name}` : `Connect ${name}`}
@@ -222,7 +232,11 @@ export function IntegrationsView({ org, notify }: ViewProps) {
   });
   const [busy, setBusy] = useState(false);
 
-  async function act(action: () => Promise<unknown>, message: string) {
+  async function act(
+    action: () => Promise<unknown>,
+    message: string,
+    onError?: (message: string) => void,
+  ) {
     setBusy(true);
     try {
       await action();
@@ -230,7 +244,8 @@ export function IntegrationsView({ org, notify }: ViewProps) {
       await queryClient.invalidateQueries({ queryKey: ["integrations", org] });
       return true;
     } catch (error) {
-      notify(errorMessage(error), true);
+      if (onError) onError(errorMessage(error));
+      else notify(errorMessage(error), true);
       return false;
     } finally {
       setBusy(false);
@@ -258,10 +273,11 @@ export function IntegrationsView({ org, notify }: ViewProps) {
                 (integration) => integration.provider === provider,
               )}
               busy={busy}
-              onConnect={(input) =>
+              onConnect={(input, onError) =>
                 act(
                   () => connectIntegration(org, provider, input),
                   `${providerLabels[provider]} connected.`,
+                  onError,
                 )
               }
               onDisconnect={() => {

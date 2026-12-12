@@ -111,11 +111,10 @@ async function expectAssignee(
   task: string,
   name: string,
 ) {
-  await expect(
-    occurrence(page, date, task)
-      .getByRole("combobox", { name: `Assignment for ${task}` })
-      .locator("option:checked"),
-  ).toHaveText(`Automatic · ${name}`);
+  // Every role sees who does the task; only administrators can change it.
+  await expect(occurrence(page, date, task)).toContainText(
+    `Assigned to ${name}`,
+  );
 }
 
 async function openOwnSchedule(page: Page) {

@@ -55,7 +55,7 @@ test("time is booked to a project task linked to a GitHub issue", {
     .fill("https://github.com/acme/pumps/issues/12");
   await dialog.getByLabel("Task name").fill("Duplicate");
   await dialog.getByRole("button", { name: "Save task" }).click();
-  await expect(admin.getByRole("status").last()).toHaveText(
+  await expect(dialog.getByRole("alert")).toHaveText(
     "Another task in this project is already linked to this issue.",
   );
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -104,7 +104,8 @@ test("time is booked to a project task linked to a GitHub issue", {
   await admin.reload();
   admin.once("dialog", (confirm) => void confirm.accept());
   await project.getByRole("button", { name: "Delete project" }).click();
-  await expect(admin.getByRole("status").last()).toHaveText(
+  // Errors stay on screen as an alert until dismissed.
+  await expect(admin.getByRole("alert")).toHaveText(
     "This project has tracked time. Archive it instead of deleting it.",
   );
   await expect(project).toContainText("2:00 h");

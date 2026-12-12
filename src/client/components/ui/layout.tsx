@@ -256,12 +256,20 @@ export function ListSection({
 export function Toolbar({
   children,
   end,
+  inStack = false,
 }: {
   children: ReactNode;
   end?: ReactNode;
+  /** Inside a Stack, which already spaces it from what follows. */
+  inStack?: boolean;
 }) {
   return (
-    <div className="toolbar mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-3">
+    <div
+      className={cx(
+        "toolbar flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-3",
+        !inStack && "mb-4",
+      )}
+    >
       <div className="flex flex-wrap items-center gap-2">{children}</div>
       {end && (
         <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500">
@@ -507,7 +515,7 @@ export function CardGrid({
       aria-label={label}
       className={cx(
         "m-0 grid grid-cols-[minmax(0,1fr)] items-start gap-2.5 p-0 lg:grid-cols-2 [&>li]:min-w-0 [&>li]:list-none",
-        columns === 3 && "2xl:grid-cols-3",
+        columns === 3 && "xl:grid-cols-3",
       )}
     >
       {children}

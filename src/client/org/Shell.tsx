@@ -1,5 +1,10 @@
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import {
+  Link,
+  Outlet,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import type { OrganizationSummary } from "../../shared/types";
 import {
   Avatar,
@@ -72,6 +77,12 @@ function NavSection({
 export function Shell() {
   const { org, viewer, state, today, organizations } = useOrg();
   const members = activeMembers(state);
+  // On phones the navigation folds into a menu that closes after each move.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: close on every page change
+  useEffect(() => setMenuOpen(false), [pathname]);
   const pendingAbsences = state.absences.filter(
     (absence) =>
       absence.status === "pending" &&
@@ -79,8 +90,8 @@ export function Shell() {
   ).length;
   return (
     <div className="planner-shell min-h-screen grid grid-cols-[248px_minmax(0,1fr)] bg-stone-50 text-slate-800">
-      <aside className="planner-sidebar sticky top-0 flex h-screen min-h-screen flex-col overflow-y-auto bg-emerald-950 px-4 py-6 text-emerald-50">
-        <div className="mb-8 flex items-center gap-3 px-2">
+      <aside className="planner-sidebar sticky top-0 flex h-screen min-h-screen flex-col overflow-y-auto bg-emerald-950 px-4 py-6 text-emerald-50 max-[850px]:py-3">
+        <div className="mb-8 flex items-center gap-3 px-2 max-[850px]:mb-0">
           <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-800 text-emerald-100">
             <Icon name="tasks" size={21} />
           </div>
@@ -90,56 +101,76 @@ export function Shell() {
               TEAM PLANNER
             </div>
           </div>
+          <button
+            type="button"
+            aria-expanded={menuOpen}
+            aria-controls={menuId}
+            onClick={() => setMenuOpen((open) => !open)}
+            className="ml-auto hidden items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-emerald-50 hover:bg-white/[.06] max-[850px]:inline-flex"
+          >
+            <Icon name={menuOpen ? "close" : "menu"} size={15} />
+            Menu
+            <CountBadge count={pendingAbsences} label="waiting" />
+          </button>
         </div>
-        <nav aria-label="Main navigation">
-          <NavSection title="Planning">
-            <NavLink to="/o/$slug" exact icon="calendar" label="Plan ahead" />
-            <NavLink to="/o/$slug/tasks" icon="tasks" label="Tasks & groups" />
-          </NavSection>
-          <NavSection title="People">
-            <NavLink to="/o/$slug/members" icon="users" label="Members" />
-            <NavLink to="/o/$slug/teams" icon="team" label="Teams" />
-            <NavLink
-              to="/o/$slug/absences"
-              icon="away"
-              label={viewer.isAdmin ? "Absence requests" : "My absences"}
-              badge={pendingAbsences}
-            />
-          </NavSection>
-          <NavSection title="Records">
-            <NavLink to="/o/$slug/time" icon="timer" label="Time tracking" />
-            <NavLink to="/o/$slug/projects" icon="spark" label="Projects" />
-            <NavLink to="/o/$slug/expenses" icon="receipt" label="Expenses" />
-          </NavSection>
-          {viewer.isAdmin && (
-            <NavSection title="Administration">
-              <NavLink to="/o/$slug/audit" icon="history" label="Audit log" />
+        <div
+          id={menuId}
+          className={`flex flex-1 flex-col max-[850px]:mt-4 ${menuOpen ? "" : "max-[850px]:hidden"}`}
+        >
+          <nav aria-label="Main navigation">
+            <NavSection title="Planning">
+              <NavLink to="/o/$slug" exact icon="calendar" label="Plan ahead" />
               <NavLink
-                to="/o/$slug/integrations"
-                icon="link"
-                label="Integrations"
-              />
-              <NavLink
-                to="/o/$slug/settings"
-                icon="settings"
-                label="Organization"
+                to="/o/$slug/tasks"
+                icon="tasks"
+                label="Tasks & groups"
               />
             </NavSection>
-          )}
-        </nav>
-        <NavItem
-          to="/o/$slug/members/$memberId"
-          params={{ slug: org, memberId: viewer.teamMemberId }}
-          className="mt-auto border border-white/10"
-        >
-          <Avatar name={viewer.name} size="sm" />
-          <span className="min-w-0">
-            <span className="block truncate">My profile</span>
-            <span className="block truncate text-[10px] font-normal opacity-60">
-              {roleLabels[viewer.role]}
+            <NavSection title="People">
+              <NavLink to="/o/$slug/members" icon="users" label="Members" />
+              <NavLink to="/o/$slug/teams" icon="team" label="Teams" />
+              <NavLink
+                to="/o/$slug/absences"
+                icon="away"
+                label={viewer.isAdmin ? "Absence requests" : "My absences"}
+                badge={pendingAbsences}
+              />
+            </NavSection>
+            <NavSection title="Records">
+              <NavLink to="/o/$slug/time" icon="timer" label="Time tracking" />
+              <NavLink to="/o/$slug/projects" icon="spark" label="Projects" />
+              <NavLink to="/o/$slug/expenses" icon="receipt" label="Expenses" />
+            </NavSection>
+            {viewer.isAdmin && (
+              <NavSection title="Administration">
+                <NavLink to="/o/$slug/audit" icon="history" label="Audit log" />
+                <NavLink
+                  to="/o/$slug/integrations"
+                  icon="link"
+                  label="Integrations"
+                />
+                <NavLink
+                  to="/o/$slug/settings"
+                  icon="settings"
+                  label="Organization"
+                />
+              </NavSection>
+            )}
+          </nav>
+          <NavItem
+            to="/o/$slug/members/$memberId"
+            params={{ slug: org, memberId: viewer.teamMemberId }}
+            className="mt-auto border border-white/10"
+          >
+            <Avatar name={viewer.name} size="sm" />
+            <span className="min-w-0">
+              <span className="block truncate">My profile</span>
+              <span className="block truncate text-[10px] font-normal opacity-60">
+                {roleLabels[viewer.role]}
+              </span>
             </span>
-          </span>
-        </NavItem>
+          </NavItem>
+        </div>
       </aside>
       <section className="min-w-0">
         <header className="flex min-h-[68px] flex-wrap items-center justify-end gap-3 border-b border-stone-200/80 bg-white/80 px-8 py-2">
@@ -147,7 +178,7 @@ export function Shell() {
             current={viewer.organizationSlug}
             organizations={organizations}
           />
-          <span className="text-xs text-stone-500">
+          <span className="text-xs text-stone-500 max-[850px]:hidden">
             {viewer.name} · {roleLabels[viewer.role]}
           </span>
           <Button
@@ -162,7 +193,7 @@ export function Shell() {
           >
             Sign out
           </Button>
-          <div className="flex pl-1">
+          <div className="flex pl-1 max-[850px]:hidden">
             {members.slice(0, 5).map((person, index) => (
               <Link
                 key={person.id}
@@ -180,7 +211,7 @@ export function Shell() {
               </Link>
             ))}
           </div>
-          <span className="text-xs font-semibold text-stone-600">
+          <span className="text-xs font-semibold text-stone-600 max-[850px]:hidden">
             {formatDate(today, {
               weekday: "short",
               month: "short",

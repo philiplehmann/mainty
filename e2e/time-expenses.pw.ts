@@ -63,7 +63,8 @@ test("a team member starts and stops the timer and corrects time by hand", {
   await dialog.getByLabel("Start").fill("09:00");
   await dialog.getByLabel("End").fill("10:00");
   await dialog.getByRole("button", { name: "Save time" }).click();
-  await expect(page.getByRole("status").last()).toHaveText(
+  // The reason is shown in the dialog, next to the times to correct.
+  await expect(dialog.getByRole("alert")).toHaveText(
     "This overlaps the entry from 08:00 to 09:30.",
   );
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -115,7 +116,8 @@ test("a team member submits an expense with a receipt and an administrator reimb
     buffer: Buffer.from("<html><script>alert(1)</script>"),
   });
   await form.getByRole("button", { name: "Submit expense" }).click();
-  await expect(member.getByRole("status").last()).toHaveText(
+  // The reason is shown in the form, next to the file to replace.
+  await expect(form.getByRole("alert")).toHaveText(
     "Upload the receipt as a PDF, JPEG, PNG, WebP or HEIC file.",
   );
 
@@ -279,7 +281,7 @@ test("bank details and finance settings feed payment and accounting files", {
   await bank.getByLabel("IBAN").fill("CH56 0483 5012 3456 7800 8");
   await bank.getByLabel("Town").fill("Zürich");
   await bank.getByRole("button", { name: "Save bank details" }).click();
-  await expect(member.getByRole("status").last()).toHaveText(
+  await expect(bank.getByRole("alert")).toHaveText(
     "Enter a valid IBAN for Playwright Member.",
   );
   await bank.getByLabel("IBAN").fill(memberIban);
@@ -558,6 +560,7 @@ test("a team member saves and removes their own bank details", {
     ).details;
   expect(await details()).toMatchObject({ town: "Bern" });
 
+  page.once("dialog", (confirm) => void confirm.accept());
   await bank.getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("status").last()).toHaveText(
     "Bank details removed.",
@@ -661,6 +664,7 @@ test("an administrator keeps a colleague's bank details and exports every format
     "<IBAN>CH5604835012345678009</IBAN>",
   );
 
+  page.once("dialog", (confirm) => void confirm.accept());
   await bank.getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("status").last()).toHaveText(
     "Bank details removed.",

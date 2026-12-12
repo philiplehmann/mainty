@@ -9,6 +9,7 @@ import {
   saveFinanceSettings,
   savePaymentDetails,
 } from "../lib/api";
+import { useDirtyForm } from "../lib/unsaved";
 import { useOrg } from "../org/context";
 import { errorMessage } from "../views/shared";
 import {
@@ -16,6 +17,7 @@ import {
   EmptyState,
   Field,
   FormActions,
+  FormError,
   FormGrid,
   Hint,
   Input,
@@ -40,24 +42,31 @@ function numberValue(data: FormData, name: string): number | null {
   return value === null ? null : Number(value);
 }
 
-/** Runs a save with a busy flag and a success or error message. */
+/**
+ * Runs a form's save with a busy flag: a confirmation on success, the error
+ * next to the form on failure, and a warning when leaving with unsaved edits.
+ */
 function useSaving() {
   const { notify } = useOrg();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { dirty, reset, formProps } = useDirtyForm();
   async function save(action: () => Promise<unknown>, message: string) {
     setBusy(true);
+    setError("");
     try {
       await action();
       notify(message);
+      reset();
       return true;
-    } catch (error) {
-      notify(errorMessage(error), true);
+    } catch (failure) {
+      setError(errorMessage(failure));
       return false;
     } finally {
       setBusy(false);
     }
   }
-  return { busy, save };
+  return { busy, error, dirty, formProps, save };
 }
 
 /** The organization's paying account and bookkeeping settings; administrators only. */
@@ -68,7 +77,7 @@ export function FinanceSettingsPanel() {
     queryKey: ["finance", org],
     queryFn: () => fetchFinanceSettings(org),
   });
-  const { busy, save } = useSaving();
+  const { busy, error, dirty, formProps, save } = useSaving();
   const settings = query.data?.settings;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -99,7 +108,7 @@ export function FinanceSettingsPanel() {
       {!settings ? (
         <EmptyState>Loading finance settings…</EmptyState>
       ) : (
-        <form aria-label="Finance settings" onSubmit={submit}>
+        <form aria-label="Finance settings" onSubmit={submit} {...formProps}>
           <FormGrid columns={2}>
             <Field
               label="Organization IBAN"
@@ -186,7 +195,11 @@ export function FinanceSettingsPanel() {
                 defaultValue={settings.datevClient ?? ""}
               />
             </Field>
+            {error && <FormError>{error}</FormError>}
             <FormActions>
+              {dirty && (
+                <Hint className="mr-auto self-center">Unsaved changes</Hint>
+              )}
               <Button variant="primary" type="submit" disabled={busy}>
                 Save finance settings
               </Button>
@@ -213,7 +226,7 @@ export function PaymentDetailsPanel({
     queryKey: key,
     queryFn: () => fetchPaymentDetails(org, memberId),
   });
-  const { busy, save } = useSaving();
+  const { busy, error, formProps, save } = useSaving();
   const details = query.data?.details;
   const own = memberId === viewer.teamMemberId;
 
@@ -246,6 +259,7 @@ export function PaymentDetailsPanel({
         <form
           aria-label="Bank details"
           onSubmit={submit}
+          {...formProps}
           key={details?.iban ?? "new"}
         >
           <FormGrid columns={2}>
@@ -303,6 +317,7 @@ export function PaymentDetailsPanel({
                 autoComplete="off"
               />
             </Field>
+            {error && <FormError>{error}</FormError>}
             <FormActions>
               <Hint className="mr-auto self-center">
                 Swiss payment files need at least the town and country.
@@ -312,6 +327,9 @@ export function PaymentDetailsPanel({
                   variant="ghost"
                   disabled={busy}
                   onClick={() =>
+                    window.confirm(
+                      `Remove ${own ? "your" : `${name}'s`} bank details?`,
+                    ) &&
                     void save(async () => {
                       await deletePaymentDetails(org, memberId);
                       queryClient.setQueryData(key, { details: null });

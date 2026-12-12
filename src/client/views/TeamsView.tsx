@@ -14,10 +14,13 @@ import {
   Field,
   FieldGroup,
   FormActions,
+  FormError,
   FormGrid,
   IconButton,
   Input,
+  ListFilter,
   Modal,
+  matchesFilter,
   PageHeader,
 } from "../components/ui";
 import { useOrg } from "../org/context";
@@ -30,14 +33,14 @@ export function TeamsView() {
   const { state, viewer, saving, save } = useOrg();
   const [dialog, setDialog] = useState<{ id?: string } | null>(null);
 
-  function saveTeam(team: Team) {
+  function saveTeam(team: Team, onError: (message: string) => void) {
     const draft = structuredClone(state);
     const index = draft.teams.findIndex((item) => item.id === team.id);
     if (index >= 0) draft.teams[index] = team;
     else draft.teams.push(team);
-    void save(draft, index >= 0 ? "Team updated." : "Team created.").then(
-      (saved) => saved && setDialog(null),
-    );
+    void save(draft, index >= 0 ? "Team updated." : "Team created.", {
+      onError,
+    }).then((saved) => saved && setDialog(null));
   }
 
   function deleteTeam(team: Team) {
@@ -127,24 +130,33 @@ function TeamEditor({
   team?: MaintenanceState["teams"][number];
   saving: boolean;
   onCancel: () => void;
-  onSave: (team: MaintenanceState["teams"][number]) => void;
+  onSave: (
+    team: MaintenanceState["teams"][number],
+    onError: (message: string) => void,
+  ) => void;
 }) {
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
   // Keep inactive people who are already in the team so saving doesn't drop them silently.
   const candidates = state.team.filter(
     (person) => person.active || team?.memberIds.includes(person.id),
   );
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setError("");
     const formData = new FormData(event.currentTarget);
     const selected = new Set(formData.getAll("memberIds").map(String));
-    onSave({
-      id: team?.id ?? idFor("team"),
-      name: String(formData.get("name") ?? "").trim(),
-      shareAbsences: formData.get("shareAbsences") === "on",
-      memberIds: state.team
-        .map((person) => person.id)
-        .filter((id) => selected.has(id)),
-    });
+    onSave(
+      {
+        id: team?.id ?? idFor("team"),
+        name: String(formData.get("name") ?? "").trim(),
+        shareAbsences: formData.get("shareAbsences") === "on",
+        memberIds: state.team
+          .map((person) => person.id)
+          .filter((id) => selected.has(id)),
+      },
+      setError,
+    );
   }
   return (
     <Modal
@@ -164,11 +176,26 @@ function TeamEditor({
             />
           </Field>
           <FieldGroup legend="Members">
+            {candidates.length > 10 && (
+              <ListFilter
+                label="Find a person"
+                value={filter}
+                onChange={setFilter}
+                shown={
+                  candidates.filter((person) =>
+                    matchesFilter(person.name, filter),
+                  ).length
+                }
+                total={candidates.length}
+              />
+            )}
             {candidates.length ? (
               <CheckboxList>
                 {candidates.map((person) => (
                   <Checkbox
                     key={person.id}
+                    // Hidden, not removed, so filtering keeps the choices.
+                    hidden={!matchesFilter(person.name, filter)}
                     name="memberIds"
                     value={person.id}
                     defaultChecked={team?.memberIds.includes(person.id)}
@@ -195,6 +222,7 @@ function TeamEditor({
             label="Members can see each other's absences in their calendar"
             hint="Only the absence type is shared; notes stay private."
           />
+          {error && <FormError>{error}</FormError>}
           <FormActions>
             <Button onClick={onCancel}>Cancel</Button>
             <Button variant="primary" type="submit" disabled={saving}>

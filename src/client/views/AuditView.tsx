@@ -7,14 +7,13 @@ import {
   CardHeader,
   Cell,
   EmptyState,
+  Field,
   Input,
   PageHeader,
   Panel,
   Row,
   Select,
   Table,
-  Toolbar,
-  ToolbarField,
 } from "../components/ui";
 import { fetchAudit } from "../lib/api";
 import type { ViewProps } from "./shared";
@@ -164,8 +163,12 @@ export function AuditView({ org }: ViewProps) {
           </Button>
         }
       />
-      <Toolbar>
-        <ToolbarField label="Show">
+      {/* Labels above the fields, like every other form, so they line up. */}
+      <section
+        aria-label="Filters"
+        className="mb-4 grid items-end gap-3 rounded-xl border border-stone-200 bg-white p-3 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]"
+      >
+        <Field label="Show">
           <Select
             size="sm"
             value={entityType}
@@ -177,18 +180,20 @@ export function AuditView({ org }: ViewProps) {
               </option>
             ))}
           </Select>
-        </ToolbarField>
+        </Field>
         {(
           [
-            ["from", "From (UTC)"],
-            ["to", "Through (UTC)"],
-            ["actor", "Actor name (at time of change)"],
-            ["entityId", "Record ID"],
+            ["from", "From (UTC)", "date"],
+            ["to", "Through (UTC)", "date"],
+            ["actor", "Changed by", "text"],
+            ["entityId", "Record ID", "text"],
           ] as const
-        ).map(([key, label]) => (
-          <ToolbarField key={key} label={label}>
+        ).map(([key, label, type]) => (
+          <Field key={key} label={label}>
             <Input
-              type={key === "from" || key === "to" ? "date" : "text"}
+              size="sm"
+              type={type}
+              placeholder={key === "actor" ? "Name at the time" : undefined}
               value={search[key] ?? ""}
               onChange={(event) =>
                 void navigate({
@@ -200,12 +205,16 @@ export function AuditView({ org }: ViewProps) {
                 })
               }
             />
-          </ToolbarField>
+          </Field>
         ))}
-        <Button onClick={() => void navigate({ search: {}, replace: true })}>
+        <Button
+          size="sm"
+          disabled={Object.values(search).every((value) => !value)}
+          onClick={() => void navigate({ search: {}, replace: true })}
+        >
           Clear filters
         </Button>
-      </Toolbar>
+      </section>
       <Panel title="Changes" subtitle="Newest first.">
         {query.isLoading ? (
           <EmptyState>Loading the audit log…</EmptyState>

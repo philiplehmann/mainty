@@ -18,6 +18,7 @@ import {
   ExternalLink,
   Field,
   FormActions,
+  FormError,
   FormGrid,
   formatDate,
   IconButton,
@@ -27,6 +28,7 @@ import {
   Notice,
   PageHeader,
   Panel,
+  PeriodSwitcher,
   Row,
   Select,
   Stack,
@@ -34,6 +36,8 @@ import {
   StatGrid,
   Table,
   Textarea,
+  Toolbar,
+  ToolbarField,
 } from "../components/ui";
 import {
   deleteTimeEntry,
@@ -48,6 +52,14 @@ import { providerLabels } from "../org/format";
 import { errorMessage, localNow, nameOf, type ViewProps } from "./shared";
 
 type Member = MaintenanceState["team"][number];
+
+/** The YYYY-MM month `delta` months before or after `month`. */
+function shiftMonth(month: string, delta: number): string {
+  const [year, index] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, index - 1 + delta, 1))
+    .toISOString()
+    .slice(0, 7);
+}
 
 function lastDayOfMonth(month: string): string {
   const [year, index] = month.split("-").map(Number);
@@ -176,25 +188,36 @@ function EntryEditor({
   canChooseMember: boolean;
   saving: boolean;
   onCancel: () => void;
-  onSave: (entry: TimeEntry) => void;
+  onSave: (entry: TimeEntry, onError: (message: string) => void) => void;
 }) {
   const running = entry.endTime === null && entry.startTime !== "";
   const [booking, setBooking] = useState<Booking>({
     projectId: entry.projectId,
     taskId: entry.taskId,
   });
+  const [error, setError] = useState("");
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setError("");
     const data = new FormData(event.currentTarget);
-    onSave({
-      ...entry,
-      memberId: String(data.get("memberId") ?? entry.memberId),
-      date: String(data.get("date")),
-      startTime: String(data.get("startTime")),
-      endTime: running ? null : String(data.get("endTime")),
-      comment: String(data.get("comment") ?? "").trim(),
-      ...booking,
-    });
+    const startTime = String(data.get("startTime"));
+    const endTime = running ? null : String(data.get("endTime"));
+    if (endTime !== null && endTime <= startTime) {
+      setError("The end time must be after the start time.");
+      return;
+    }
+    onSave(
+      {
+        ...entry,
+        memberId: String(data.get("memberId") ?? entry.memberId),
+        date: String(data.get("date")),
+        startTime,
+        endTime,
+        comment: String(data.get("comment") ?? "").trim(),
+        ...booking,
+      },
+      setError,
+    );
   }
   return (
     <Modal
@@ -258,6 +281,7 @@ function EntryEditor({
               defaultValue={entry.comment}
             />
           </Field>
+          {error && <FormError>{error}</FormError>}
           <FormActions>
             <Button onClick={onCancel}>Cancel</Button>
             <Button variant="primary" type="submit" disabled={saving}>
@@ -365,17 +389,26 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   const memberId = viewer.isAdmin
     ? (search.member ?? viewer.teamMemberId)
     : viewer.teamMemberId;
-  const setSearch = (patch: Partial<typeof search>) =>
-    void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+  // Moving to another month adds a history entry, so Back returns to the
+  // previous month; choosing a person replaces the current entry.
+  const setSearch = (patch: Partial<typeof search>, replace: boolean) =>
+    void navigate({ search: (prev) => ({ ...prev, ...patch }), replace });
   const setMonth = (value: string) =>
-    setSearch({ month: value === today.slice(0, 7) ? undefined : value });
+    setSearch(
+      { month: value === today.slice(0, 7) ? undefined : value },
+      false,
+    );
   const setMemberId = (value: string) =>
-    setSearch({ member: value === viewer.teamMemberId ? undefined : value });
+    setSearch(
+      { member: value === viewer.teamMemberId ? undefined : value },
+      true,
+    );
   const [editing, setEditing] = useState<TimeEntry | null>(null);
   const [stopAt, setStopAt] = useState<{ date: string; time: string } | null>(
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [stopError, setStopError] = useState("");
   const [comment, setComment] = useState("");
   const [booking, setBooking] = useState<Booking>(noBooking);
   const catalog = useProjects(org).data;
@@ -407,7 +440,11 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
   );
   const member = state.team.find((candidate) => candidate.id === memberId);
 
-  async function act(action: () => Promise<unknown>, message: string | null) {
+  async function act(
+    action: () => Promise<unknown>,
+    message: string | null,
+    onError?: (message: string) => void,
+  ) {
     setBusy(true);
     try {
       const result = await action();
@@ -420,7 +457,8 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
       await queryClient.invalidateQueries({ queryKey: ["projects", org] });
       return true;
     } catch (error) {
-      notify(errorMessage(error), true);
+      if (onError) onError(errorMessage(error));
+      else notify(errorMessage(error), true);
       return false;
     } finally {
       setBusy(false);
@@ -449,6 +487,10 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
     );
   const days = [...new Set(shown.map((entry) => entry.date))];
   const balances = member ? query.data?.balances?.[member.id] : null;
+  const teamRows = members.flatMap((candidate) => {
+    const row = query.data?.balances?.[candidate.id];
+    return row ? [{ candidate, row }] : [];
+  });
 
   return (
     <>
@@ -458,6 +500,11 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
         actions={
           <Button
             disabled={!query.isSuccess || shown.length === 0}
+            title={
+              shown.length === 0
+                ? "No time recorded for this person in this month"
+                : undefined
+            }
             onClick={() =>
               downloadCsv(`time-${month}-${memberId}.csv`, [
                 [
@@ -524,18 +571,21 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           <form
             onSubmit={(event) => {
               event.preventDefault();
+              setStopError("");
               if (
                 `${stopAt.date}T${stopAt.time}` >
                 `${localNow().date}T${localNow().time}`
               ) {
-                notify("The end time cannot be in the future.", true);
+                setStopError("The end time cannot be in the future.");
                 return;
               }
-              void act(() => stopTimer(org, stopAt), "Timer stopped.").then(
-                (saved) => {
-                  if (saved) setStopAt(null);
-                },
-              );
+              void act(
+                () => stopTimer(org, stopAt),
+                "Timer stopped.",
+                setStopError,
+              ).then((saved) => {
+                if (saved) setStopAt(null);
+              });
             }}
           >
             <FormGrid>
@@ -566,6 +616,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
               stopAt.time === running.startTime && (
                 <Notice>Stopping at the start time discards this entry.</Notice>
               )}
+            {stopError && <FormError>{stopError}</FormError>}
             <FormActions>
               <Button onClick={() => setStopAt(null)}>Cancel</Button>
               <Button type="submit" variant="primary" disabled={busy}>
@@ -674,36 +725,60 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           </div>
         </Panel>
 
+        {/* Month and person apply to the overview and the entries below. */}
+        <Toolbar
+          inStack
+          end={
+            <>
+              <ToolbarField label="Month">
+                <Input
+                  size="sm"
+                  type="month"
+                  aria-label="Month"
+                  value={month}
+                  onChange={(event) =>
+                    event.currentTarget.value &&
+                    setMonth(event.currentTarget.value)
+                  }
+                />
+              </ToolbarField>
+              {viewer.isAdmin && (
+                <ToolbarField label="Person">
+                  <Select
+                    size="sm"
+                    aria-label="Person"
+                    value={memberId}
+                    onChange={(event) => setMemberId(event.currentTarget.value)}
+                  >
+                    {members.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </option>
+                    ))}
+                  </Select>
+                </ToolbarField>
+              )}
+            </>
+          }
+        >
+          <PeriodSwitcher
+            label={formatDate(monthStart, { month: "long", year: "numeric" })}
+            onPrevious={() => setMonth(shiftMonth(month, -1))}
+            onNext={() => setMonth(shiftMonth(month, 1))}
+          />
+          <Button
+            size="sm"
+            disabled={month === today.slice(0, 7)}
+            onClick={() => setMonth(today.slice(0, 7))}
+          >
+            This month
+          </Button>
+        </Toolbar>
+
         <Panel
           title="Overview"
           subtitle="Balances run from the first tracked day of the year through yesterday. Absences count as worked for the share of the day they cover."
         >
-          <div className="mb-4 grid max-w-md grid-cols-2 gap-3">
-            <Field label="Month">
-              <Input
-                type="month"
-                value={month}
-                onChange={(event) =>
-                  event.currentTarget.value &&
-                  setMonth(event.currentTarget.value)
-                }
-              />
-            </Field>
-            {viewer.isAdmin && (
-              <Field label="Person">
-                <Select
-                  value={memberId}
-                  onChange={(event) => setMemberId(event.currentTarget.value)}
-                >
-                  {members.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            )}
-          </div>
           {balances && member && (
             <>
               <StatGrid columns={4}>
@@ -745,7 +820,16 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
               )}
             </>
           )}
-          {viewer.isAdmin && (
+          {viewer.isAdmin && teamRows.length === 0 && (
+            <div className="mt-5">
+              <EmptyState>
+                Nobody has tracked time or contract hours in{" "}
+                {formatDate(monthStart, { month: "long", year: "numeric" })}{" "}
+                yet.
+              </EmptyState>
+            </div>
+          )}
+          {viewer.isAdmin && teamRows.length > 0 && (
             <div className="mt-5">
               <Table
                 minWidth={560}
@@ -759,9 +843,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                   `Overtime ${year}`,
                 ]}
               >
-                {members.map((candidate) => {
-                  const row = query.data?.balances?.[candidate.id];
-                  if (!row) return null;
+                {teamRows.map(({ candidate, row }) => {
                   return (
                     <Row key={candidate.id}>
                       <Cell strong>{candidate.name}</Cell>
@@ -955,7 +1037,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
           canChooseMember={viewer.isAdmin && !editing.id}
           saving={busy}
           onCancel={() => setEditing(null)}
-          onSave={(entry) => {
+          onSave={(entry, onError) => {
             const isNew = !entry.id;
             void act(
               () =>
@@ -965,6 +1047,7 @@ export function TimeView({ org, viewer, state, notify }: ViewProps) {
                   isNew,
                 ),
               isNew ? "Time added." : "Time updated.",
+              onError,
             ).then((saved) => saved && setEditing(null));
           }}
         />

@@ -23,6 +23,7 @@ import {
   reviewAbsence,
   sendChange,
 } from "../lib/api";
+import { useUnsavedChangesGuard } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { usePlan } from "../lib/use-plan";
 import { canManageMember, useOrg } from "../org/context";
@@ -44,6 +45,7 @@ import {
   EmptyState,
   Field,
   FormActions,
+  FormError,
   FormGrid,
   formatDate,
   Hint,
@@ -156,7 +158,8 @@ export function AbsenceEditor({
   memberId?: string;
   onClose: () => void;
 }) {
-  const { org, state, viewer, today, saving, run, notify } = useOrg();
+  const { org, state, viewer, today, saving, run } = useOrg();
+  const [error, setError] = useState("");
   const fixedId = absence?.memberId ?? memberId;
   const fixedPerson = state.team.find((person) => person.id === fixedId);
   const ownRequest = !viewer.isAdmin;
@@ -198,8 +201,9 @@ export function AbsenceEditor({
             absence?.id ?? idFor("absence"),
             viewer,
           );
+          setError("");
           if (typeof input === "string") {
-            notify(input, true);
+            setError(input);
             return;
           }
           if (!confirmVacationLimit(state, input)) return;
@@ -217,6 +221,7 @@ export function AbsenceEditor({
               : ownRequest
                 ? "Absence requested; an administrator will review it."
                 : "Absence recorded.",
+            { onError: setError },
           ).then((saved) => saved && onClose());
         }}
       >
@@ -238,6 +243,7 @@ export function AbsenceEditor({
               approval.
             </Notice>
           )}
+          {error && <FormError>{error}</FormError>}
           <FormActions>
             <Button onClick={onClose}>Cancel</Button>
             <Button variant="primary" type="submit" disabled={saving}>
@@ -261,11 +267,13 @@ function MessageThread({
   absence: Absence;
   messages: AbsenceMessage[];
 }) {
-  const { org, viewer, state, saving, run, notify } = useOrg();
+  const { org, viewer, state, saving, run } = useOrg();
   const queryClient = useQueryClient();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
   const owner = memberName(state, absence.memberId);
+  useUnsavedChangesGuard(() => text.trim() !== "");
 
   async function refresh() {
     await queryClient.invalidateQueries({
@@ -277,14 +285,14 @@ function MessageThread({
     const body = text.trim();
     if (!body) return;
     setSending(true);
+    setError("");
     try {
       await postAbsenceMessage(org, absence.id, body);
       setText("");
       await refresh();
-    } catch (error) {
-      notify(
-        error instanceof Error ? error.message : "The message wasn't sent.",
-        true,
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : "The message wasn't sent.",
       );
     } finally {
       setSending(false);
@@ -293,6 +301,7 @@ function MessageThread({
 
   async function decide(status: AbsenceStatus) {
     const message = text.trim();
+    setError("");
     const saved = await run(
       () => reviewAbsence(org, absence.id, { status, message }),
       status === "approved"
@@ -300,6 +309,7 @@ function MessageThread({
         : status === "rejected"
           ? `Absence rejected for ${owner}.`
           : "Absence is waiting for approval again.",
+      { onError: setError },
     );
     if (saved) {
       setText("");
@@ -350,6 +360,7 @@ function MessageThread({
             }
             className="text-xs"
           />
+          {error && <FormError>{error}</FormError>}
           <FormActions divider={false}>
             <Button
               type="submit"

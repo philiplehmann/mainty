@@ -23,8 +23,10 @@ import {
   Hint,
   IconButton,
   Input,
+  ListFilter,
   ListSection,
   Modal,
+  matchesFilter,
   PageHeader,
   Panel,
   Select,
@@ -61,20 +63,20 @@ export function TasksView() {
     return index >= 0;
   }
 
-  function saveTask(task: Task) {
+  function saveTask(task: Task, onError: (message: string) => void) {
     const draft = structuredClone(state);
     const existed = upsert(draft.tasks, task);
-    void save(draft, existed ? "Task updated." : "Task created.").then(
-      (saved) => saved && close(),
-    );
+    void save(draft, existed ? "Task updated." : "Task created.", {
+      onError,
+    }).then((saved) => saved && close());
   }
 
-  function saveGroup(group: Group) {
+  function saveGroup(group: Group, onError: (message: string) => void) {
     const draft = structuredClone(state);
     const existed = upsert(draft.groups, group);
-    void save(draft, existed ? "Group updated." : "Group created.").then(
-      (saved) => saved && close(),
-    );
+    void save(draft, existed ? "Group updated." : "Group created.", {
+      onError,
+    }).then((saved) => saved && close());
   }
 
   function deleteTask(task: Task) {
@@ -222,7 +224,12 @@ function policyDescription(
   if (policy.mode === "fixed") {
     return `Fixed: ${names[0] ?? "No owner"}${names.length > 1 ? ` · ${names.length - 1} backup${names.length > 2 ? "s" : ""}` : ""}`;
   }
-  return `Rotates ${policy.rotationCycle === "week" ? "weekly" : "per task"} · ${names.join(", ") || "No one selected"}`;
+  // Long rosters are summarized; the editor lists everyone.
+  const shown =
+    names.length > 4
+      ? `${names.length} people: ${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
+      : names.join(", ");
+  return `Rotates ${policy.rotationCycle === "week" ? "weekly" : "per task"} · ${shown || "No one selected"}`;
 }
 
 function taskSchedule(task: MaintenanceState["tasks"][number]): string {
@@ -309,11 +316,33 @@ function SortableRoster({
             key={id}
             className="flex list-none items-center justify-between rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-600"
           >
-            <span>
+            <span className="min-w-0 truncate">
               {index + 1}. {person.name}
               {person.active ? "" : " · inactive"}
             </span>
             <ButtonGroup>
+              {ids.length > 5 && (
+                // With many people, jump straight to a position.
+                <Select
+                  size="xs"
+                  aria-label={`Position of ${person.name}`}
+                  value={index}
+                  onChange={(event) => {
+                    const target = Number(event.currentTarget.value);
+                    const next = ids.filter((other) => other !== id);
+                    next.splice(target, 0, id);
+                    onChange(next);
+                  }}
+                  // Narrow: the list of numbers is short.
+                  style={{ width: "4.25rem" }}
+                >
+                  {ids.map((other, position) => (
+                    <option key={other} value={position}>
+                      {position + 1}
+                    </option>
+                  ))}
+                </Select>
+              )}
               <IconButton
                 icon="up"
                 label={`Move ${person.name} up`}
@@ -344,28 +373,76 @@ function PeoplePicker({
   selected: string[];
   onChange: (ids: string[]) => void;
 }) {
+  const [filter, setFilter] = useState("");
   if (!people.length) return <Hint>Add a team member first.</Hint>;
+  const long = people.length > 10;
+  const shown = people.filter((person) => matchesFilter(person.name, filter));
+  const addable = shown.filter(
+    (person) => person.active && !selected.includes(person.id),
+  );
   return (
-    <div className="grid grid-cols-2 gap-2">
-      {people.map((person) => {
-        const checked = selected.includes(person.id);
-        return (
-          <Checkbox
-            key={person.id}
-            label={`${person.name}${person.active ? "" : " (inactive)"}`}
-            checked={checked}
-            disabled={!person.active && !checked}
-            onChange={(event) => {
-              const on = event.currentTarget.checked;
-              onChange(
-                on
-                  ? [...selected, person.id]
-                  : selected.filter((id) => id !== person.id),
-              );
-            }}
-          />
-        );
-      })}
+    <div className="grid gap-2">
+      {long && (
+        <ListFilter
+          label="Find a person"
+          value={filter}
+          onChange={setFilter}
+          shown={shown.length}
+          total={people.length}
+          actions={
+            <>
+              <Button
+                size="sm"
+                disabled={!addable.length}
+                onClick={() =>
+                  onChange([...selected, ...addable.map((person) => person.id)])
+                }
+              >
+                {filter ? "Select shown" : "Select all"}
+              </Button>
+              <Button
+                size="sm"
+                disabled={!selected.length}
+                onClick={() =>
+                  onChange(
+                    filter
+                      ? selected.filter(
+                          (id) => !shown.some((person) => person.id === id),
+                        )
+                      : [],
+                  )
+                }
+              >
+                {filter ? "Clear shown" : "Clear"}
+              </Button>
+            </>
+          }
+        />
+      )}
+      <div
+        className={`grid grid-cols-2 gap-2 ${long ? "max-h-64 overflow-y-auto rounded-lg border border-stone-200 p-2" : ""}`}
+      >
+        {shown.map((person) => {
+          const checked = selected.includes(person.id);
+          return (
+            <Checkbox
+              key={person.id}
+              label={`${person.name}${person.active ? "" : " (inactive)"}`}
+              checked={checked}
+              disabled={!person.active && !checked}
+              onChange={(event) => {
+                const on = event.currentTarget.checked;
+                onChange(
+                  on
+                    ? [...selected, person.id]
+                    : selected.filter((id) => id !== person.id),
+                );
+              }}
+            />
+          );
+        })}
+        {shown.length === 0 && <Hint>Nobody matches “{filter}”.</Hint>}
+      </div>
     </div>
   );
 }
@@ -516,11 +593,10 @@ function TaskEditor({
   selectedWeek: string;
   saving: boolean;
   onCancel: () => void;
-  onSave: (task: Task) => void;
+  onSave: (task: Task, onError: (message: string) => void) => void;
 }) {
-  const [groupId, setGroupId] = useState(
-    task?.groupId ?? state.groups[0]?.id ?? "",
-  );
+  // New tasks start standalone; joining a group is a deliberate choice.
+  const [groupId, setGroupId] = useState(task?.groupId ?? "");
   const policy = task?.policy ?? newDefaultPolicy(state, selectedWeek);
   const selectedDays = task?.weekdays ?? [0, 1, 2, 3, 4];
   const [formError, setFormError] = useState("");
@@ -531,22 +607,25 @@ function TaskEditor({
     try {
       const formData = new FormData(event.currentTarget);
       const currentGroup = String(formData.get("groupId") ?? "") || null;
-      onSave({
-        id: task?.id ?? idFor("task"),
-        title: String(formData.get("title") ?? "").trim(),
-        description: String(formData.get("description") ?? "").trim(),
-        groupId: currentGroup,
-        policy: currentGroup
-          ? null
-          : createPolicy(formData, task?.policy, selectedWeek),
-        weekdays: formData
-          .getAll("weekdays")
-          .map(Number)
-          .sort((a, b) => a - b) as Weekday[],
-        intervalWeeks: Number(formData.get("intervalWeeks")),
-        startDate: String(formData.get("startDate") ?? ""),
-        time: String(formData.get("time") ?? "") || null,
-      });
+      onSave(
+        {
+          id: task?.id ?? idFor("task"),
+          title: String(formData.get("title") ?? "").trim(),
+          description: String(formData.get("description") ?? "").trim(),
+          groupId: currentGroup,
+          policy: currentGroup
+            ? null
+            : createPolicy(formData, task?.policy, selectedWeek),
+          weekdays: formData
+            .getAll("weekdays")
+            .map(Number)
+            .sort((a, b) => a - b) as Weekday[],
+          intervalWeeks: Number(formData.get("intervalWeeks")),
+          startDate: String(formData.get("startDate") ?? ""),
+          time: String(formData.get("time") ?? "") || null,
+        },
+        setFormError,
+      );
     } catch (error) {
       setFormError(
         error instanceof Error
@@ -674,7 +753,7 @@ function GroupEditor({
   selectedWeek: string;
   saving: boolean;
   onCancel: () => void;
-  onSave: (group: Group) => void;
+  onSave: (group: Group, onError: (message: string) => void) => void;
 }) {
   const policy = group?.policy ?? newDefaultPolicy(state, selectedWeek);
   const [formError, setFormError] = useState("");
@@ -683,11 +762,14 @@ function GroupEditor({
     setFormError("");
     try {
       const formData = new FormData(event.currentTarget);
-      onSave({
-        id: group?.id ?? idFor("group"),
-        name: String(formData.get("name") ?? "").trim(),
-        policy: createPolicy(formData, group?.policy, selectedWeek),
-      });
+      onSave(
+        {
+          id: group?.id ?? idFor("group"),
+          name: String(formData.get("name") ?? "").trim(),
+          policy: createPolicy(formData, group?.policy, selectedWeek),
+        },
+        setFormError,
+      );
     } catch (error) {
       setFormError(
         error instanceof Error

@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types";
 import {
   Button,
+  DIALOG_OPENED,
   FormActions,
   Modal,
   Notice,
@@ -18,6 +19,7 @@ import {
 import { fetchMaintenanceState, putMaintenanceState } from "../lib/api";
 import { mergePlan } from "../lib/merge-plan";
 import {
+  type ChangeOptions,
   type ChangeRequest,
   OrgContext,
   type OrgContextValue,
@@ -64,37 +66,51 @@ export function OrgApp({
     mutationFn: (next: MaintenanceState) => putMaintenanceState(org, next),
   });
 
+  // A dialog opening clears the last message so it never covers the dialog.
   useEffect(() => {
-    if (!toast) return;
+    const clear = () => setToast(null);
+    window.addEventListener(DIALOG_OPENED, clear);
+    return () => window.removeEventListener(DIALOG_OPENED, clear);
+  }, []);
+
+  // Confirmations fade out; errors stay until they are dismissed.
+  useEffect(() => {
+    if (!toast || toast.error) return;
     const timer = window.setTimeout(() => setToast(null), 4_000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
   const horizonStart = getMondayISO(today);
 
-  async function run(request: ChangeRequest, message: string) {
+  async function run(
+    request: ChangeRequest,
+    message: string,
+    options: ChangeOptions = {},
+  ) {
+    const fail = (text: string) => {
+      if (options.onError) {
+        options.onError(text);
+        setToast(null);
+      } else setToast({ message: text, error: true });
+    };
     setSaving(true);
     try {
       const result = await request();
       queryClient.setQueryData(stateKey, result.state);
       if (result.conflict) {
-        setToast({
-          message:
-            "Another planner changed the schedule. It has been refreshed; please apply your change again.",
-          error: true,
-        });
+        fail(
+          "Another planner changed the schedule. It has been refreshed; please apply your change again.",
+        );
         return false;
       }
       setToast({ message });
       return true;
     } catch (error) {
-      setToast({
-        message:
-          error instanceof Error
-            ? error.message
-            : "The change could not be saved.",
-        error: true,
-      });
+      fail(
+        error instanceof Error
+          ? error.message
+          : "The change could not be saved.",
+      );
       return false;
     } finally {
       setSaving(false);
@@ -105,25 +121,30 @@ export function OrgApp({
     base: MaintenanceState,
     draft: MaintenanceState,
     message: string,
+    options?: ChangeOptions,
   ) {
-    return run(async () => {
-      const result = await saveMutation.mutateAsync({
-        ...draft,
-        // Team members may only send their own absences; the server keeps
-        // everyone else's as they are.
-        absences: viewer.isAdmin
-          ? draft.absences
-          : draft.absences.filter(
-              (absence) => absence.memberId === viewer.teamMemberId,
-            ),
-        revision: base.revision,
-      });
-      if (result.conflict) {
-        setDraftConflict({ base, draft, latest: result.state, message });
-        setShowConflict(true);
-      } else setDraftConflict(null);
-      return result;
-    }, message);
+    return run(
+      async () => {
+        const result = await saveMutation.mutateAsync({
+          ...draft,
+          // Team members may only send their own absences; the server keeps
+          // everyone else's as they are.
+          absences: viewer.isAdmin
+            ? draft.absences
+            : draft.absences.filter(
+                (absence) => absence.memberId === viewer.teamMemberId,
+              ),
+          revision: base.revision,
+        });
+        if (result.conflict) {
+          setDraftConflict({ base, draft, latest: result.state, message });
+          setShowConflict(true);
+        } else setDraftConflict(null);
+        return result;
+      },
+      message,
+      options,
+    );
   }
   const rebased = draftConflict
     ? mergePlan(draftConflict.base, draftConflict.draft, draftConflict.latest)
@@ -145,11 +166,12 @@ export function OrgApp({
     },
     notify,
     run,
-    save: (next, message) => saveDraft(state, next, message),
-    runMembershipChange: async (request, message) => {
+    save: (next, message, options) => saveDraft(state, next, message, options),
+    runMembershipChange: async (request, message, options) => {
       const saved = await run(
         async () => ({ conflict: false, state: (await request()).state }),
         message,
+        options,
       );
       if (saved) {
         await queryClient.invalidateQueries({
@@ -221,7 +243,13 @@ export function OrgApp({
           </FormActions>
         </Modal>
       )}
-      {toast && <Toast message={toast.message} error={toast.error} />}
+      {toast && (
+        <Toast
+          message={toast.message}
+          error={toast.error}
+          onDismiss={() => setToast(null)}
+        />
+      )}
     </OrgContext.Provider>
   );
 }

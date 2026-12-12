@@ -24,6 +24,7 @@ import {
   FieldWithAction,
   FilterTabs,
   FormActions,
+  FormError,
   FormGrid,
   Hint,
   IconButton,
@@ -70,8 +71,9 @@ function ProjectEditor({
   project?: Project;
   saving: boolean;
   onCancel: () => void;
-  onSave: (project: Project) => void;
+  onSave: (project: Project, onError: (message: string) => void) => void;
 }) {
+  const [error, setError] = useState("");
   const [provider, setProvider] = useState<IssueProvider | "">(
     project?.issueSource?.provider ?? "",
   );
@@ -79,22 +81,26 @@ function ProjectEditor({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const text = (name: string) => String(data.get(name) ?? "").trim();
-    onSave({
-      id: project?.id ?? idFor("project"),
-      name: text("name"),
-      client: text("client"),
-      description: text("description"),
-      archived: data.get("archived") === "on",
-      autoImport: provider !== "" && data.get("autoImport") === "on",
-      logWork: provider === "jira" && data.get("logWork") === "on",
-      issueSource: provider
-        ? {
-            provider,
-            project: text("issueProject"),
-            baseUrl: provider === "jira" ? text("issueBaseUrl") : null,
-          }
-        : null,
-    });
+    setError("");
+    onSave(
+      {
+        id: project?.id ?? idFor("project"),
+        name: text("name"),
+        client: text("client"),
+        description: text("description"),
+        archived: data.get("archived") === "on",
+        autoImport: provider !== "" && data.get("autoImport") === "on",
+        logWork: provider === "jira" && data.get("logWork") === "on",
+        issueSource: provider
+          ? {
+              provider,
+              project: text("issueProject"),
+              baseUrl: provider === "jira" ? text("issueBaseUrl") : null,
+            }
+          : null,
+      },
+      setError,
+    );
   }
   return (
     <Modal
@@ -199,6 +205,7 @@ function ProjectEditor({
               hint="Archived projects keep their time but take no new entries."
             />
           )}
+          {error && <FormError>{error}</FormError>}
           <FormActions>
             <Button onClick={onCancel}>Cancel</Button>
             <Button variant="primary" type="submit" disabled={saving}>
@@ -224,8 +231,9 @@ function TaskEditor({
   task?: ProjectTask;
   saving: boolean;
   onCancel: () => void;
-  onSave: (task: ProjectTaskForm) => void;
+  onSave: (task: ProjectTaskForm, onError: (message: string) => void) => void;
 }) {
+  const [error, setError] = useState("");
   const [name, setName] = useState(task?.name ?? "");
   const [issue, setIssue] = useState(task?.issue?.url ?? "");
   const [lookup, setLookup] = useState<{
@@ -257,12 +265,16 @@ function TaskEditor({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    onSave({
-      id: task?.id ?? idFor("project-task"),
-      name: name.trim(),
-      done: data.get("done") === "on",
-      issue: issue.trim(),
-    });
+    setError("");
+    onSave(
+      {
+        id: task?.id ?? idFor("project-task"),
+        name: name.trim(),
+        done: data.get("done") === "on",
+        issue: issue.trim(),
+      },
+      setError,
+    );
   }
   return (
     <Modal
@@ -321,6 +333,7 @@ function TaskEditor({
               hint="Done tasks keep their time but take no new entries."
             />
           )}
+          {error && <FormError>{error}</FormError>}
           <FormActions>
             <Button onClick={onCancel}>Cancel</Button>
             <Button variant="primary" type="submit" disabled={saving}>
@@ -480,8 +493,9 @@ function ImportDialog({
   project: Project;
   saving: boolean;
   onCancel: () => void;
-  onImport: (issues: string[]) => void;
+  onImport: (issues: string[], onError: (message: string) => void) => void;
 }) {
+  const [error, setError] = useState("");
   const query = useQuery({
     queryKey: ["tracker-issues", org, project.id],
     queryFn: () => fetchTrackerIssues(org, project.id),
@@ -508,7 +522,8 @@ function ImportDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          onImport([...selected]);
+          setError("");
+          onImport([...selected], setError);
         }}
       >
         <FormGrid>
@@ -546,6 +561,7 @@ function ImportDialog({
           ) : (
             <EmptyState>No open issues found.</EmptyState>
           )}
+          {error && <FormError>{error}</FormError>}
           <FormActions>
             <Button onClick={onCancel}>Cancel</Button>
             <Button
@@ -601,6 +617,7 @@ export function ProjectsView({ org, viewer, notify }: ViewProps) {
   async function act<T>(
     action: () => Promise<T>,
     message: string | ((result: T) => string),
+    onError?: (message: string) => void,
   ) {
     setBusy(true);
     try {
@@ -609,7 +626,8 @@ export function ProjectsView({ org, viewer, notify }: ViewProps) {
       await queryClient.invalidateQueries({ queryKey: ["projects", org] });
       return true;
     } catch (error) {
-      notify(errorMessage(error), true);
+      if (onError) onError(errorMessage(error));
+      else notify(errorMessage(error), true);
       return false;
     } finally {
       setBusy(false);
@@ -732,11 +750,12 @@ export function ProjectsView({ org, viewer, notify }: ViewProps) {
           project={all.find((project) => project.id === importFor) as Project}
           saving={busy}
           onCancel={() => setImportFor(null)}
-          onImport={(issues) =>
+          onImport={(issues, onError) =>
             void act(
               () => importTrackerIssues(org, importFor, issues),
               ({ tasks }) =>
                 `Imported ${tasks.length} issue${tasks.length === 1 ? "" : "s"}.`,
+              onError,
             ).then((saved) => saved && setImportFor(null))
           }
         />
@@ -747,10 +766,11 @@ export function ProjectsView({ org, viewer, notify }: ViewProps) {
           project={editingProject}
           saving={busy}
           onCancel={() => setProjectDialog(null)}
-          onSave={(project) =>
+          onSave={(project, onError) =>
             void act(
               () => saveProject(org, project, !editingProject),
               editingProject ? "Project updated." : "Project created.",
+              onError,
             ).then((saved) => saved && setProjectDialog(null))
           }
         />
@@ -763,10 +783,11 @@ export function ProjectsView({ org, viewer, notify }: ViewProps) {
           task={editingTask}
           saving={busy}
           onCancel={() => setTaskDialog(null)}
-          onSave={(task) =>
+          onSave={(task, onError) =>
             void act(
               () => saveProjectTask(org, taskProject.id, task, !editingTask),
               editingTask ? "Task updated." : "Task added.",
+              onError,
             ).then((saved) => saved && setTaskDialog(null))
           }
         />

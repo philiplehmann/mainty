@@ -129,20 +129,22 @@ test("a requested absence is rejected with a message and then approved", {
   await page
     .getByRole("combobox", { name: "Choose a week" })
     .selectOption(monday);
+  const mondayTask = page
+    .getByRole("region", {
+      name: format(monday, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      }),
+    })
+    .getByRole("article")
+    .filter({ hasText: "Daily availability check" });
   await expect(
-    page
-      .getByRole("region", {
-        name: format(monday, {
-          weekday: "long",
-          month: "long",
-          day: "numeric",
-        }),
-      })
-      .getByRole("combobox", {
-        name: "Assignment for Daily availability check",
-      })
-      .locator("option:checked"),
-  ).toHaveText("Automatic · Playwright Member");
+    mondayTask.getByRole("combobox", {
+      name: "Assignment for Daily availability check",
+    }),
+  ).toHaveValue("__auto");
+  await expect(mondayTask).toContainText("Assigned to Playwright Member");
 
   // The member sees the decision and the reason.
   await page.context().clearCookies();

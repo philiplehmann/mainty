@@ -1,4 +1,5 @@
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { describeSchedule, weeklySchedule } from "../../shared/availability";
 import {
   Avatar,
@@ -7,12 +8,17 @@ import {
   CardGrid,
   CardLink,
   Checkbox,
+  EmptyState,
+  FormError,
   Icon,
   Input,
+  ListFilter,
+  matchesFilter,
   PageHeader,
   Panel,
   Stack,
 } from "../components/ui";
+import { useDirtyForm } from "../lib/unsaved";
 import { useMemberSummary } from "../lib/use-member-summary";
 import { useOrg } from "../org/context";
 import { formatAmount, idFor, roleLabels } from "../org/format";
@@ -25,16 +31,29 @@ export function MembersView() {
   const navigate = useNavigate();
   const search = route.useSearch();
   const setSearch = route.useNavigate();
+  const addForm = useDirtyForm();
+  const [addError, setAddError] = useState("");
   const showInactive = search.inactive ?? true;
   const setShowInactive = (value: boolean) =>
     void setSearch({
-      search: { inactive: value ? undefined : false },
+      search: (prev) => ({ ...prev, inactive: value ? undefined : false }),
+      replace: true,
+    });
+  const query = search.q ?? "";
+  const setQuery = (value: string) =>
+    void setSearch({
+      search: (prev) => ({ ...prev, q: value || undefined }),
       replace: true,
     });
   const year = Number(today.slice(0, 4));
   const inactiveCount = state.team.filter((person) => !person.active).length;
-  const people = [...state.team]
-    .filter((person) => showInactive || person.active)
+  const listed = state.team.filter((person) => showInactive || person.active);
+  const people = listed
+    .filter(
+      (person) =>
+        matchesFilter(person.name, query) ||
+        matchesFilter(person.email ?? "", query),
+    )
     .sort((left, right) => Number(right.active) - Number(left.active));
   return (
     <>
@@ -60,8 +79,10 @@ export function MembersView() {
           >
             <form
               className="flex flex-wrap gap-2"
+              {...addForm.formProps}
               onSubmit={(event) => {
                 event.preventDefault();
+                setAddError("");
                 const form = event.currentTarget;
                 const data = new FormData(form);
                 const name = data.get("name")?.toString().trim() ?? "";
@@ -82,9 +103,11 @@ export function MembersView() {
                 void save(
                   draft,
                   `${name} added to the team with a Mon–Fri schedule.`,
+                  { onError: setAddError },
                 ).then((saved) => {
                   if (!saved) return;
                   form.reset();
+                  addForm.reset();
                   void navigate({
                     to: "/o/$slug/members/$memberId",
                     params: { slug: org, memberId: id },
@@ -115,8 +138,27 @@ export function MembersView() {
               >
                 Add member
               </Button>
+              {addError && (
+                <div className="basis-full">
+                  <FormError>{addError}</FormError>
+                </div>
+              )}
             </form>
           </Panel>
+        )}
+        {state.team.length > 10 && (
+          <div className="max-w-xl">
+            <ListFilter
+              label="Find a member by name or email"
+              value={query}
+              onChange={setQuery}
+              shown={people.length}
+              total={listed.length}
+            />
+          </div>
+        )}
+        {query && people.length === 0 && (
+          <EmptyState>Nobody matches “{query}”.</EmptyState>
         )}
         <CardGrid as="ul" columns={3} label="Members">
           {people.map((person) => {
