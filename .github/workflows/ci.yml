@@ -191,3 +191,44 @@ jobs:
             $(printf '${{ env.IMAGE }}@sha256:%s ' *)
       - name: Inspect image
         run: docker buildx imagetools inspect "${{ env.IMAGE }}:${{ steps.meta.outputs.version }}"
+
+  # Publishes the chart to GHCR once its image is on Docker Hub. Every run gets
+  # its own chart version (Chart.yaml's major.minor with the run number as
+  # patch) whose appVersion is the run's immutable image tag, so
+  # `helm upgrade` without --version rolls out the image this run pushed.
+  helm-publish:
+    if: github.event_name != 'pull_request'
+    needs: docker-merge
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            package.json
+            charts
+          sparse-checkout-cone-mode: false
+      - uses: azure/setup-helm@v5
+      - id: version
+        run: |
+          app="$(jq -r .version package.json)-${{ github.run_number }}"
+          base="$(sed -n 's/^version: *//p' charts/mainty/Chart.yaml)"
+          chart="$(cut -d. -f1-2 <<< "$base").${{ github.run_number }}"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "chart=$chart" >> "$GITHUB_OUTPUT"
+      - name: Package chart
+        run: |
+          helm lint charts/mainty --set existingSecret=validation --set env.BETTER_AUTH_URL=https://mainty.example.com
+          helm package charts/mainty \
+            --version "${{ steps.version.outputs.chart }}" \
+            --app-version "${{ steps.version.outputs.app }}" \
+            --destination "${{ runner.temp }}/chart"
+      - name: Push chart to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin <<< "$GITHUB_TOKEN"
+          helm push "${{ runner.temp }}/chart/mainty-${{ steps.version.outputs.chart }}.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"

@@ -403,5 +403,5 @@ Locally, Vite and Elysia run as separate processes for HMR and API service. In t
 ## Kubernetes
 
 Use the [Helm chart](charts/mainty/README.md) to deploy Mainty with a migration
-init container. GitHub Pages publishes the chart repository at
-https://philiplehmann.github.io/mainty/charts.
+init container. CI pushes the chart to `oci://ghcr.io/philiplehmann/charts/mainty`
+after every image push.
