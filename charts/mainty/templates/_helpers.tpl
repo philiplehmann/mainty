@@ -5,8 +5,19 @@
 app.kubernetes.io/name: mainty
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
+{{/*
+The application image. The chart's appVersion is pinned to the digest CI
+recorded in the mainty/image-digest annotation; image.digest pins any tag and
+overrides that annotation.
+*/}}
 {{- define "mainty.image" -}}
-{{ printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+{{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
+{{- $digest := .Values.image.digest -}}
+{{- if and (not $digest) (eq $tag .Chart.AppVersion) -}}
+{{- $digest = index (.Chart.Annotations | default dict) "mainty/image-digest" | default "" -}}
+{{- end -}}
+{{- printf "%s:%s" .Values.image.repository $tag -}}
+{{- with $digest }}@{{ . }}{{ end -}}
 {{- end -}}
 {{/*
 Secret-backed environment variables, grouped by topic. Each topic reads its
