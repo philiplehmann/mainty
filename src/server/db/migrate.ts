@@ -7,43 +7,34 @@
  * Safe to run concurrently: a session-level advisory lock serializes runs and
  * later runs find nothing left to apply.
  */
-import { fileURLToPath } from "node:url";
-import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/bun-sql";
 import { migrate } from "drizzle-orm/bun-sql/migrator";
-
-// Reads its two settings itself rather than from `config.ts`: the migration
-// container only gets DATABASE_URL, not the app's secrets.
-const databaseUrl =
-  process.env.DATABASE_URL ??
-  (process.env.NODE_ENV === "production"
-    ? undefined
-    : "postgres://maintenance:maintenance@localhost:15432/maintenance");
-if (!databaseUrl) {
-  console.error("DATABASE_URL is required in production.");
-  process.exit(1);
-}
-const migrationsFolder =
-  process.env.MIGRATIONS_FOLDER ??
-  fileURLToPath(new URL("../../../drizzle", import.meta.url));
-// Arbitrary constant identifying the migration lock for this app.
-const migrationLockId = 7_315_220_481;
-
-// A single connection keeps the advisory lock and the migrations in one session.
-const db = drizzle({ connection: { url: databaseUrl, max: 1 } });
+import {
+  appliedMigrations,
+  migrationFiles,
+  migrationsFolder,
+  withMigrationLock,
+} from "./migration-runner";
 
 try {
   console.log(`Applying migrations from ${migrationsFolder}`);
-  await db.execute(sql`select pg_advisory_lock(${migrationLockId})`);
-  try {
+  await withMigrationLock(async (db) => {
+    // Drizzle applies only migrations newer than the newest applied one. A
+    // migration dated earlier (say, merged from an older branch) would be
+    // skipped without a word, so refuse to run instead.
+    const applied = await appliedMigrations(db);
+    const newest = Math.max(0, ...applied);
+    const skipped = migrationFiles().filter(
+      (file) =>
+        file.folderMillis <= newest && !applied.includes(file.folderMillis),
+    );
+    if (skipped.length > 0)
+      throw new Error(
+        `Migrations ${skipped.map((file) => file.tag).join(", ")} are dated before the newest applied migration and would never run. Give them a later "when" in drizzle/meta/_journal.json.`,
+      );
     await migrate(db, { migrationsFolder });
-  } finally {
-    await db.execute(sql`select pg_advisory_unlock(${migrationLockId})`);
-  }
+  });
   console.log("Migrations applied");
 } catch (error) {
   console.error("Migration failed:", error);
   process.exitCode = 1;
-} finally {
-  await db.$client.close();
 }

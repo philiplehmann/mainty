@@ -319,9 +319,8 @@ cd mainty</pre><button class="copy" type="button">Copy</button></div>
 				<p><code>.env.example</code> sets <code>COMPOSE_FILE=compose.yaml:compose.local.yaml</code>, which publishes the ports on <code>127.0.0.1</code>. PostgreSQL listens on host port <code>15432</code> so it doesn't clash with another local database.</p>
 			</li>
 			<li>
-				<h3 id="install-dependencies-and-create-the-schema">Install dependencies and create the schema <a class="anchor" href="#install-dependencies-and-create-the-schema" aria-label="Link to this section">#</a></h3>
-				<div class="code"><pre>bun install
-bun run db:push</pre><button class="copy" type="button">Copy</button></div>
+				<h3 id="install-dependencies">Install dependencies <a class="anchor" href="#install-dependencies" aria-label="Link to this section">#</a></h3>
+				<div class="code"><pre>bun install</pre><button class="copy" type="button">Copy</button></div>
 			</li>
 			<li>
 				<h3 id="run-the-app">Run the app <a class="anchor" href="#run-the-app" aria-label="Link to this section">#</a></h3>
@@ -388,7 +387,8 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 		<div class="note"><p>Replace every example secret from <code>.env.example</code> and the Compose files before going live: the Better Auth and integration secrets, the OIDC client secret, the Garage key and <code>GARAGE_RPC_SECRET</code>.</p></div>
 
 		<h3 id="database-migrations">Database migrations <a class="anchor" href="#database-migrations" aria-label="Link to this section">#</a></h3>
-		<p><code>db:push</code> is for development databases. Deployed databases apply the migrations in <code>drizzle/</code>, which ship in the Docker image: run <code>bun server/db/migrate.js</code> from the image before the app starts, for example as a Kubernetes initContainer or a pre-deploy Job (the <a href="#kubernetes-with-helm">Helm chart</a> does this for you). Concurrent runs are serialized, so one initContainer per replica is safe. After a schema change, add a migration with <code>bun run db:generate</code>.</p>
+		<p>Every database gets its schema from the SQL migrations in <code>drizzle/</code>; <code>bun run dev</code> applies them locally. Deployed databases run the same migrations, which ship in the Docker image: run <code>bun server/db/migrate.js</code> from the image before the app starts, for example as a Kubernetes initContainer or a pre-deploy Job (the <a href="#kubernetes-with-helm">Helm chart</a> does this for you). Concurrent runs are serialized, so one initContainer per replica is safe, and each run is one transaction.</p>
+		<p>After a schema change, generate a migration with <code>bun run db:generate --name &lt;what-changed&gt;</code>, then read the SQL and rewrite anything that would lose data: rename columns instead of dropping and re-adding them, backfill new required columns, and copy data before dropping where it lived. Every statement that drops a table or column, changes a column type or deletes rows needs a <code>-- destructive: &lt;where the data went&gt;</code> comment, or the unit tests fail. Never change the statements of a migration that is on <code>main</code>; add a new one. See <a href="https://github.com/philiplehmann/mainty#writing-a-migration">Writing a migration</a> for the details.</p>
 
 		<h3 id="kubernetes-with-helm">Kubernetes with Helm <a class="anchor" href="#kubernetes-with-helm" aria-label="Link to this section">#</a></h3>
 		<p>The <a href="https://github.com/philiplehmann/mainty/tree/main/charts/mainty">Helm chart</a> deploys the app as a Deployment and a ClusterIP Service. Each pod runs the migrations in an init container before the server starts. PostgreSQL, the OIDC provider, S3 storage and the ingress are not part of the chart, so set them up separately.</p>
@@ -444,13 +444,14 @@ env:
 		<div class="table-scroll">
 		<table class="kv">
 			<tbody>
-				<tr><td><code>bun run dev</code></td><td>Apply the schema and run Vite and the API with hot reload</td></tr>
+				<tr><td><code>bun run dev</code></td><td>Apply the migrations and run Vite and the API with hot reload</td></tr>
 				<tr><td><code>bun run start</code></td><td>Build the SPA and serve it plus the API from one process</td></tr>
 				<tr><td><code>bun run test</code></td><td>Unit tests</td></tr>
 				<tr><td><code>bun run test:e2e:install</code><br><code>bun run test:e2e</code></td><td>Install Chromium, then run browser tests against the production image with an isolated PostgreSQL and Keycloak</td></tr>
 				<tr><td><code>bun run lint</code> · <code>typecheck</code> · <code>knip</code></td><td>Biome, TypeScript and unused-code checks</td></tr>
-				<tr><td><code>bun run db:generate</code></td><td>Generate Drizzle migrations after a schema change</td></tr>
+				<tr><td><code>bun run db:generate</code></td><td>Generate a migration after a schema change, to review and edit by hand</td></tr>
 				<tr><td><code>bun run db:migrate</code></td><td>Apply the migrations in <code>drizzle/</code></td></tr>
+				<tr><td><code>bun run db:check</code></td><td>Check that the migrations build exactly the schema in code</td></tr>
 			</tbody>
 		</table>
 		</div>
