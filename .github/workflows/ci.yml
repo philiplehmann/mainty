@@ -210,6 +210,8 @@ jobs:
     needs: docker-build
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     permissions:
       contents: read
       # Keyless cosign signing proves the image came from this workflow.
@@ -258,8 +260,9 @@ jobs:
 
   # Publishes the chart to GHCR once its image is on Docker Hub. Every run gets
   # its own chart version (Chart.yaml's major.minor with the run number as
-  # patch) whose appVersion is the run's immutable image tag, so
-  # `helm upgrade` without --version rolls out the image this run pushed.
+  # patch) whose appVersion is the run's image tag, pinned to the digest this run
+  # pushed and signed, so `helm upgrade` without --version rolls out exactly
+  # that image.
   helm-publish:
     if: github.event_name != 'pull_request'
     needs: docker-merge
@@ -283,6 +286,14 @@ jobs:
           chart="$(cut -d. -f1-2 <<< "$base").${{ github.run_number }}"
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "chart=$chart" >> "$GITHUB_OUTPUT"
+      - name: Record the image digest in the chart
+        env:
+          DIGEST: ${{ needs.docker-merge.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "Unexpected image digest: '$DIGEST'" >&2; exit 1; }
+          # Appending would duplicate an existing annotations block, so refuse; merge the key here if Chart.yaml gains one.
+          ! grep -q '^annotations:' charts/mainty/Chart.yaml || { echo "Chart.yaml already has annotations" >&2; exit 1; }
+          printf '\nannotations:\n  mainty/image-digest: "%s"\n' "$DIGEST" >> charts/mainty/Chart.yaml
       - name: Package chart
         run: |
           helm lint charts/mainty --set existingSecret=validation --set env.BETTER_AUTH_URL=https://mainty.example.com

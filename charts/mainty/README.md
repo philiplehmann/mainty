@@ -3,9 +3,9 @@
 CI publishes this chart to `oci://ghcr.io/philiplehmann/charts/mainty` after
 every image push to main. Each publish gets its own chart version, Chart.yaml's
 major.minor with the CI run number as patch (for example 0.1.142), and its
-appVersion is that run's image tag (for example 0.1.0-142), so a plain
-`helm upgrade` rolls out the newest image. Bump Chart.yaml's major or minor
-version for breaking chart changes.
+appVersion is that run's image tag (for example 0.1.0-142), pinned to the
+digest the run pushed, so a plain `helm upgrade` rolls out exactly the newest
+image. Bump Chart.yaml's major or minor version for breaking chart changes.
 
 Provide an external PostgreSQL database, an identity provider (OIDC or
 SAML) or another sign-in method, and an S3 bucket. Create a Kubernetes Secret
@@ -93,7 +93,8 @@ The startup and liveness probes call `/health`, which only checks that the
 process is up. The readiness probe calls `/ready`, which also checks PostgreSQL:
 while the database is unreachable the Pod leaves the Service without being
 restarted.
-Set image.tag to select a published application image; the default is appVersion.
+Set image.tag to select a published application image; the default is appVersion,
+pinned to its digest. Set image.digest (sha256:...) to pin a custom tag.
 
 On shutdown the app reports not-ready, waits five seconds for the Service to
 drop the Pod, then lets open requests finish; `terminationGracePeriodSeconds`

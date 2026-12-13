@@ -51,7 +51,13 @@
         "repository": { "type": "string", "minLength": 1 },
         "tag": {
           "type": "string",
+          "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$",
           "description": "Application image tag; empty uses the chart's appVersion."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$",
+          "description": "Image digest to pin to; empty pins appVersion to the digest CI recorded and leaves any other tag unpinned."
         },
         "pullPolicy": {
           "type": "string",

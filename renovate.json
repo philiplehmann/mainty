@@ -20,6 +20,11 @@
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["patch", "minor"],
       "automerge": true
+    },
+    {
+      "description": "The app's own image is set by CI (the chart gets appVersion plus the digest it pushed) or deliberately floats (the vulnerability scan's :latest); never pin it.",
+      "matchPackageNames": ["philiplehmann/mainty"],
+      "enabled": false
     }
   ]
 }

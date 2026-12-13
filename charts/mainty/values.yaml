@@ -1,7 +1,11 @@
 replicaCount: 1
 image:
   repository: philiplehmann/mainty
-  tag: "@sha256:4f53502e9e7c4722a6f44938122412212a85ac26f3859a74545bbb24a769d708"
+  # Empty uses the chart's appVersion, pinned to the digest CI built for it.
+  tag: ""
+  # Pins the image to a digest (sha256:...); empty pins appVersion to the digest
+  # CI recorded in the chart and leaves any other tag unpinned.
+  digest: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 # Default Secret for every topic under `secrets`. Required unless the database,
