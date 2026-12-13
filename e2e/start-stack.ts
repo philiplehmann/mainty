@@ -54,6 +54,12 @@ execFileSync("bun", ["run", "db:migrate"], {
   env: e2eEnv,
   stdio: "inherit",
 });
+// Fails the run if the migrations don't build exactly the schema in code.
+execFileSync("bun", ["run", "db:check"], {
+  cwd: process.cwd(),
+  env: e2eEnv,
+  stdio: "inherit",
+});
 execFileSync("bun", ["run", "e2e/seed.ts"], {
   cwd: process.cwd(),
   env: e2eEnv,

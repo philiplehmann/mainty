@@ -15,7 +15,6 @@ cp .env.example .env
 # .env.example includes local Keycloak values; replace the Better Auth secret.
 docker compose up -d postgres keycloak garage mailpit
 bun install
-bun run db:push
 bun run dev
 ```
 
@@ -23,7 +22,7 @@ Open <http://localhost:3000>. Vite serves the SPA with HMR and proxies `/api` to
 
 The example uses host port `15432` to avoid colliding with other local PostgreSQL services. Change `POSTGRES_PORT` and `DATABASE_URL` together if needed.
 
-Host port mappings live in `compose.local.yaml`, not `compose.yaml`. `.env.example` sets `COMPOSE_FILE=compose.yaml:compose.local.yaml` so plain `docker compose` commands include them. Without it, PostgreSQL isn't reachable from the host and `db:push` fails while pulling the schema.
+Host port mappings live in `compose.local.yaml`, not `compose.yaml`. `.env.example` sets `COMPOSE_FILE=compose.yaml:compose.local.yaml` so plain `docker compose` commands include them. Without it, PostgreSQL isn't reachable from the host and `db:migrate` fails to connect.
 
 Expense receipts, organization logos and member photos are stored in S3-compatible object storage. Compose runs a single-node [Garage](https://garagehq.deuxfleurs.fr/) that creates the `receipts` bucket and access key on start-up; locally it listens on <http://localhost:13900> (`GARAGE_PORT`). The app reads `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Without them everything else works, but uploading or opening receipts, logos and photos answers 503. Files are streamed through the API after an access check, so the bucket never needs to be reachable from browsers (see [Files](#files)). Replace the example key, secret and `GARAGE_RPC_SECRET` outside local development.
 
@@ -301,7 +300,7 @@ Every change is recorded with who made it and when, in the same transaction as t
 The database enforces the same rules as the app, so invalid data cannot be written even outside the API:
 
 - Enums for absence reasons, assignment modes and rotation cycles; native `date`/`time` columns.
-- `team_members`, `task_groups`, `maintenance_tasks`, `teams` and `absences` carry an `organization_id`; deleting an organization removes its records. Roster emails and account links are unique per organization; the API keeps one owner per organization unless identity provider groups grant ownership to several people. Record IDs are global primary keys: a save is rejected if it uses an ID that belongs to another organization, and every reference (rosters, absences, team memberships, assignee overrides) must point into the same organization's plan. These cross-organization rules are enforced by the API, not by composite foreign keys, because `drizzle-kit push` cannot introspect them reliably on PostgreSQL 18.
+- `team_members`, `task_groups`, `maintenance_tasks`, `teams` and `absences` carry an `organization_id`; deleting an organization removes its records. Roster emails and account links are unique per organization; the API keeps one owner per organization unless identity provider groups grant ownership to several people. Record IDs are global primary keys: a save is rejected if it uses an ID that belongs to another organization, and every reference (rosters, absences, team memberships, assignee overrides) must point into the same organization's plan. These cross-organization rules are enforced by the API, not by composite foreign keys.
 - Rosters live in join tables (`task_group_members`, `task_policy_members`) with foreign keys, ordered positions. A person can be on several group rosters. A person still on a roster cannot be deleted; a group still used by tasks cannot be deleted.
 - People with time entries or expenses cannot be removed from the roster (deactivate them instead); deleting an organization also deletes its files from storage.
 - Every uploaded file has one row in `files`; logos, photos and receipts link to it (`organizations.logo_file_id`, `team_members.avatar_file_id`, `expenses.receipt_file_id`), and each storage key belongs to exactly one row.
@@ -312,7 +311,7 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 
 Every organization has a URL slug; owners and administrators can change it under *Administration → Organization*, after which links using the old address stop working.
 
-`db:push` is for development databases. Deployed databases apply the migrations in `drizzle/`, which ship in the Docker image: run `bun server/db/migrate.js` from the image with the app's `DATABASE_URL` before starting the app, for example as a Kubernetes initContainer or a pre-deploy Job (locally: `bun run db:migrate`). Concurrent runs are serialized with an advisory lock, so one initContainer per replica is safe. After a schema change, add a migration with `bun run db:generate`.
+Every database, local ones included, gets its schema from the migrations in `drizzle/`; `bun run dev` applies them before starting. Deployed databases run the same migrations, which ship in the Docker image: run `bun server/db/migrate.js` from the image with the app's `DATABASE_URL` before starting the app, for example as a Kubernetes initContainer or a pre-deploy Job (locally: `bun run db:migrate`). Concurrent runs are serialized with an advisory lock, so one initContainer per replica is safe. A run applies all pending migrations in one transaction, so if one fails, none of that run's migrations stay applied.
 
 ```yaml
 initContainers:
@@ -324,7 +323,23 @@ initContainers:
         valueFrom: { secretKeyRef: { name: maintenance, key: database-url } }
 ```
 
-A database created with `db:push` has no migration history, so `migrate` would try to create existing tables; start such databases fresh.
+### Writing a migration
+
+Every schema change is a reviewed SQL migration in `drizzle/`; nothing changes the database straight from the schema in code. To write one:
+
+1. Change `src/server/db/schema.ts` (or `auth-schema.ts`).
+2. Run `bun run db:generate --name <what-changed>`. It writes `drizzle/<nnnn>_<what-changed>.sql` and a snapshot in `drizzle/meta/`. Commit both; the snapshot is what the next `db:generate` diffs against.
+3. Read the generated SQL and rewrite anything that would lose data. Drizzle writes a rename as drop-and-add unless you pick "rename" at its prompt, and it changes column types in place. Typical fixes:
+   - Rename: `ALTER TABLE "t" RENAME COLUMN "old" TO "new";` instead of `DROP COLUMN` plus `ADD COLUMN`.
+   - New required column: add it with a default, or nullable, then backfill with `UPDATE`, then `SET NOT NULL`.
+   - Type change: `ALTER COLUMN ... SET DATA TYPE ... USING <conversion>`, or add a new column, copy, and drop the old one.
+   - Moving data to another table: `INSERT ... SELECT` before the drop (see `0009_central-files.sql`), and drop the old columns in a later migration once the release that reads them is gone (`0010_drop-receipt-columns.sql`).
+4. Put a `-- destructive: <where the data went>` comment directly above every statement that drops a table or column, changes a column type, truncates or deletes rows. `bun test` fails on any such statement without one.
+5. Keep the schema compatible with the previous release: during a rolling upgrade the old pods keep running against the new schema.
+6. Run `bun run db:check`. It builds one scratch database from the migrations and one straight from the schema in code, compares their columns, constraints, indexes and enums, and lists every difference; `bun test:e2e` runs it too. `bun test` checks the faster half: that the newest snapshot matches the schema, so no `db:generate` was forgotten.
+7. Run `bun run db:migrate` against a copy of real data before merging.
+
+Don't change the statements of a migration that is on `main`: databases that already applied it won't run it again (adding a comment is harmless). Add a new one instead. The migrator also skips a migration dated before the newest applied one, so `migrate` refuses to run if the journal has one (rebase onto `main` and regenerate instead of merging an older migration).
 
 ## Project structure
 
@@ -360,15 +375,15 @@ Pages are TanStack Router file routes in `src/client/routes/` (`routeTree.gen.ts
 
 ## Commands
 
-- `bun run dev` — apply Drizzle schema and run Vite + Elysia with watch/HMR.
+- `bun run dev` — apply the migrations in `drizzle/` and run Vite + Elysia with watch/HMR.
 - `bun run build` — build the Vite frontend SPA in `dist/client`.
 - `bun run build:server` — bundle the API server and migrate script with their dependencies into `dist/server` (used by the Docker image, which ships no `node_modules`).
 - `bun run start` — build the frontend and run one Elysia process that serves the static SPA and API.
 - `docker compose --env-file .env build app` — build the production image containing the frontend and API.
 - `docker compose --env-file .env up -d app` — run the built app image locally with the Compose PostgreSQL, Garage and Keycloak (development only; see below).
-- `bun run db:push` — apply the app and Better Auth/SSO schemas to PostgreSQL.
-- `bun run db:generate` — generate Drizzle migrations from app and auth schemas.
+- `bun run db:generate` — generate a Drizzle migration from the app and auth schemas, to review and edit by hand (see [Writing a migration](#writing-a-migration)).
 - `bun run db:migrate` — apply the migrations in `drizzle/` (the image runs the bundled copy with `bun server/db/migrate.js`).
+- `bun run db:check` — check that the migrations build exactly the schema in code, using two scratch databases on the `DATABASE_URL` server.
 - `bun run test` — run the unit tests, including React component tests (`*.test.tsx`) with Testing Library on a happy-dom DOM, preloaded from `src/client/test/` via `bunfig.toml`.
 - `bun run test:e2e` — build and start the production app image with an isolated PostgreSQL + Keycloak Compose stack, apply migrations, run the Playwright tests against the image, then tear the stack down. Three projects run:
   - `chromium` (`e2e/*.pw.ts`): browser tests of the UI, mostly happy paths, tagged `@owner`, `@admin` or `@member`.
