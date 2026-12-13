@@ -98,6 +98,12 @@ function verifiedSsoEmail(
   return normalizeEmail(input.providerUser.email);
 }
 
+/** Whether `providerId` is one of the operator-configured SSO providers. */
+function isSsoProvider(providerId: string): boolean {
+  return providerId === oidc?.providerId || providerId === saml?.providerId;
+}
+
+/** The email domain an SSO provider is limited to; none for OIDC without `OIDC_DOMAIN`. */
 function ssoDomain(providerId: string): string | undefined {
   if (providerId === oidc?.providerId) return oidc.domain;
   if (providerId === saml?.providerId) return saml.domain;
@@ -236,7 +242,10 @@ export const auth = betterAuth({
           ? [
               {
                 providerId: oidc.providerId,
-                domain: oidc.domain,
+                // The app starts SSO by provider ID, never by email domain.
+                // Better Auth parses an empty domain as none: it matches no
+                // email, so it neither selects this provider nor trusts it.
+                domain: oidc.domain ?? "",
                 oidcConfig: {
                   issuer: oidc.issuer,
                   discoveryEndpoint: `${(oidc.discoveryUrl ?? oidc.issuer).replace(/\/$/, "")}/.well-known/openid-configuration`,
@@ -292,7 +301,13 @@ export const auth = betterAuth({
           const email = verifiedSsoEmail(input);
           if (typeof email !== "string") return email;
           const domain = ssoDomain(input.providerId);
-          if (domain && email.split("@").at(-1) !== domain)
+          const emailDomain = email.split("@").at(-1);
+          // A provider without a domain (OIDC without `OIDC_DOMAIN`) still may
+          // not vouch for addresses another SSO provider is responsible for.
+          if (
+            (domain && emailDomain !== domain) ||
+            (!domain && isSsoEmail(email, authConfig))
+          )
             return reject(
               "EMAIL_DOMAIN_NOT_ALLOWED",
               "Sign in with an organization email address.",
@@ -307,6 +322,13 @@ export const auth = betterAuth({
             select: ["id", "emailVerified"],
           });
           if (!existingUser) return { action: "continue" };
+          // OIDC without a domain may present the email of a password account;
+          // joining it would skip that account's passkey step.
+          if (await hasPasskeys(email))
+            return reject(
+              "PASSKEY_ACCOUNT",
+              "This account signs in with its password and a passkey.",
+            );
           // Accounts are only ever created verified; never join one that isn't.
           if (!existingUser.emailVerified)
             return reject(
@@ -347,7 +369,7 @@ export const auth = betterAuth({
       },
       provisionUserOnEveryLogin: true,
       async provisionUser({ user, userInfo, provider }) {
-        if (!ssoDomain(provider.providerId) || !user.emailVerified) return;
+        if (!isSsoProvider(provider.providerId) || !user.emailVerified) return;
         await linkRosterEntries(user.id, user.email);
         await syncUserGroups(user, parseGroupsClaim(userInfo[GROUPS_FIELD]));
       },

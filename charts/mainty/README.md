@@ -15,7 +15,8 @@ connected before INTEGRATION_SECRET existed, set it to the current
 BETTER_AUTH_SECRET), the sign-in methods' secrets (OIDC_CLIENT_SECRET,
 GOOGLE_CLIENT_SECRET, SMTP_URL, ...), S3_ACCESS_KEY_ID, and
 S3_SECRET_ACCESS_KEY. See "Sign-in methods" in the repository README for
-every method's variables.
+every method's variables. OIDC needs OIDC_ISSUER, OIDC_CLIENT_ID and
+OIDC_CLIENT_SECRET; OIDC_DOMAIN is optional.
 
 The chart passes each secret variable to the server by name, grouped by topic
 under `secrets`:
@@ -64,6 +65,8 @@ env:
   BETTER_AUTH_URL: https://mainty.example.com
   OIDC_PROVIDER_ID: maintenance-oidc
   OIDC_ISSUER: https://auth.example.com/realms/maintenance
+  # Optional: limit sign-in to this email domain and make its addresses use
+  # OIDC. Leave it out to let the identity provider decide who may sign in.
   OIDC_DOMAIN: example.com
   OIDC_CLIENT_ID: maintenance-planner
   S3_ENDPOINT: https://s3.example.com

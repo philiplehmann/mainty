@@ -45,10 +45,21 @@ describe("readAuthConfig", () => {
     });
   });
 
+  test("reads OIDC without a domain", () => {
+    const { OIDC_DOMAIN: _, ...env } = oidcEnv;
+    expect(readAuthConfig(env).oidc).toMatchObject({
+      issuer: "https://id.example.com/realms/x",
+      domain: undefined,
+    });
+  });
+
   test("refuses a partly configured method, naming what's missing", () => {
     expect(() =>
       readAuthConfig({ ...oidcEnv, OIDC_CLIENT_SECRET: " " }),
     ).toThrow("OIDC sign-in needs OIDC_CLIENT_SECRET as well.");
+    expect(() => readAuthConfig({ OIDC_DOMAIN: "example.com" })).toThrow(
+      "OIDC_DOMAIN needs OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_ISSUER.",
+    );
     expect(() => readAuthConfig({ GOOGLE_CLIENT_ID: "id" })).toThrow(
       "Google sign-in needs GOOGLE_CLIENT_SECRET as well.",
     );
@@ -142,5 +153,13 @@ describe("isSsoEmail", () => {
     expect(isSsoEmail("a@saml.example", config)).toBe(true);
     expect(isSsoEmail("a@other.example", config)).toBe(false);
     expect(isSsoEmail("a@example.com", readAuthConfig({}))).toBe(false);
+  });
+
+  test("matches nothing for OIDC without a domain", () => {
+    const { OIDC_DOMAIN: _, ...env } = oidcEnv;
+    const config = readAuthConfig(env);
+    expect(isSsoEmail("a@example.com", config)).toBe(false);
+    expect(isSsoEmail("no-at-sign", config)).toBe(false);
+    expect(isSsoEmail("trailing@", config)).toBe(false);
   });
 });

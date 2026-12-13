@@ -10,7 +10,11 @@ interface OidcConfig {
   providerId: string;
   issuer: string;
   discoveryUrl: string | undefined;
-  domain: string;
+  /**
+   * When set, sign-in is limited to this email domain and its addresses must
+   * use OIDC. Unset: the identity provider decides who may sign in.
+   */
+  domain: string | undefined;
   clientId: string;
   clientSecret: string;
   /** The ID token or userinfo claim that lists the user's groups. */
@@ -53,7 +57,7 @@ export interface AuthConfig {
   smtp: SmtpConfig | null;
   /**
    * Email domains that may create an account with a password or a social
-   * login. Empty: any domain. OIDC and SAML have their own domain each.
+   * login. Empty: any domain. SAML has its own domain, and OIDC optionally.
    */
   allowedDomains: string[];
 }
@@ -93,8 +97,11 @@ export function readAuthConfig(env: Env): AuthConfig {
     "OIDC_CLIENT_ID",
     "OIDC_CLIENT_SECRET",
     "OIDC_ISSUER",
-    "OIDC_DOMAIN",
   ]);
+  if (!oidc && value(env, "OIDC_DOMAIN"))
+    throw new Error(
+      "OIDC_DOMAIN needs OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_ISSUER.",
+    );
   const saml = group(env, "SAML", [
     "SAML_DOMAIN",
     "SAML_ENTRY_POINT",
@@ -130,7 +137,7 @@ export function readAuthConfig(env: Env): AuthConfig {
       providerId: oidcProviderId,
       issuer: oidc.OIDC_ISSUER,
       discoveryUrl: value(env, "OIDC_DISCOVERY_URL"),
-      domain: oidc.OIDC_DOMAIN.toLowerCase(),
+      domain: value(env, "OIDC_DOMAIN")?.toLowerCase(),
       clientId: oidc.OIDC_CLIENT_ID,
       clientSecret: oidc.OIDC_CLIENT_SECRET,
       groupsClaim: value(env, "OIDC_GROUPS_CLAIM") ?? "groups",
@@ -184,11 +191,12 @@ export function isAllowedDomain(
 }
 
 /**
- * Whether `email` belongs to an OIDC or SAML domain. Those addresses sign in
+ * Whether `email` belongs to the SAML domain or the OIDC one (when set). Those addresses sign in
  * through their identity provider only, so its MFA and deprovisioning apply:
  * no password, no social login.
  */
 export function isSsoEmail(email: string, config: AuthConfig): boolean {
   const domain = email.split("@").at(-1)?.trim().toLowerCase();
+  if (!domain) return false;
   return domain === config.oidc?.domain || domain === config.saml?.domain;
 }

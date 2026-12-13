@@ -356,7 +356,7 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 		<p>You need to provide:</p>
 		<ul>
 			<li>A <strong>PostgreSQL</strong> database and <code>DATABASE_URL</code>.</li>
-			<li>At least one <strong>sign-in method</strong>: an OIDC identity provider (Keycloak, Entra ID, Google Workspace, …; redirect URI <code>${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}</code>, verified email in <code>OIDC_DOMAIN</code>), a SAML 2.0 identity provider, Google, Microsoft or GitHub, or email and password with an SMTP server. See <a href="https://github.com/philiplehmann/mainty#sign-in-methods">Sign-in methods</a> in the README.</li>
+			<li>At least one <strong>sign-in method</strong>: an OIDC identity provider (Keycloak, Entra ID, Google Workspace, …; redirect URI <code>${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}</code>, verified email, optionally limited to <code>OIDC_DOMAIN</code>), a SAML 2.0 identity provider, Google, Microsoft or GitHub, or email and password with an SMTP server. See <a href="https://github.com/philiplehmann/mainty#sign-in-methods">Sign-in methods</a> in the README.</li>
 			<li><strong>S3-compatible storage</strong> for receipts (optional; without it everything works except receipt upload, which answers 503).</li>
 		</ul>
 
@@ -372,7 +372,7 @@ docker compose --env-file .env up -d app</pre><button class="copy" type="button"
 				<tr><td data-label="Variable"><code>OIDC_PROVIDER_ID</code></td><td data-label="Purpose">Stable provider ID used in the callback URL</td></tr>
 				<tr><td data-label="Variable"><code>OIDC_ISSUER</code></td><td data-label="Purpose">Issuer URL; discovery at <code>/.well-known/openid-configuration</code></td></tr>
 				<tr><td data-label="Variable"><code>OIDC_DISCOVERY_URL</code></td><td data-label="Purpose">Optional override when the issuer isn't reachable from the app</td></tr>
-				<tr><td data-label="Variable"><code>OIDC_DOMAIN</code></td><td data-label="Purpose">Email domain accepted for sign-in</td></tr>
+				<tr><td data-label="Variable"><code>OIDC_DOMAIN</code></td><td data-label="Purpose">Optional: limit sign-in to this email domain and make its addresses use OIDC; unset, the identity provider decides who may sign in</td></tr>
 				<tr><td data-label="Variable"><code>OIDC_CLIENT_ID</code> / <code>OIDC_CLIENT_SECRET</code></td><td data-label="Purpose">OIDC client credentials</td></tr>
 				<tr><td data-label="Variable"><code>OIDC_GROUPS_CLAIM</code></td><td data-label="Purpose">Optional claim listing the user's groups, for mapping groups to owner and administrator roles (default <code>groups</code>)</td></tr>
 				<tr><td data-label="Variable"><code>SAML_DOMAIN</code>, <code>SAML_ENTRY_POINT</code>, <code>SAML_IDP_ENTITY_ID</code>, <code>SAML_IDP_CERT</code></td><td data-label="Purpose">SAML 2.0 sign-in (optional)</td></tr>
@@ -412,6 +412,8 @@ env:
   BETTER_AUTH_URL: https://mainty.example.com
   OIDC_PROVIDER_ID: maintenance-oidc
   OIDC_ISSUER: https://auth.example.com/realms/maintenance
+  # Optional: limit sign-in to this email domain and make its addresses use
+  # OIDC. Leave it out to let the identity provider decide who may sign in.
   OIDC_DOMAIN: example.com
   OIDC_CLIENT_ID: maintenance-planner
   S3_ENDPOINT: https://s3.example.com

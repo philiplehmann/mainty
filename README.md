@@ -52,7 +52,7 @@ Each method is turned on by its environment variables, and the sign-in page offe
 
 Whatever the method, an account must own its email. OIDC needs a verified email claim; SAML trusts the operator's identity provider for its domain; Google, Microsoft and GitHub must report the email as verified; and a password account only exists once its email link has been followed. A sign-in joins an existing account with the same email only if that account's email is verified too, so nobody can claim someone else's address ahead of them. Any such identity can sign in; what it can see depends on its organization memberships. A roster entry is linked to a user when its email exactly matches the verified email (normalized to lowercase), in every organization that lists that email: at sign-in, and again whenever the app loads the session, so people added after their last sign-in get access without signing in again. A user can be linked to at most one roster entry per organization. The linked user ID is assigned by the server; client state cannot set or change it.
 
-Addresses in `OIDC_DOMAIN` or `SAML_DOMAIN` sign in through that identity provider only, so its MFA and deprovisioning always apply: they can't sign up or sign in with a password, reset one, or use a social login.
+Addresses in `SAML_DOMAIN`, or in `OIDC_DOMAIN` when it is set, sign in through that identity provider only, so its MFA and deprovisioning always apply: they can't sign up or sign in with a password, reset one, or use a social login.
 
 Names come from the identity provider, or are chosen once at sign-up; users can't change them or their email in the app.
 
@@ -64,7 +64,7 @@ Configure the identity provider to use the redirect URI:
 ${BETTER_AUTH_URL}/api/auth/sso/callback/${OIDC_PROVIDER_ID}
 ```
 
-The provider must return a verified email claim in `OIDC_DOMAIN`.
+The provider must return a verified email claim. With `OIDC_DOMAIN` set, that email must be in the domain; without it, the identity provider decides who may sign in. An OIDC sign-in then joins an existing verified account with the same email, such as a password account, so the provider must only mark an email as verified when its user owns it. It still can't sign in addresses in `SAML_DOMAIN`, or accounts that use a password and a passkey.
 
 An account stays bound to the identity provider's subject (the OIDC `sub` or SAML NameID) it first signed in with. If another subject of the same provider later presents the same email address (a recycled mailbox, or a person deleted and recreated in the identity provider), sign-in is refused with `ACCOUNT_BOUND_TO_ANOTHER_IDENTITY`, so a reused address can't take over someone else's account. When the same person really did get a new subject, an operator removes the old binding in the database: `DELETE FROM account WHERE provider_id = '<provider ID>' AND user_id = (SELECT id FROM "user" WHERE email = '<address>');`. Their next sign-in binds the new subject.
 
@@ -102,7 +102,7 @@ Environment variables:
 | `BETTER_AUTH_URL` | Public application origin and auth callback base (required in production) |
 | `BETTER_AUTH_SECRET` | Random Better Auth secret (at least 32 characters) |
 | `OIDC_ISSUER` | OIDC: issuer URL with discovery at `/.well-known/openid-configuration` |
-| `OIDC_DOMAIN` | OIDC: email domain accepted for sign-in |
+| `OIDC_DOMAIN` | OIDC, optional: limit sign-in to this email domain and make its addresses use OIDC; unset, the identity provider decides who may sign in |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC: client credentials |
 | `OIDC_PROVIDER_ID` | OIDC, optional: stable provider ID used in the callback URL (default `maintenance-oidc`) |
 | `OIDC_DISCOVERY_URL` | OIDC, optional: discovery URL override when the issuer URL is not reachable from the app runtime |
