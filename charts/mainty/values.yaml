@@ -1,7 +1,7 @@
 replicaCount: 1
 image:
   repository: philiplehmann/mainty
-  tag: ""
+  tag: "@sha256:4f53502e9e7c4722a6f44938122412212a85ac26f3859a74545bbb24a769d708"
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 # Default Secret for every topic under `secrets`. Required unless the database,
