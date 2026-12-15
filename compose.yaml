@@ -12,7 +12,7 @@ services:
     volumes:
       - ./keycloak/maintenance-realm.json:/opt/keycloak/data/import/maintenance-realm.json:ro
   postgres:
-    image: postgres:19.0-alpine
+    image: postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     restart: unless-stopped
     environment:
       POSTGRES_DB: maintenance
@@ -47,7 +47,7 @@ services:
   # Catches the app's email (sign-up and password reset links); its web UI and
   # API list what was sent.
   mailpit:
-    image: axllent/mailpit:v1.35.0
+    image: axllent/mailpit:v1.35.0@sha256:e8e223dffcee725fc0e54371980e4c640a8994bcc38426a381f71988ef0749ec
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
