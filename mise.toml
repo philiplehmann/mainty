@@ -1,6 +1,6 @@
 [tools]
 bun = "1.4.5"
-hk = "2.16.0"
+hk = "2.17.0"
 
 [env]
 _.path = ["node_modules/.bin"]
