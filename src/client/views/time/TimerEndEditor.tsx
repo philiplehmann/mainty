@@ -87,11 +87,7 @@ export function TimerEndEditor({
           </form.AppField>
           <form.AppField name="time">
             {(field) => (
-              <field.TextField
-                label="End time"
-                type="time"
-                testId="timer-review-time"
-              />
+              <field.TimeField label="End time" testId="timer-review-time" />
             )}
           </form.AppField>
         </FormGrid>

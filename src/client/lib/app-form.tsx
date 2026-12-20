@@ -17,6 +17,7 @@ import {
   Input,
   Select,
   Textarea,
+  TimeInput,
 } from "../components/ui";
 import type { SchemaPick } from "./api";
 
@@ -115,6 +116,39 @@ function TextField({
         value={field.state.value}
         {...controlProps}
         onChange={(event) => field.handleChange(event.currentTarget.value)}
+        onBlur={onBlur}
+      />
+    </Field>
+  );
+}
+
+/** A time of day ("HH:MM") in the person's 24-hour or AM/PM format. */
+function TimeField({
+  label,
+  hint,
+  wide,
+  testId,
+  ...props
+}: LabelProps &
+  Omit<ComponentProps<typeof TimeInput>, "value" | "onValueChange" | "name">) {
+  const field = useFieldContext<string>();
+  const { error, errorId, controlProps, onBlur } = useVisibleError();
+  return (
+    <Field
+      label={label}
+      hint={hint}
+      wide={wide}
+      error={error}
+      errorId={errorId}
+      testId={testId}
+    >
+      <TimeInput
+        data-testid={testId && `${testId}-input`}
+        {...props}
+        name={field.name}
+        value={field.state.value}
+        {...controlProps}
+        onValueChange={(value) => field.handleChange(value)}
         onBlur={onBlur}
       />
     </Field>
@@ -291,7 +325,13 @@ const pendingSubmits = new WeakSet<object>();
 export const { useAppForm } = createFormHook({
   fieldContext,
   formContext,
-  fieldComponents: { TextField, TextareaField, SelectField, CheckboxField },
+  fieldComponents: {
+    TextField,
+    TimeField,
+    TextareaField,
+    SelectField,
+    CheckboxField,
+  },
   formComponents: { SubmitButton, FormErrors },
 });
 

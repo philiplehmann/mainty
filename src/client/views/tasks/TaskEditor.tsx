@@ -201,9 +201,7 @@ export function TaskEditor({
             {(field) => <field.TextField label="Schedule starts" type="date" />}
           </form.AppField>
           <form.AppField name="time">
-            {(field) => (
-              <field.TextField label="Due time (optional)" type="time" />
-            )}
+            {(field) => <field.TimeField label="Due time (optional)" />}
           </form.AppField>
           <Hint>
             With a due time, only people whose working hours include it are

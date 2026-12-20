@@ -135,21 +135,13 @@ export function EntryEditor({
           </form.AppField>
           <form.AppField name="startTime">
             {(field) => (
-              <field.TextField
-                label="Start"
-                type="time"
-                testId="time-entry-start"
-              />
+              <field.TimeField label="Start" testId="time-entry-start" />
             )}
           </form.AppField>
           {!running && (
             <form.AppField name="endTime">
               {(field) => (
-                <field.TextField
-                  label="End"
-                  type="time"
-                  testId="time-entry-end"
-                />
+                <field.TimeField label="End" testId="time-entry-end" />
               )}
             </form.AppField>
           )}

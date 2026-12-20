@@ -46,6 +46,7 @@ import {
   PeriodSwitcher,
   Radio,
   SectionHeading,
+  TimeInput,
 } from "./ui";
 
 /** The days a month calendar shows: whole weeks, Monday to Sunday. */
@@ -226,29 +227,29 @@ export function TimeRangeFields({
       {!allDay && (
         <>
           <Field label={startLabel}>
-            <Input
+            <TimeInput
               data-testid={`${testId}-start`}
-              type="time"
               required
+              validOnly
               value={startTime ?? ""}
-              onChange={(event) =>
+              onValueChange={(value) =>
                 onChange({
-                  startTime: event.currentTarget.value || null,
+                  startTime: value,
                   endTime,
                 })
               }
             />
           </Field>
           <Field label={endLabel}>
-            <Input
+            <TimeInput
               data-testid={`${testId}-end`}
-              type="time"
               required
+              validOnly
               value={endTime ?? ""}
-              onChange={(event) =>
+              onValueChange={(value) =>
                 onChange({
                   startTime,
-                  endTime: event.currentTarget.value || null,
+                  endTime: value,
                 })
               }
             />
