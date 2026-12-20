@@ -103,6 +103,7 @@ services:
       AUTH_ALLOWED_DOMAINS: ${AUTH_ALLOWED_DOMAINS:-}
       PLAYWRIGHT_TEST: ${PLAYWRIGHT_TEST:-0}
       EXCHANGE_RATES_URL: ${EXCHANGE_RATES_URL:-https://api.frankfurter.dev/v1}
+      OPENHOLIDAYS_URL: ${OPENHOLIDAYS_URL:-https://openholidaysapi.org}
       GRAVATAR_URL: ${GRAVATAR_URL:-https://gravatar.com/avatar}
       S3_ENDPOINT: ${APP_S3_ENDPOINT:-http://garage:3900}
       S3_REGION: ${S3_REGION:-garage}

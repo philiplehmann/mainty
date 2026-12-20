@@ -10,6 +10,7 @@ import {
   vacationDaysUsed,
   validateWindow,
 } from "../../shared/availability";
+import { withPublicHolidays } from "../../shared/holidays";
 import { canManageMember } from "../../shared/permissions";
 import {
   type Absence,
@@ -127,8 +128,11 @@ function confirmVacationLimit(
     (candidate) => candidate.id === absence.memberId,
   );
   if (!person || person.vacationDays === null) return true;
+  // Public holidays inside the absence don't count as holiday days.
+  const { team } = withPublicHolidays(state);
+  const current = { team, absences: state.absences };
   const draft = {
-    team: state.team,
+    team,
     absences: [
       ...state.absences.filter((candidate) => candidate.id !== absence.id),
       {
@@ -142,7 +146,7 @@ function confirmVacationLimit(
   const firstYear = Number(absence.startDate.slice(0, 4));
   const lastYear = Number(absence.endDate.slice(0, 4));
   for (let year = firstYear; year <= lastYear; year += 1) {
-    const before = vacationDaysUsed(state, person.id, year);
+    const before = vacationDaysUsed(current, person.id, year);
     const after = vacationDaysUsed(draft, person.id, year);
     if (after > person.vacationDays && after > before)
       return window.confirm(

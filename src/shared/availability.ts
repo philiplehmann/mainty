@@ -183,16 +183,43 @@ export function absentAt(
 
 const DEFAULT_DAY_MINUTES = 8 * 60;
 
-/** Length of a working day whose schedule has no hours ("All day"). */
+const withoutHolidays = new WeakMap<WorkSchedule, WorkSchedule>();
+
+/**
+ * The schedule the contract spreads the weekly hours over: public holidays
+ * are paid days off, so they still count as working days here.
+ */
+function contractSchedule(schedule: WorkSchedule): WorkSchedule {
+  if (!schedule.exceptions.some((exception) => exception.publicHoliday))
+    return schedule;
+  let contract = withoutHolidays.get(schedule);
+  if (!contract) {
+    contract = {
+      ...schedule,
+      exceptions: schedule.exceptions.filter(
+        (exception) => !exception.publicHoliday,
+      ),
+    };
+    withoutHolidays.set(schedule, contract);
+  }
+  return contract;
+}
+
+/**
+ * The contract's share of a working day: the weekly hours spread over the
+ * week's working days, public holidays included. Also the length of a
+ * working day whose schedule has no hours ("All day").
+ */
 export function contractDayMinutes(
   member: { schedule: WorkSchedule; weeklyHours: number | null },
   date: string,
 ): number {
   if (!member.weeklyHours) return DEFAULT_DAY_MINUTES;
+  const schedule = contractSchedule(member.schedule);
   const monday = getMondayISO(date);
   let workingDays = 0;
   for (let offset = 0; offset < 7; offset += 1)
-    if (workingWindowsOn(member.schedule, addDaysISO(monday, offset)).length)
+    if (workingWindowsOn(schedule, addDaysISO(monday, offset)).length)
       workingDays += 1;
   return workingDays
     ? (member.weeklyHours * 60) / workingDays

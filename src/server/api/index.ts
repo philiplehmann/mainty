@@ -11,6 +11,7 @@ import { calendar } from "./modules/calendar";
 import { expenses } from "./modules/expenses";
 import { files } from "./modules/files";
 import { finance } from "./modules/finance";
+import { holidays } from "./modules/holidays";
 import { integrations } from "./modules/integrations";
 import { notifications } from "./modules/notifications";
 import { organizations } from "./modules/organizations";
@@ -114,6 +115,7 @@ export const app = new Elysia()
   .use(state)
   .use(team)
   .use(absences)
+  .use(holidays)
   .use(calendar)
   .use(time)
   .use(projects)

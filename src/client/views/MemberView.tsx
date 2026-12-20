@@ -8,6 +8,7 @@ import {
 } from "../../shared/availability";
 import { isEmail } from "../../shared/email";
 import type { Feature } from "../../shared/features";
+import { publicHolidaysOf } from "../../shared/holidays";
 import { canManageMember } from "../../shared/permissions";
 import type { MaintenanceState } from "../../shared/types";
 import { AbsenceEditor, AbsenceList } from "../components/absences";
@@ -224,6 +225,7 @@ interface DetailsFormValues {
   email: string;
   weeklyHours: string;
   vacationDays: string;
+  holidayCalendarId: string;
   active: boolean;
 }
 
@@ -241,6 +243,7 @@ function memberFromForm(person: Member, values: DetailsFormValues): Member {
     active: person.role === "owner" || values.active,
     weeklyHours: optionalNumber(values.weeklyHours),
     vacationDays: optionalNumber(values.vacationDays),
+    holidayCalendarId: values.holidayCalendarId || null,
   };
 }
 
@@ -256,7 +259,7 @@ function DetailsPanel({ person }: { person: Member }) {
       }
     >
       <DetailsForm
-        key={`${person.name}|${person.email}|${person.active}|${person.weeklyHours}|${person.vacationDays}`}
+        key={`${person.name}|${person.email}|${person.active}|${person.weeklyHours}|${person.vacationDays}|${person.holidayCalendarId}`}
         person={person}
       />
     </Panel>
@@ -264,7 +267,7 @@ function DetailsPanel({ person }: { person: Member }) {
 }
 
 function DetailsForm({ person }: { person: Member }) {
-  const { state, viewer, saving, save } = useOrg();
+  const { org, state, viewer, saving, save } = useOrg();
   const readOnly = !viewer.isAdmin;
   const isOwner = person.role === "owner";
   const emailLocked = person.accountLinked && !isOwner;
@@ -276,6 +279,7 @@ function DetailsForm({ person }: { person: Member }) {
       email: person.email ?? "",
       weeklyHours: person.weeklyHours?.toString() ?? "",
       vacationDays: person.vacationDays?.toString() ?? "",
+      holidayCalendarId: person.holidayCalendarId ?? "",
       active: person.active,
     } as DetailsFormValues,
     validators: {
@@ -359,6 +363,40 @@ function DetailsForm({ person }: { person: Member }) {
               step={0.5}
               disabled={readOnly}
             />
+          )}
+        </form.AppField>
+        <form.AppField name="holidayCalendarId">
+          {(field) => (
+            <field.SelectField
+              label="Public holidays"
+              testId="member-details-holidays"
+              hint={
+                viewer.isAdmin && !state.holidayCalendars.length ? (
+                  <>
+                    Add a region under{" "}
+                    <Link
+                      to="/o/$slug/holidays"
+                      params={{ slug: org }}
+                      className="underline"
+                    >
+                      Public holidays
+                    </Link>{" "}
+                    first.
+                  </>
+                ) : (
+                  "Days off on the public holidays of this region."
+                )
+              }
+              disabled={readOnly}
+              wide
+            >
+              <option value="">None</option>
+              {state.holidayCalendars.map((calendar) => (
+                <option key={calendar.id} value={calendar.id}>
+                  {calendar.name}
+                </option>
+              ))}
+            </field.SelectField>
           )}
         </form.AppField>
         <form.AppField name="active">
@@ -456,6 +494,7 @@ function SchedulePanel({ person }: { person: Member }) {
           absences={state.absences.filter(
             (absence) => absence.memberId === person.id && isEffective(absence),
           )}
+          holidays={publicHolidaysOf(state, person.id)}
           today={today}
           saving={saving}
           onCancel={() => setEditing(false)}

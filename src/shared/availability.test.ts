@@ -363,6 +363,7 @@ describe("vacationDaysUsed", () => {
         schedule: weeklySchedule([0, 1]),
         weeklyHours: 16,
         vacationDays: 10,
+        holidayCalendarId: null,
       },
     ];
     const absences = [

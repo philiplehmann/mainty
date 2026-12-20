@@ -16,9 +16,11 @@ import {
   getWeekdayIndex,
 } from "../../shared/dates";
 import { isoDatePattern } from "../../shared/formats";
+import { scheduleWithHolidays } from "../../shared/holidays";
 import type {
   Absence,
   MaintenanceState,
+  PublicHoliday,
   Weekday,
   WorkException,
   WorkRule,
@@ -357,14 +359,18 @@ function RuleFields({
 function ScheduleCalendar({
   schedule,
   absences,
+  holidays,
   today,
   onChange,
 }: {
   schedule: WorkSchedule;
   absences: Absence[];
+  holidays: Map<string, PublicHoliday>;
   today: string;
   onChange: (date: string, exception: WorkException | null) => void;
 }) {
+  // Public holidays are days off unless the calendar says otherwise.
+  const effective = scheduleWithHolidays(schedule, holidays.keys());
   const [month, setMonth] = useState(`${today.slice(0, 7)}-01`);
   const [selected, setSelected] = useState<string | null>(null);
   const days = monthGrid(month);
@@ -376,9 +382,11 @@ function ScheduleCalendar({
     ? exceptionOn(schedule, selected)
     : undefined;
   const selectedAbsence = selected ? absenceFor(selected) : undefined;
-  const patternWindows = selected
-    ? workingWindowsOn({ ...schedule, exceptions: [] }, selected)
-    : [];
+  const selectedHoliday = selected ? holidays.get(selected) : undefined;
+  const patternWindows =
+    selected && !selectedHoliday
+      ? workingWindowsOn({ ...schedule, exceptions: [] }, selected)
+      : [];
   const selectedMode = selectedException
     ? selectedException.working
       ? "working"
@@ -402,20 +410,25 @@ function ScheduleCalendar({
       <CalendarGrid>
         {days.map((date) => {
           const absence = absenceFor(date);
-          const windows = workingWindowsOn(schedule, date);
+          const windows = workingWindowsOn(effective, date);
           const changed = Boolean(exceptionOn(schedule, date));
+          const holiday = changed ? undefined : holidays.get(date);
           const status = absence
             ? [absenceTypeLabel(absence.type), absenceHours(absence)]
                 .filter(Boolean)
                 .join(" ")
-            : windows.length
-              ? windows.map(formatWindow).join(", ")
-              : "Off";
+            : holiday
+              ? holiday.name
+              : windows.length
+                ? windows.map(formatWindow).join(", ")
+                : "Off";
           const tone = absence
             ? "border-amber-200 bg-amber-50 text-amber-800"
-            : windows.length
-              ? "border-emerald-100 bg-emerald-50/60 text-emerald-800"
-              : "border-stone-100 bg-stone-50 text-stone-400";
+            : holiday
+              ? "border-violet-200 bg-violet-50 text-violet-800"
+              : windows.length
+                ? "border-emerald-100 bg-emerald-50/60 text-emerald-800"
+                : "border-stone-100 bg-stone-50 text-stone-400";
           return (
             <button
               key={date}
@@ -451,6 +464,12 @@ function ScheduleCalendar({
               . Absences always take precedence over the working schedule.
             </Notice>
           )}
+          {selectedHoliday && !selectedException && (
+            <Notice testId="schedule-day-holiday">
+              Public holiday · {selectedHoliday.name}. Choose Working to work
+              anyway.
+            </Notice>
+          )}
           <div className="flex flex-wrap gap-4">
             <Radio
               name="calendar-day-mode"
@@ -458,9 +477,11 @@ function ScheduleCalendar({
               checked={selectedMode === "pattern"}
               onChange={() => onChange(selected, null)}
               label={`Follow pattern (${
-                patternWindows.length
-                  ? patternWindows.map(formatWindow).join(", ")
-                  : "off"
+                selectedHoliday
+                  ? `off, ${selectedHoliday.name}`
+                  : patternWindows.length
+                    ? patternWindows.map(formatWindow).join(", ")
+                    : "off"
               })`}
             />
             <Radio
@@ -511,6 +532,7 @@ function ScheduleCalendar({
 export function ScheduleEditor({
   person,
   absences,
+  holidays = new Map(),
   today,
   saving,
   onCancel,
@@ -518,6 +540,8 @@ export function ScheduleEditor({
 }: {
   person: MaintenanceState["team"][number];
   absences: Absence[];
+  /** The person's public holidays by date; days off unless the calendar says otherwise. */
+  holidays?: Map<string, PublicHoliday>;
   today: string;
   saving: boolean;
   onCancel: () => void;
@@ -611,6 +635,7 @@ export function ScheduleEditor({
             <ScheduleCalendar
               schedule={draft}
               absences={absences}
+              holidays={holidays}
               today={today}
               onChange={(date, exception) =>
                 field.handleChange((current) =>

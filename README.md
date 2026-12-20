@@ -123,6 +123,7 @@ Environment variables:
 | `JIRA_ALLOWED_HOSTS` | Optional comma-separated Jira hosts besides `*.atlassian.net` |
 | `METRICS_PORT` | Optional: port of a separate listener serving Prometheus metrics at `/metrics` (default: off) |
 | `SHUTDOWN_DELAY_MS` | Optional: how long a stopping process keeps serving while `/ready` answers 503 (default `5000` in production, `0` otherwise) |
+| `OPENHOLIDAYS_URL` | Optional: the [OpenHolidays API](https://www.openholidaysapi.org) for importing public holidays (default `https://openholidaysapi.org`); `off` leaves only the built-in source |
 | `OIDC_GROUPS_CLAIM` | OIDC, optional: ID token or userinfo claim that lists the user's groups (default `groups`); see [Roles from identity provider groups](#roles-from-identity-provider-groups) |
 
 ## Authorization
@@ -200,6 +201,18 @@ Absences have a reason (holiday, sick, accident, military/civil service, trainin
 
 Tasks can have an optional due time. A member can take an occurrence when they are active, not absent, and working that day – and, for timed tasks, working at that time. A planned owner who is unavailable keeps the rotation slot; the next available roster member covers only that occurrence, and the plan shows why (for example “Covering for Ada · Sick”). Explicit assignments outside someone's working hours remain visible with a warning. When nobody is available, the occurrence is shown as uncovered.
 
+## Public holidays
+
+Public holidays differ by region, so they are kept per **region** (a holiday calendar), and each member takes the days off of one region, chosen on their page or when editing the region. For example, a team in Switzerland uses the holidays of Aarau and a team in Poland those of Katowice. Administrators manage regions under *People → Public holidays*:
+
+- **Source**: a region can import its holidays from one of two public sources, or be kept entirely by hand.
+  - [date-holidays](https://github.com/commenthol/date-holidays) (built in, works offline; data CC BY-SA 4.0): about 200 countries with their states, cantons and provinces, e.g. Switzerland › Aargau. It also lists bank holidays, school holidays and observances, which are not ticked by default.
+  - [OpenHolidays API](https://www.openholidaysapi.org) (online, no key; data ODbL): mostly European countries, down to districts and municipalities where holidays differ, e.g. Aargau › Aarau › Aarau. The server fetches it (only the country, region and year are sent) and caches each answer for a day; set `OPENHOLIDAYS_URL` to another instance, or to `off`.
+- **Days**: holidays are saved per calendar year. For a year with nothing saved yet, the source's public holidays come ticked; untick the ones that don't apply (in Aargau, for example, Berchtoldstag or the Catholic holidays only apply in some districts) and add days of your own, like a local holiday or a company day off. Each date holds one holiday. Years are saved separately, so next year's import doesn't change this year.
+- **Effect**: a public holiday is a day off for the region's members, as if it were a calendar change in their working schedule: they aren't assigned tasks, a holiday absence over it doesn't use up holiday days, and it is paid: the day's share of the weekly contract hours is dropped from the overtime target instead of being spread over the other days. A calendar change in the member's own schedule on that date wins, so someone can still be scheduled to work on a public holiday. Holidays show in the schedule calendar.
+
+Everyone reads the regions with the plan (`holidayCalendars` in `GET /api/orgs/:org/state`; state saves ignore them, and a member's `holidayCalendarId` left out keeps its value). Administrators change them with `POST /api/orgs/:org/holidays` and `PUT`/`DELETE /api/orgs/:org/holidays/:calendarId` (`{ name, source, memberIds }`; `memberIds`, when given, is exactly who uses the region, moving them from other regions) and `PUT /api/orgs/:org/holidays/:calendarId/years/:year` (`{ holidays: [{ date, name, custom }] }`, replacing that year), and browse the sources with `GET /api/orgs/:org/holidays/sources`, `/countries?provider=`, `/regions?provider=&country=` and `/suggestions?provider=&country=&region=&year=`. Every change bumps the plan revision and is recorded in the audit log; deleting a region leaves its members without public holidays.
+
 ## Absences and approvals
 
 Absences a team member records are **requests**: they start as *pending* and an administrator approves or rejects them (`POST /api/orgs/:org/absences/:id/review`). Absences an administrator records are approved right away. Changing the dates, hours or reason of an approved or rejected request sends it back to pending; editing only the note keeps the decision. Pending and approved absences reassign tasks, count toward holiday entitlement and appear in calendar feeds (pending ones marked as such); rejected absences are kept for the record but have no effect. Approval fields are always set by the server, never taken from submitted state.
@@ -243,6 +256,37 @@ Changes made by syncs and webhooks appear in the audit log as made by GitHub or 
 End-to-end tests run a fake GitHub and Jira (`e2e/tracker-mock.ts`, the `tracker-mock` service in `compose.test.yaml`); with `PLAYWRIGHT_TEST=1`, `TRACKER_API_OVERRIDE` sends every tracker call there.
 
 Overtime is measured against the contract: the member's weekly hours are spread over the working days of each week in their schedule, and absences count as worked for the share of the day they cover (a half-day holiday halves that day's target). Balances run from the first tracked day of the year through yesterday, per month and per year. Without weekly hours, only worked time is shown.
+
+### Work-hour reports
+
+*Work hours* (`/o/:org/work-hours`) shows a period of up to a year: hours per day against each day's target, the running overtime balance, hours per project, rule checks and the day-by-day record. Administrators can pick one person or everyone (then also hours per person). Team members only see their own. The same data comes from the API, as JSON for the charts or as a file:
+
+```
+GET /api/orgs/:org/time/report?format=json|pdf|xlsx|csv|ics|hr-xml&from=YYYY-MM-DD&to=YYYY-MM-DD[&memberId=…][&rules=ch-arg|de-arbzg|none][&today=YYYY-MM-DD]
+```
+
+There is no single international standard for work-hour reports, so the reports follow what working-time law asks records to show and use open formats for the files:
+
+- **Contents.** Swiss law (Art. 46 ArG with Art. 73 ArGV 1) asks for the daily and weekly time actually worked, including overtime, its start and end, and breaks of 30 minutes or more. Records must be kept for at least five years. German law (§ 16 ArbZG as read by the Federal Labour Court, BAG 1 ABR 22/21 of 13 Sept 2022, and § 17 MiLoG) asks for the start, end and duration of each day's work, kept for at least two years. Each day therefore lists its start, end, breaks (gaps of at least 15 minutes between entries; shorter interruptions are not breaks under either law), time worked, target, balance and absences, with a total for each ISO 8601 week.
+- **Rule checks.** `rules` picks the law (default Switzerland):
+
+  | | Breaks | Daily rest | Per day | Per week |
+  | --- | --- | --- | --- | --- |
+  | `ch-arg` | 15 min above 5½ h, 30 min above 7 h, 60 min above 9 h (Art. 15 ArG) | 11 h (Art. 15a ArG) | Within 14 h including breaks (Art. 10 ArG) | 45 h (Art. 9 ArG) |
+  | `de-arbzg` | 30 min above 6 h, 45 min above 9 h (§ 4 ArbZG) | 11 h (§ 5 ArbZG) | 10 h (§ 3 ArbZG) | 60 h (§ 3 ArbZG) |
+
+  A shift that runs past midnight is checked as one shift. The weekly limit counts the whole week, also where the period cuts it. The 45-hour Swiss limit applies to industry, office, technical and large retail staff (other staff: 50 h). The checks flag records for review and are not legal advice.
+- **Target.** Targets are the contract targets from [overtime](#time-tracking). Days after `today` (the browser's date) have no target yet, so the balance runs up to today. Running timers are left out.
+
+| Format | Standard | Contents |
+| --- | --- | --- |
+| `pdf` | PDF 1.4, A4 landscape | A working time record per person: the daily table with weekly totals, totals, hours per project, the rule checks with their legal references, the retention period and signature lines for employee and employer |
+| `xlsx` | Office Open XML | *Summary* (totals per person as `SUMIFS` formulas over the daily sheet), *Daily*, *Weekly* and *Entries* sheets with real dates and decimal hours |
+| `csv` | RFC 4180, UTF-8 with BOM | One row per time entry with ISO 8601 date and duration (`PT7H30M`), project, client, task, issue and stable IDs |
+| `ics` | iCalendar (RFC 5545) | Each entry as an event in floating local time, as it was recorded |
+| `hr-xml` | HR Open Standards (HR-XML 3) `TimeCard` | Per person: the reported period and an item per entry with start, end, duration and the project as cost allocation. A single person gives an `.xml`, several a ZIP with one time card each |
+
+The files are written without third-party libraries, with the same writers as the expense reports (`src/server/reports/work-hours.ts`). The calculations live in `src/shared/work-hours.ts`.
 
 ## Expenses
 
@@ -293,7 +337,7 @@ All formats are written without third-party libraries (`src/server/reports/`). T
 
 ## Audit log
 
-Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, logos and photos, time entries, projects and project tasks, GitHub and Jira connections, expenses, bank details, finance settings and expense currencies. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
+Every change is recorded with who made it and when, in the same transaction as the change: plan saves (members and their region, schedules, groups, tasks, teams, absences, task completion and reassignment, with field-level before/after values), roles, ownership, account links, organization renames and web-address changes, public holiday regions and their days, logos and photos, time entries, projects and project tasks, GitHub and Jira connections, expenses, bank details, finance settings and expense currencies. Administrators read it on the *Audit log* page (`GET /api/orgs/:org/audit`). Entries are never edited or deleted, except together with their organization.
 
 ### Data integrity
 
@@ -306,6 +350,7 @@ The database enforces the same rules as the app, so invalid data cannot be writt
 - Every uploaded file has one row in `files`; logos, photos and receipts link to it (`organizations.logo_file_id`, `team_members.avatar_file_id`, `expenses.receipt_file_id`), and each storage key belongs to exactly one row.
 - `integrations` holds at most one GitHub and one Jira connection per organization.
 - `projects` and `project_tasks` belong to an organization; a time entry's task requires its project, and the API checks that both belong to the entry's organization and that the task belongs to the project. Project names are unique per organization (case-insensitive) and an issue is linked to at most one task per project.
+- `holiday_calendars` belong to an organization and hold their source all or nothing; `public_holidays` holds at most one holiday per calendar and date. A member's `holiday_calendar_id` is cleared when the calendar is deleted, and the API checks that it names a calendar of the same organization.
 - Working schedules live in `work_rules` and `work_exceptions`; occurrence records are keyed by task and date with a cascading foreign key to the task.
 - Check constraints cover trimmed, length-limited text, lowercase valid emails, weekday sets, repeat intervals, date ranges, time windows, and that grouped tasks carry no policy of their own while standalone tasks carry a complete one. Duplicate weekdays inside an array, and "a roster has at least one person", are enforced by the API only, since Postgres check constraints cannot express them.
 
@@ -407,11 +452,11 @@ Pages are TanStack Router file routes in `src/client/routes/` (`routeTree.gen.ts
 - `hk check --all` — run Biome, type-check, unit tests, and Knip across the repo.
 - `bun run typecheck` — type-check the project.
 
-The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, calendar, time, projects, integrations, webhooks, expenses, finance, files, audit) has:
+The API follows Elysia's feature-module layout in `src/server/api/`. `index.ts` composes the app. Each `modules/<topic>/` folder (session, organizations, state, team, absences, holidays, calendar, time, projects, integrations, webhooks, expenses, finance, files, audit) has:
 - `index.ts`, the controller: routes, with the request schemas from `src/shared/api/`.
 - `service.ts`, the business logic.
 
-Tracker clients, sync and worklogs live in `src/server/integrations/`. `plugins/access.ts` provides the `signedIn` and `org` macros. They resolve the user or org viewer, enforce roles, and reject cross-origin changes.
+Tracker clients, sync and worklogs live in `src/server/integrations/`, and the public holiday sources in `src/server/holiday-sources.ts`. `plugins/access.ts` provides the `signedIn` and `org` macros. They resolve the user or org viewer, enforce roles, and reject cross-origin changes.
 
 ### API contract
 

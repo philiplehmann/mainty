@@ -89,9 +89,25 @@ export async function saveSubmittedState(
   incoming: MaintenanceState,
   viewer: Viewer,
 ): Promise<ChangeResult> {
+  const current = await loadState(orgId);
+  // Calendars change through their own endpoints; a member left without a
+  // calendar field (an older client) keeps theirs.
+  incoming = {
+    ...incoming,
+    holidayCalendars: current.holidayCalendars,
+    team: incoming.team.map((member) =>
+      member.holidayCalendarId === undefined
+        ? {
+            ...member,
+            holidayCalendarId:
+              current.team.find((old) => old.id === member.id)
+                ?.holidayCalendarId ?? null,
+          }
+        : member,
+    ),
+  };
   // Trimmed first, so a stray space doesn't count as a change below.
   incoming = trimState(incoming);
-  const current = await loadState(orgId);
   // The role checks below compare against `current`. Requiring the submission to
   // be based on that same revision means saveState's row lock refuses the write
   // if anything was committed after it, so a stale snapshot can never be saved

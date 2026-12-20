@@ -22,6 +22,12 @@ export interface WorkException {
   working: boolean;
   startTime: string | null;
   endTime: string | null;
+  /**
+   * Marks a day off added for a public holiday (see `withPublicHolidays`).
+   * Such days are paid: they lower the week's contract hours instead of
+   * spreading them over the other days. Never stored.
+   */
+  publicHoliday?: true;
 }
 
 export interface WorkSchedule {
@@ -87,6 +93,8 @@ interface TeamMember {
   weeklyHours: number | null;
   /** Holiday entitlement per calendar year, in working days. */
   vacationDays: number | null;
+  /** The public holiday calendar (region) whose holidays are days off; null for none. */
+  holidayCalendarId: string | null;
 }
 
 type TeamMemberDraft = Omit<
@@ -209,6 +217,43 @@ export interface MaintenanceState {
   teams: Team[];
   absences: Absence[];
   occurrences: Record<string, OccurrenceRecord>;
+  /**
+   * Public holidays by region. Read-only in the plan: they change through
+   * the `/holidays` endpoints, and state saves ignore them.
+   */
+  holidayCalendars: HolidayCalendar[];
+}
+
+/** Where public holidays can be imported from; see `src/server/holiday-sources.ts`. */
+export const holidayProviderValues = ["date-holidays", "openholidays"] as const;
+
+export type HolidayProvider = (typeof holidayProviderValues)[number];
+
+/** The region a calendar imports its holidays from. */
+export interface HolidaySource {
+  provider: HolidayProvider;
+  /** ISO 3166-1 alpha-2, e.g. "CH". */
+  country: string;
+  /** The provider's code for a state, canton or municipality (e.g. "AG", "CH-AG-AA"); null for the whole country. */
+  region: string | null;
+}
+
+/** A day off for everyone assigned to the calendar. */
+export interface PublicHoliday {
+  date: string;
+  name: string;
+  /** Added by hand rather than taken from the source. */
+  custom: boolean;
+}
+
+/** A region's public holidays, e.g. "Aarau" or "Katowice". */
+export interface HolidayCalendar {
+  id: string;
+  name: string;
+  /** Null for a calendar kept entirely by hand. */
+  source: HolidaySource | null;
+  /** Sorted by date, at most one per date. */
+  holidays: PublicHoliday[];
 }
 
 export interface PlannedOccurrence {

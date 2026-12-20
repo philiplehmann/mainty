@@ -14,6 +14,7 @@ import {
   type Actor,
   type AssignmentPolicy,
   absenceStatusValues,
+  type HolidayCalendar,
   type MaintenanceState,
   type OccurrenceRecord,
   type Weekday,
@@ -27,8 +28,10 @@ import { db, type Executor } from "./connection";
 import {
   absences,
   expenses,
+  holidayCalendars,
   occurrenceRecords,
   organizations,
+  publicHolidays,
   taskGroupMembers,
   taskGroups,
   taskPolicyMembers,
@@ -162,6 +165,42 @@ export async function loadState(
     .from(workExceptions)
     .where(inArray(workExceptions.memberId, orgMemberIds))
     .orderBy(workExceptions.memberId, workExceptions.date);
+  const calendarRows = await executor
+    .select()
+    .from(holidayCalendars)
+    .where(eq(holidayCalendars.organizationId, orgId))
+    .orderBy(holidayCalendars.name);
+  const holidayRows = await executor
+    .select()
+    .from(publicHolidays)
+    .where(
+      inArray(
+        publicHolidays.calendarId,
+        executor
+          .select({ id: holidayCalendars.id })
+          .from(holidayCalendars)
+          .where(eq(holidayCalendars.organizationId, orgId)),
+      ),
+    )
+    .orderBy(publicHolidays.calendarId, publicHolidays.date);
+  const calendars: HolidayCalendar[] = calendarRows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    source:
+      row.provider && row.country
+        ? { provider: row.provider, country: row.country, region: row.region }
+        : null,
+    holidays: [],
+  }));
+  const calendarById = new Map(
+    calendars.map((calendar) => [calendar.id, calendar]),
+  );
+  for (const row of holidayRows)
+    calendarById.get(row.calendarId)?.holidays.push({
+      date: row.date,
+      name: row.name,
+      custom: row.custom,
+    });
 
   const schedules = new Map<string, WorkSchedule>();
   const scheduleFor = (memberId: string) => {
@@ -216,6 +255,7 @@ export async function loadState(
       schedule: schedules.get(row.id) ?? { rules: [], exceptions: [] },
       weeklyHours: row.weeklyHours,
       vacationDays: row.vacationDays,
+      holidayCalendarId: row.holidayCalendarId,
     })),
     groups: groupRows.map((row) => ({
       id: row.id,
@@ -266,6 +306,7 @@ export async function loadState(
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
     })),
     occurrences,
+    holidayCalendars: calendars,
   };
 }
 
@@ -647,6 +688,18 @@ export async function saveState(
     const occurrenceProblem = newOccurrenceError(current, incoming);
     if (occurrenceProblem) throw new Error(occurrenceProblem);
     await assertIdsBelongTo(tx, orgId, incoming);
+    // Calendars belong to the organization; the stored list is the truth.
+    const calendarIds = new Set(
+      current.holidayCalendars.map((calendar) => calendar.id),
+    );
+    for (const person of incoming.team)
+      if (
+        person.holidayCalendarId &&
+        !calendarIds.has(person.holidayCalendarId)
+      )
+        throw new Error(
+          `Team member “${person.name}” uses a public holiday calendar that doesn't exist.`,
+        );
 
     for (const [index, person] of incoming.team.entries()) {
       const previousIndex = current.team.findIndex(
@@ -675,6 +728,7 @@ export async function saveState(
             sortOrder: index,
             weeklyHours: person.weeklyHours,
             vacationDays: person.vacationDays,
+            holidayCalendarId: person.holidayCalendarId,
           })
           .onConflictDoUpdate({
             target: teamMembers.id,
@@ -687,6 +741,7 @@ export async function saveState(
               sortOrder: index,
               weeklyHours: person.weeklyHours,
               vacationDays: person.vacationDays,
+              holidayCalendarId: person.holidayCalendarId,
             },
             setWhere: eq(teamMembers.organizationId, orgId),
           });

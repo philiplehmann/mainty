@@ -25,6 +25,7 @@ function makeState(): MaintenanceState {
         schedule: weeklySchedule(),
         weeklyHours: 40,
         vacationDays: 25,
+        holidayCalendarId: null,
       },
     ],
     groups: [],
@@ -49,6 +50,7 @@ function makeState(): MaintenanceState {
     teams: [],
     absences: [],
     occurrences: {},
+    holidayCalendars: [],
   };
 }
 

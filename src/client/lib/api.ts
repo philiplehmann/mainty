@@ -24,6 +24,16 @@ import type {
   SavedPaymentDetailsResponse,
 } from "../../shared/api/finance";
 import type {
+  HolidayCalendarCreatedResponse,
+  HolidayCalendarInput,
+  HolidayCountriesResponse,
+  HolidayRegionsResponse,
+  HolidaySourcesResponse,
+  HolidaySuggestionsQuery,
+  HolidaySuggestionsResponse,
+  HolidayYearInput,
+} from "../../shared/api/holidays";
+import type {
   IntegrationConnect,
   IntegrationResponse,
   IntegrationsResponse,
@@ -60,6 +70,8 @@ import type {
   TimerStart,
   TimerStop,
   TimerStopResponse,
+  WorkHoursReportResponse,
+  WorkReportQuery,
 } from "../../shared/api/time";
 import type { CurrencySettings } from "../../shared/currency";
 import type { FeatureOverrides, FeatureSettings } from "../../shared/features";
@@ -67,6 +79,7 @@ import type { MemberSummary } from "../../shared/member-summary";
 import type { TimeReport } from "../../shared/timesheet";
 import type {
   FinanceSettings,
+  HolidayProvider,
   IssueProvider,
   MaintenanceState,
   NotificationFeed,
@@ -152,10 +165,12 @@ export function putMaintenanceState(
   org: string,
   state: MaintenanceState,
 ): Promise<ChangeResponse> {
+  // Holiday calendars change through their own endpoints; saves ignore them.
+  const { holidayCalendars: _, ...plan } = state;
   return sendChange(
     orgPath(org, "/state"),
     "PUT",
-    state,
+    plan,
     (m) => m.StateModel.state,
   );
 }
@@ -338,6 +353,44 @@ export function fetchTime(org: string, query: TimeQuery): Promise<TimeReport> {
   if (query.month) params.set("month", query.month);
   if (query.today) params.set("today", query.today);
   return request(orgPath(org, `/time?${params}`));
+}
+
+function workReportUrl(org: string, query: WorkReportQuery) {
+  const params = new URLSearchParams(
+    Object.entries(query).filter((entry): entry is [string, string] =>
+      Boolean(entry[1]),
+    ),
+  );
+  return orgPath(org, `/time/report?${params}`);
+}
+
+/** The work-hour report the charts and tables are drawn from. */
+export function fetchWorkHours(
+  org: string,
+  query: Omit<WorkReportQuery, "format">,
+): Promise<WorkHoursReportResponse> {
+  return request(workReportUrl(org, { ...query, format: "json" }));
+}
+
+/** Downloads a work-hour report as a file and its suggested name. */
+export async function downloadWorkHours(
+  org: string,
+  query: WorkReportQuery,
+): Promise<{ blob: Blob; name: string }> {
+  const response = await fetch(apiUrl(workReportUrl(org, query)), {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = (await response
+      .json()
+      .catch(() => null)) as Partial<ErrorResponse> | null;
+    throw new Error(body?.error ?? `Request failed (${response.status}).`);
+  }
+  const name =
+    /filename="([^"]+)"/.exec(
+      response.headers.get("Content-Disposition") ?? "",
+    )?.[1] ?? `work-hours-${query.from}-to-${query.to}.${query.format}`;
+  return { blob: await response.blob(), name };
 }
 
 export function saveTimeEntry(
@@ -876,5 +929,95 @@ export function syncProject(
   return jsonRequest(
     orgPath(org, `/projects/${encodeURIComponent(projectId)}/sync`),
     "POST",
+  );
+}
+
+export function fetchHolidaySources(
+  org: string,
+): Promise<HolidaySourcesResponse> {
+  return request(orgPath(org, "/holidays/sources"));
+}
+
+export function fetchHolidayCountries(
+  org: string,
+  provider: HolidayProvider,
+): Promise<HolidayCountriesResponse> {
+  return request(
+    orgPath(org, `/holidays/countries?${new URLSearchParams({ provider })}`),
+  );
+}
+
+export function fetchHolidayRegions(
+  org: string,
+  provider: HolidayProvider,
+  country: string,
+): Promise<HolidayRegionsResponse> {
+  return request(
+    orgPath(
+      org,
+      `/holidays/regions?${new URLSearchParams({ provider, country })}`,
+    ),
+  );
+}
+
+export function fetchHolidaySuggestions(
+  org: string,
+  query: HolidaySuggestionsQuery,
+): Promise<HolidaySuggestionsResponse> {
+  const params = new URLSearchParams({
+    provider: query.provider,
+    country: query.country,
+    year: String(query.year),
+    ...(query.region ? { region: query.region } : {}),
+  });
+  return request(orgPath(org, `/holidays/suggestions?${params}`));
+}
+
+export function createHolidayCalendar(
+  org: string,
+  input: HolidayCalendarInput,
+): Promise<HolidayCalendarCreatedResponse> {
+  return jsonRequest(
+    orgPath(org, "/holidays"),
+    "POST",
+    input,
+    (m) => m.HolidaysModel.calendar,
+  );
+}
+
+export function updateHolidayCalendar(
+  org: string,
+  calendarId: string,
+  input: HolidayCalendarInput,
+): Promise<StateResponse> {
+  return jsonRequest(
+    orgPath(org, `/holidays/${encodeURIComponent(calendarId)}`),
+    "PUT",
+    input,
+    (m) => m.HolidaysModel.calendar,
+  );
+}
+
+export function deleteHolidayCalendar(
+  org: string,
+  calendarId: string,
+): Promise<StateResponse> {
+  return jsonRequest(
+    orgPath(org, `/holidays/${encodeURIComponent(calendarId)}`),
+    "DELETE",
+  );
+}
+
+export function saveHolidayYear(
+  org: string,
+  calendarId: string,
+  year: number,
+  input: HolidayYearInput,
+): Promise<StateResponse> {
+  return jsonRequest(
+    orgPath(org, `/holidays/${encodeURIComponent(calendarId)}/years/${year}`),
+    "PUT",
+    input,
+    (m) => m.HolidaysModel.year,
   );
 }

@@ -27,6 +27,7 @@ import {
   expenseRequestStatusValues,
   expenseStatusValues,
   fileKindValues,
+  holidayProviderValues,
   issueProviderValues,
   orgRoleValues,
 } from "../../shared/types";
@@ -48,6 +49,10 @@ export const expenseRequestStatus = pgEnum(
 );
 export const issueProvider = pgEnum("issue_provider", issueProviderValues);
 export const fileKind = pgEnum("file_kind", fileKindValues);
+export const holidayProvider = pgEnum(
+  "holiday_provider",
+  holidayProviderValues,
+);
 
 /** Non-empty, no surrounding whitespace, at most `max` characters. */
 function trimmedText(column: AnyPgColumn, max: number): SQL {
@@ -193,8 +198,14 @@ export const teamMembers = pgTable(
       (): AnyPgColumn => files.id,
       { onDelete: "set null" },
     ),
+    /** Whose public holidays are this person's days off. */
+    holidayCalendarId: text("holiday_calendar_id").references(
+      (): AnyPgColumn => holidayCalendars.id,
+      { onDelete: "set null" },
+    ),
   },
   (table) => [
+    index("team_members_holiday_calendar_idx").on(table.holidayCalendarId),
     uniqueIndex("team_members_org_user_unique").on(
       table.organizationId,
       table.userId,
@@ -548,6 +559,53 @@ export const teamMemberships = pgTable(
   (table) => [
     primaryKey({ columns: [table.teamId, table.memberId] }),
     index("team_memberships_member_idx").on(table.memberId),
+  ],
+);
+
+/**
+ * A region's public holidays (e.g. a canton or a city), optionally imported
+ * from a source (see `src/server/holiday-sources.ts`). The source is all or
+ * nothing.
+ */
+export const holidayCalendars = pgTable(
+  "holiday_calendars",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    name: text("name").notNull(),
+    provider: holidayProvider("provider"),
+    country: text("country"),
+    region: text("region"),
+  },
+  (table) => [
+    uniqueIndex("holiday_calendars_org_name_lower_unique").on(
+      table.organizationId,
+      sql`lower(${table.name})`,
+    ),
+    check("holiday_calendars_id", trimmedText(table.id, 120)),
+    check("holiday_calendars_name", trimmedText(table.name, 80)),
+    check(
+      "holiday_calendars_source",
+      sql`(${table.provider} IS NULL AND ${table.country} IS NULL AND ${table.region} IS NULL) OR (${table.provider} IS NOT NULL AND ${table.country} ~ '^[A-Z]{2}$' AND (${table.region} IS NULL OR ${table.region} ~ '^[A-Za-z0-9-]{1,40}$'))`,
+    ),
+  ],
+);
+
+/** One day off per date and calendar. */
+export const publicHolidays = pgTable(
+  "public_holidays",
+  {
+    calendarId: text("calendar_id")
+      .notNull()
+      .references(() => holidayCalendars.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    name: text("name").notNull(),
+    /** Added by hand rather than taken from the source. */
+    custom: boolean("custom").notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.calendarId, table.date] }),
+    check("public_holidays_name", trimmedText(table.name, 100)),
   ],
 );
 

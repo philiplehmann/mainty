@@ -4,6 +4,7 @@ import { Value } from "@sinclair/typebox/value";
 import { AbsenceModel } from "../../shared/api/absences";
 import { ExpenseModel } from "../../shared/api/expenses";
 import { FinanceModel } from "../../shared/api/finance";
+import { HolidaysModel } from "../../shared/api/holidays";
 import { IntegrationModel } from "../../shared/api/integrations";
 import { OrganizationModel } from "../../shared/api/organizations";
 import { ProjectModel } from "../../shared/api/projects";
@@ -20,6 +21,7 @@ export const models = {
   AbsenceModel,
   ExpenseModel,
   FinanceModel,
+  HolidaysModel,
   IntegrationModel,
   OrganizationModel,
   ProjectModel,

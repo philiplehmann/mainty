@@ -50,6 +50,7 @@ function newMember(id: string, values: NewMemberValues): Member {
     schedule: weeklySchedule(),
     weeklyHours: null,
     vacationDays: null,
+    holidayCalendarId: null,
   };
 }
 

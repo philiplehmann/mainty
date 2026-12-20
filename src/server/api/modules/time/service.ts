@@ -8,6 +8,7 @@ import {
   toClock,
   yearBounds,
 } from "../../../../shared/dates";
+import { withPublicHolidays } from "../../../../shared/holidays";
 import { canManageMember } from "../../../../shared/permissions";
 import {
   entryMinutes,
@@ -33,7 +34,7 @@ import { listedMemberId } from "../../utils/permissions";
 
 type Row = typeof timeEntries.$inferSelect;
 
-function toEntry(row: Row): TimeEntry {
+export function toEntry(row: Row): TimeEntry {
   return {
     id: row.id,
     memberId: row.memberId,
@@ -249,7 +250,7 @@ export async function listTime(
     report.todayWorked = (
       await entriesOn(db, viewer.teamMemberId, query.today)
     ).reduce((total, entry) => total + entryMinutes(entry), 0);
-    const state = await loadState(orgId);
+    const state = withPublicHolidays(await loadState(orgId));
     report.balances = {};
     report.targets = {};
     for (const member of state.team) {
