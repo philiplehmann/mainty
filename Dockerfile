@@ -7,10 +7,10 @@ RUN bun install --frozen-lockfile
 # Only what the two builds read, so changes to docs, tests, CI or the chart
 # don't invalidate this layer.
 FROM dependencies AS build
-COPY tsconfig.json vite.config.ts index.html ./
+COPY tsconfig.json vite.config.ts index.html nx.json ./
 COPY public ./public
 COPY src ./src
-RUN bun run build && bun run build:server
+RUN NX_DAEMON=false bun run build
 
 # The server and migrate script are bundled with their dependencies, so the
 # runtime image ships no node_modules (and no dev-only packages that Bun pulls

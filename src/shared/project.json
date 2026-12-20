@@ -1,0 +1,18 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "shared",
+  "projectType": "library",
+  "sourceRoot": "src/shared",
+  "targets": {
+    "test": {
+      "executor": "@riwi/bun:test",
+      "options": {
+        "include": "**/*.test.ts",
+        "exclude": "**/node_modules/**",
+        "cwd": "{workspaceRoot}",
+        "timeout": 5000,
+        "passWithNoTests": false
+      }
+    }
+  }
+}

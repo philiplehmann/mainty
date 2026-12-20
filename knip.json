@@ -3,7 +3,8 @@
   "entry": [
     "src/**/*.test.ts",
     "e2e/tracker-mock.ts",
-    "e2e/api/list-routes.ts"
+    "e2e/api/list-routes.ts",
+    "src/server/api-listener.ts"
   ],
   "ignore": [".agents/**", "src/client/routeTree.gen.ts"],
   "ignoreIssues": {
@@ -11,5 +12,8 @@
     "src/server/auth.ts": ["exports"],
     "src/server/db/repository.ts": ["exports"]
   },
-  "ignoreBinaries": ["hk"]
+  "ignoreBinaries": ["hk"],
+  "nx": {
+    "config": ["nx.json", "src/*/project.json"]
+  }
 }
