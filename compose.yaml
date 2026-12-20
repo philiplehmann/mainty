@@ -2,7 +2,7 @@
 # credentials fall back to the published example values; do not deploy this file.
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     restart: unless-stopped
     command: ["start-dev", "--http-port=${KEYCLOAK_INTERNAL_PORT:-8080}", "--import-realm"]
     environment:
