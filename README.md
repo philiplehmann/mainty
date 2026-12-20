@@ -351,6 +351,16 @@ Don't change the statements of a migration that is on `main`: databases that alr
 
 Biome enforces these boundaries with `noRestrictedImports`: the client can't import from `server/`, the server can't import from `client/`, and `shared/` imports only shared code. Unit tests sit next to the code they test.
 
+Each folder is also an [Nx](https://nx.dev) project, defined in its `project.json`: `frontend` (`src/client/`), `backend` (`src/server/`) and `shared` (`src/shared/`). Nx sees from the imports that `frontend` and `backend` depend on `shared`, caches build and test results in `.nx/`, and runs only what a change affects with `bunx nx affected -t test`. The targets:
+
+| Target | `frontend` | `backend` | `shared` |
+| --- | --- | --- | --- |
+| `build` | `vite build` into `dist/client` | [`@riwi/bun:build`](https://github.com/philiplehmann/container/tree/main/libs/bun): bundles `api-listener.ts` and `db/migrate.ts` with their dependencies into `dist/server` | |
+| `serve` | Vite dev server with HMR | `@riwi/bun:serve`: the API with `bun --watch` | |
+| `test` | `@riwi/bun:test` | `@riwi/bun:test` | `@riwi/bun:test` |
+
+Run one with e.g. `bunx nx build backend` or `bunx nx test frontend`. Tests run from the repository root, so they get the preloads in `bunfig.toml`.
+
 ## UI components
 
 Pages are built only from the component library in `src/client/components/ui/` (imported from `src/client/components/ui`); its `index.ts` lists every component by purpose. Every page in an organization has the same shape:
@@ -375,16 +385,15 @@ Pages are TanStack Router file routes in `src/client/routes/` (`routeTree.gen.ts
 
 ## Commands
 
-- `bun run dev` — apply the migrations in `drizzle/` and run Vite + Elysia with watch/HMR.
-- `bun run build` — build the Vite frontend SPA in `dist/client`.
-- `bun run build:server` — bundle the API server and migrate script with their dependencies into `dist/server` (used by the Docker image, which ships no `node_modules`).
+- `bun run dev` — apply the migrations in `drizzle/` and run Vite + Elysia with watch/HMR (the `serve` targets of `frontend` and `backend`; `bun run dev:web` and `bun run dev:api` start one).
+- `bun run build` — build the Vite frontend SPA into `dist/client`, and bundle the API server and migrate script with their dependencies into `dist/server` (used by the Docker image, which ships no `node_modules`).
 - `bun run start` — build the frontend and run one Elysia process that serves the static SPA and API.
 - `docker compose --env-file .env build app` — build the production image containing the frontend and API.
 - `docker compose --env-file .env up -d app` — run the built app image locally with the Compose PostgreSQL, Garage and Keycloak (development only; see below).
 - `bun run db:generate` — generate a Drizzle migration from the app and auth schemas, to review and edit by hand (see [Writing a migration](#writing-a-migration)).
 - `bun run db:migrate` — apply the migrations in `drizzle/` (the image runs the bundled copy with `bun server/db/migrate.js`).
 - `bun run db:check` — check that the migrations build exactly the schema in code, using two scratch databases on the `DATABASE_URL` server.
-- `bun run test` — run the unit tests, including React component tests (`*.test.tsx`) with Testing Library on a happy-dom DOM, preloaded from `src/client/test/` via `bunfig.toml`.
+- `bun run test` — run the unit tests of every Nx project (`bun test` runs them all in one process), including React component tests (`*.test.tsx`) with Testing Library on a happy-dom DOM, preloaded from `src/client/test/` via `bunfig.toml`.
 - `bun run test:e2e` — build and start the production app image with an isolated PostgreSQL + Keycloak Compose stack, apply migrations, run the Playwright tests against the image, then tear the stack down. Three projects run:
   - `chromium` (`e2e/*.pw.ts`): browser tests of the UI, mostly happy paths, tagged `@owner`, `@admin` or `@member`.
   - `api` (`e2e/api/*.api.ts`, tagged `@api`): every API route with its successes and error responses (401, 403, 404, 409, 422, …). Each spec creates its own organization through the API; the browser only signs the Keycloak accounts in.

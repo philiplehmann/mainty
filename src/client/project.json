@@ -1,0 +1,35 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "frontend",
+  "projectType": "application",
+  "sourceRoot": "src/client",
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "inputs": [
+        "production",
+        "^production",
+        "{workspaceRoot}/vite.config.ts",
+        "{workspaceRoot}/index.html",
+        "{workspaceRoot}/public/**/*"
+      ],
+      "outputs": ["{workspaceRoot}/dist/client"],
+      "options": { "command": "vite build" }
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": { "command": "vite --host 127.0.0.1" }
+    },
+    "test": {
+      "executor": "@riwi/bun:test",
+      "options": {
+        "include": "**/*.test.{ts,tsx}",
+        "exclude": "test/**",
+        "cwd": "{workspaceRoot}",
+        "timeout": 5000,
+        "passWithNoTests": false
+      }
+    }
+  }
+}

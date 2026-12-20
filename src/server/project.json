@@ -1,0 +1,49 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "backend",
+  "projectType": "application",
+  "sourceRoot": "src/server",
+  "targets": {
+    "build": {
+      "executor": "@riwi/bun:build",
+      "outputs": ["{workspaceRoot}/dist/server"],
+      "options": {
+        "entrypoints": [
+          "{projectRoot}/api-listener.ts",
+          "{projectRoot}/db/migrate.ts"
+        ],
+        "outdir": "{workspaceRoot}/dist/server",
+        "target": "bun",
+        "format": "esm",
+        "packages": "bundle",
+        "define": {
+          "process.env.NODE_ENV": "\"production\""
+        },
+        "generatePackageJson": false
+      }
+    },
+    "serve": {
+      "executor": "@riwi/bun:serve",
+      "continuous": true,
+      "options": {
+        "entrypoint": "{projectRoot}/api-listener.ts"
+      }
+    },
+    "test": {
+      "executor": "@riwi/bun:test",
+      "options": {
+        "include": "**/*.test.ts",
+        "exclude": "**/node_modules/**",
+        "cwd": "{workspaceRoot}",
+        "timeout": 5000,
+        "passWithNoTests": false
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/bunfig.toml",
+        "{workspaceRoot}/drizzle/**/*"
+      ]
+    }
+  }
+}

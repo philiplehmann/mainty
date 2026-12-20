@@ -33,6 +33,9 @@ All notable changes to this project are listed here. The format follows
 - Server logs are JSON lines with `level`, `time` and `msg`.
 - Pages load their code on demand instead of in one bundle.
 - Unexpected errors show an error page instead of the router's default.
+- Builds, dev servers and unit tests run through Nx, with `frontend`, `backend`
+  and `shared` projects. `bun run build` now builds both the SPA and the server
+  bundle; `bun run build:server` is gone.
 
 ## [0.1.0] - 2026-12-12
 

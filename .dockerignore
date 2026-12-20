@@ -7,6 +7,7 @@
 !tsconfig.json
 !vite.config.ts
 !index.html
+!nx.json
 !public
 !src
 !drizzle
