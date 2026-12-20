@@ -132,7 +132,14 @@ export function diffStates(
   const events = [
     ...diffCollection(current.team, incoming.team, {
       entityType: "member",
-      fields: ["name", "email", "active", "weeklyHours", "vacationDays"],
+      fields: [
+        "name",
+        "email",
+        "active",
+        "weeklyHours",
+        "vacationDays",
+        "holidayCalendarId",
+      ],
       label: (member) => `team member “${member.name}”`,
     }),
     ...diffCollection(current.groups, incoming.groups, {

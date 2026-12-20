@@ -196,6 +196,8 @@ test.describe("POST /api/orgs/:org/team", { tag: "@api" }, () => {
         accountLinked: false,
         role: "member",
         avatarFileId: null,
+        // New members have no public holiday region unless one is given.
+        holidayCalendarId: null,
       };
       expect(findMember(body.state.team, member.id)).toEqual(expected);
       expect(findMember((await loadState(api, org)).team, member.id)).toEqual(

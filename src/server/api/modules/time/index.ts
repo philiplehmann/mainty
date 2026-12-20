@@ -2,6 +2,7 @@ import { Elysia } from "elysia";
 import type { DeletedResponse } from "../../../../shared/api/common";
 import { type TimeEntryResponse, TimeModel } from "../../../../shared/api/time";
 import { access } from "../../plugins/access";
+import { workHoursReport } from "./report";
 import {
   createEntry,
   deleteEntry,
@@ -26,6 +27,15 @@ export const time = new Elysia({ prefix: "/api/orgs/:org/time" })
     {
       org: ownTime("query", "Team members may only see their own time."),
       query: TimeModel.query,
+    },
+  )
+  .get(
+    "/report",
+    ({ query, viewer }) =>
+      workHoursReport(viewer.organizationId, viewer, query),
+    {
+      org: ownTime("query", "Team members may only see their own time."),
+      query: TimeModel.report,
     },
   )
   .post(

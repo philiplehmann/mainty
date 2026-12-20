@@ -30,8 +30,10 @@ type OrgPath =
   | "/o/$slug/tasks"
   | "/o/$slug/members"
   | "/o/$slug/teams"
+  | "/o/$slug/holidays"
   | "/o/$slug/absences"
   | "/o/$slug/time"
+  | "/o/$slug/work-hours"
   | "/o/$slug/projects"
   | "/o/$slug/expenses"
   | "/o/$slug/audit"
@@ -161,6 +163,13 @@ export function Shell() {
               {has("teams") && (
                 <NavLink to="/o/$slug/teams" icon="team" label="Teams" />
               )}
+              {viewer.isAdmin && (
+                <NavLink
+                  to="/o/$slug/holidays"
+                  icon="calendar"
+                  label="Public holidays"
+                />
+              )}
               {has("absences") && (
                 <NavLink
                   to="/o/$slug/absences"
@@ -177,6 +186,13 @@ export function Shell() {
                     to="/o/$slug/time"
                     icon="timer"
                     label="Time tracking"
+                  />
+                )}
+                {has("time") && (
+                  <NavLink
+                    to="/o/$slug/work-hours"
+                    icon="clock"
+                    label="Work hours"
                   />
                 )}
                 {has("projects") && (

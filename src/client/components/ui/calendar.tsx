@@ -15,7 +15,7 @@ export function PeriodSwitcher({
 }: {
   label: string;
   hint?: string;
-  unit?: "month" | "week";
+  unit?: "month" | "week" | "year";
   onPrevious: () => void;
   onNext: () => void;
   /** Prefix of the `data-testid`s: `<testId>-previous`, `-label`, `-next`. */

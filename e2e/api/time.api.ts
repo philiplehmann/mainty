@@ -1501,3 +1501,222 @@ test.describe("time", { tag: "@api" }, () => {
     });
   });
 });
+
+test.describe("GET /time/report", { tag: "@api" }, () => {
+  let org: TestOrg;
+  // Monday 7 to Sunday 13 March 2033.
+  const period = { from: "2033-03-07", to: "2033-03-13" };
+  const report = (
+    client: Client,
+    params: Record<string, string> & { format: string },
+  ) => client.get(org.path("/time/report"), { ...period, ...params });
+
+  test.beforeAll(async ({ api }) => {
+    org = await createOrg(api, "Work Hours Org");
+    const add = (
+      memberId: string,
+      date: string,
+      startTime: string,
+      endTime: string,
+    ) =>
+      api.admin.post(
+        org.path("/time"),
+        newEntry(memberId, date, { startTime, endTime, comment: "Pumps" }),
+      );
+    // Monday: 8:30 h with a 45-minute break.
+    await expectJson(await add(org.ids.member, "2033-03-07", "08:00", "12:00"));
+    await expectJson(await add(org.ids.member, "2033-03-07", "12:45", "17:15"));
+    // Tuesday: 8 h without a break, against Art. 15 ArG.
+    await expectJson(await add(org.ids.member, "2033-03-08", "08:00", "16:00"));
+    await expectJson(await add(org.ids.admin, "2033-03-07", "09:00", "11:00"));
+  });
+
+  test("answers the report as JSON with days, weeks and rule checks", async ({
+    api,
+  }) => {
+    const data = await expectJson(await report(api.member, { format: "json" }));
+    expect(data).toMatchObject({ ...period, rules: "ch-arg" });
+    expect(data.members).toHaveLength(1);
+    const [member] = data.members;
+    expect(member.memberId).toBe(org.ids.member);
+    expect(member.days).toHaveLength(7);
+    expect(member.days[0]).toMatchObject({
+      date: "2033-03-07",
+      start: "08:00",
+      end: "17:15",
+      workedMinutes: 510,
+      breaks: [{ start: "12:00", end: "12:45" }],
+      targetMinutes: 480,
+      balanceMinutes: 30,
+      issues: [],
+    });
+    expect(member.weeks).toEqual([
+      expect.objectContaining({
+        week: "2033-W10",
+        workedMinutes: 990,
+        targetMinutes: 2400,
+      }),
+    ]);
+    expect(member.issues).toEqual([
+      expect.objectContaining({
+        kind: "break",
+        date: "2033-03-08",
+        reference: "Art. 15 ArG",
+      }),
+    ]);
+    expect(member.totals).toMatchObject({ workedMinutes: 990, workedDays: 2 });
+
+    // German rules need 30 minutes only after 6 hours too.
+    const german = await expectJson(
+      await report(api.member, { format: "json", rules: "de-arbzg" }),
+    );
+    expect(german.members[0].issues[0].reference).toBe("§ 4 ArbZG");
+    const none = await expectJson(
+      await report(api.member, { format: "json", rules: "none" }),
+    );
+    expect(none.members[0].issues).toEqual([]);
+  });
+
+  test("administrators see everyone, or one person", async ({ api }) => {
+    const everyone = await expectJson(
+      await report(api.admin, { format: "json" }),
+    );
+    const ids = everyone.members.map((m: { memberId: string }) => m.memberId);
+    expect(ids).toEqual(
+      expect.arrayContaining([org.ids.owner, org.ids.admin, org.ids.member]),
+    );
+    const one = await expectJson(
+      await report(api.admin, { format: "json", memberId: org.ids.admin }),
+    );
+    expect(one.members.map((m: { memberId: string }) => m.memberId)).toEqual([
+      org.ids.admin,
+    ]);
+    expect(one.members[0].totals.workedMinutes).toBe(120);
+  });
+
+  test("downloads PDF, Excel, CSV, iCalendar and HR-XML files", async ({
+    api,
+  }) => {
+    const name = `work-hours-2033-03-07-to-2033-03-13-${org.ids.member}`;
+    const expectFile = async (
+      format: string,
+      type: string,
+      fileName: string,
+    ) => {
+      const response = await report(api.member, { format });
+      expect(response.status()).toBe(200);
+      const headers = response.headers();
+      expect(headers["content-type"]).toBe(type);
+      expect(headers["cache-control"]).toBe("private, no-store");
+      expect(headers["content-disposition"]).toBe(
+        `attachment; filename="${fileName}"`,
+      );
+      return response;
+    };
+    const pdf = await expectFile("pdf", "application/pdf", `${name}.pdf`);
+    expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+    const xlsx = await expectFile(
+      "xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      `${name}.xlsx`,
+    );
+    expect((await xlsx.body()).subarray(0, 2).toString()).toBe("PK");
+    const csv = await expectFile(
+      "csv",
+      "text/csv; charset=utf-8",
+      `${name}.csv`,
+    );
+    const lines = (await csv.text()).trim().split("\r\n");
+    expect(lines).toHaveLength(4);
+    expect(lines[1]).toContain('"2033-03-07","08:00","12:00","240","PT4H"');
+    const ics = await expectFile(
+      "ics",
+      "text/calendar; charset=utf-8",
+      `${name}.ics`,
+    );
+    expect((await ics.text()).match(/BEGIN:VEVENT/g)).toHaveLength(3);
+    const xml = await expectFile(
+      "hr-xml",
+      "application/xml; charset=utf-8",
+      `${name}.xml`,
+    );
+    expect(await xml.text()).toContain(
+      `<PersonID>${org.ids.member}</PersonID>`,
+    );
+    const zipped = await report(api.admin, { format: "hr-xml" });
+    expect(zipped.headers()["content-type"]).toBe("application/zip");
+  });
+
+  test("needs a session and membership", async ({ api }) => {
+    await expectError(
+      await report(api.anonymous, { format: "json" }),
+      401,
+      "Sign in to use the planner.",
+    );
+    await expectError(
+      await report(api.outsider, { format: "json" }),
+      404,
+      "Organization not found.",
+    );
+  });
+
+  test("team members only get their own hours", async ({ api }) => {
+    await expectError(
+      await report(api.member, { format: "pdf", memberId: org.ids.admin }),
+      403,
+      "Team members may only see their own time.",
+    );
+    // Naming themselves is fine.
+    await expectJson(
+      await report(api.member, { format: "json", memberId: org.ids.member }),
+    );
+  });
+
+  test("checks the period and the person", async ({ api }) => {
+    await expectError(
+      await report(api.admin, { format: "json", from: "2033-02-30" }),
+      400,
+      "Choose valid dates.",
+    );
+    await expectError(
+      await report(api.admin, {
+        format: "json",
+        from: "2033-03-13",
+        to: "2033-03-07",
+      }),
+      400,
+      "The start date must not be after the end date.",
+    );
+    await expectError(
+      await report(api.admin, {
+        format: "json",
+        from: "2033-01-01",
+        to: "2034-01-02",
+      }),
+      400,
+      "Reports cover at most a year.",
+    );
+    await expectError(
+      await report(api.admin, { format: "json", memberId: "nobody" }),
+      404,
+      "Team member not found.",
+    );
+  });
+
+  test("rejects malformed queries", async ({ api }) => {
+    const malformed: Record<string, string>[] = [
+      { format: "docx" },
+      { format: "json", rules: "fr" },
+      { format: "json", from: "March" },
+    ];
+    for (const params of malformed)
+      expect(
+        (await report(api.admin, { format: "json", ...params })).status(),
+      ).toBe(422);
+    expect(
+      (
+        await api.admin.get(org.path("/time/report"), { format: "json" })
+      ).status(),
+    ).toBe(422);
+  });
+});

@@ -577,6 +577,8 @@ test.describe("PUT /api/orgs/:org/state", { tag: "@api" }, () => {
         accountLinked: false,
         role: "member",
         avatarFileId: null,
+        // New members have no public holiday region unless one is given.
+        holidayCalendarId: null,
       });
       expect(after.groups).toContainEqual(group);
       expect(after.tasks).toContainEqual(task);

@@ -18,12 +18,14 @@ import { Route as OSlugIndexRouteImport } from './routes/o.$slug.index'
 import { Route as OSlugAbsencesRouteImport } from './routes/o.$slug.absences'
 import { Route as OSlugAuditRouteImport } from './routes/o.$slug.audit'
 import { Route as OSlugExpensesRouteImport } from './routes/o.$slug.expenses'
+import { Route as OSlugHolidaysRouteImport } from './routes/o.$slug.holidays'
 import { Route as OSlugIntegrationsRouteImport } from './routes/o.$slug.integrations'
 import { Route as OSlugProjectsRouteImport } from './routes/o.$slug.projects'
 import { Route as OSlugSettingsRouteImport } from './routes/o.$slug.settings'
 import { Route as OSlugTasksRouteImport } from './routes/o.$slug.tasks'
 import { Route as OSlugTeamsRouteImport } from './routes/o.$slug.teams'
 import { Route as OSlugTimeRouteImport } from './routes/o.$slug.time'
+import { Route as OSlugWorkHoursRouteImport } from './routes/o.$slug.work-hours'
 import { Route as OSlugMembersIndexRouteImport } from './routes/o.$slug.members.index'
 import { Route as OSlugMembersMemberIdRouteImport } from './routes/o.$slug.members.$memberId'
 import { Route as OSlugMembersMemberIdIndexRouteImport } from './routes/o.$slug.members.$memberId.index'
@@ -74,6 +76,11 @@ const OSlugExpensesRoute = OSlugExpensesRouteImport.update({
   path: '/expenses',
   getParentRoute: () => OSlugRoute,
 } as any)
+const OSlugHolidaysRoute = OSlugHolidaysRouteImport.update({
+  id: '/holidays',
+  path: '/holidays',
+  getParentRoute: () => OSlugRoute,
+} as any)
 const OSlugIntegrationsRoute = OSlugIntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
@@ -102,6 +109,11 @@ const OSlugTeamsRoute = OSlugTeamsRouteImport.update({
 const OSlugTimeRoute = OSlugTimeRouteImport.update({
   id: '/time',
   path: '/time',
+  getParentRoute: () => OSlugRoute,
+} as any)
+const OSlugWorkHoursRoute = OSlugWorkHoursRouteImport.update({
+  id: '/work-hours',
+  path: '/work-hours',
   getParentRoute: () => OSlugRoute,
 } as any)
 const OSlugMembersIndexRoute = OSlugMembersIndexRouteImport.update({
@@ -136,12 +148,14 @@ export interface FileRoutesByFullPath {
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
   '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/holidays': typeof OSlugHolidaysRoute
   '/o/$slug/integrations': typeof OSlugIntegrationsRoute
   '/o/$slug/projects': typeof OSlugProjectsRoute
   '/o/$slug/settings': typeof OSlugSettingsRoute
   '/o/$slug/tasks': typeof OSlugTasksRoute
   '/o/$slug/teams': typeof OSlugTeamsRoute
   '/o/$slug/time': typeof OSlugTimeRoute
+  '/o/$slug/work-hours': typeof OSlugWorkHoursRoute
   '/o/$slug/': typeof OSlugIndexRoute
   '/o/$slug/members/$memberId': typeof OSlugMembersMemberIdRouteWithChildren
   '/o/$slug/members/': typeof OSlugMembersIndexRoute
@@ -156,12 +170,14 @@ export interface FileRoutesByTo {
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
   '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/holidays': typeof OSlugHolidaysRoute
   '/o/$slug/integrations': typeof OSlugIntegrationsRoute
   '/o/$slug/projects': typeof OSlugProjectsRoute
   '/o/$slug/settings': typeof OSlugSettingsRoute
   '/o/$slug/tasks': typeof OSlugTasksRoute
   '/o/$slug/teams': typeof OSlugTeamsRoute
   '/o/$slug/time': typeof OSlugTimeRoute
+  '/o/$slug/work-hours': typeof OSlugWorkHoursRoute
   '/o/$slug': typeof OSlugIndexRoute
   '/o/$slug/members': typeof OSlugMembersIndexRoute
   '/o/$slug/members/$memberId/absences': typeof OSlugMembersMemberIdAbsencesRoute
@@ -177,12 +193,14 @@ export interface FileRoutesById {
   '/o/$slug/absences': typeof OSlugAbsencesRoute
   '/o/$slug/audit': typeof OSlugAuditRoute
   '/o/$slug/expenses': typeof OSlugExpensesRoute
+  '/o/$slug/holidays': typeof OSlugHolidaysRoute
   '/o/$slug/integrations': typeof OSlugIntegrationsRoute
   '/o/$slug/projects': typeof OSlugProjectsRoute
   '/o/$slug/settings': typeof OSlugSettingsRoute
   '/o/$slug/tasks': typeof OSlugTasksRoute
   '/o/$slug/teams': typeof OSlugTeamsRoute
   '/o/$slug/time': typeof OSlugTimeRoute
+  '/o/$slug/work-hours': typeof OSlugWorkHoursRoute
   '/o/$slug/': typeof OSlugIndexRoute
   '/o/$slug/members/$memberId': typeof OSlugMembersMemberIdRouteWithChildren
   '/o/$slug/members/': typeof OSlugMembersIndexRoute
@@ -200,12 +218,14 @@ export interface FileRouteTypes {
     | '/o/$slug/absences'
     | '/o/$slug/audit'
     | '/o/$slug/expenses'
+    | '/o/$slug/holidays'
     | '/o/$slug/integrations'
     | '/o/$slug/projects'
     | '/o/$slug/settings'
     | '/o/$slug/tasks'
     | '/o/$slug/teams'
     | '/o/$slug/time'
+    | '/o/$slug/work-hours'
     | '/o/$slug/'
     | '/o/$slug/members/$memberId'
     | '/o/$slug/members/'
@@ -220,12 +240,14 @@ export interface FileRouteTypes {
     | '/o/$slug/absences'
     | '/o/$slug/audit'
     | '/o/$slug/expenses'
+    | '/o/$slug/holidays'
     | '/o/$slug/integrations'
     | '/o/$slug/projects'
     | '/o/$slug/settings'
     | '/o/$slug/tasks'
     | '/o/$slug/teams'
     | '/o/$slug/time'
+    | '/o/$slug/work-hours'
     | '/o/$slug'
     | '/o/$slug/members'
     | '/o/$slug/members/$memberId/absences'
@@ -240,12 +262,14 @@ export interface FileRouteTypes {
     | '/o/$slug/absences'
     | '/o/$slug/audit'
     | '/o/$slug/expenses'
+    | '/o/$slug/holidays'
     | '/o/$slug/integrations'
     | '/o/$slug/projects'
     | '/o/$slug/settings'
     | '/o/$slug/tasks'
     | '/o/$slug/teams'
     | '/o/$slug/time'
+    | '/o/$slug/work-hours'
     | '/o/$slug/'
     | '/o/$slug/members/$memberId'
     | '/o/$slug/members/'
@@ -326,6 +350,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OSlugExpensesRouteImport
       parentRoute: typeof OSlugRoute
     }
+    '/o/$slug/holidays': {
+      id: '/o/$slug/holidays'
+      path: '/holidays'
+      fullPath: '/o/$slug/holidays'
+      preLoaderRoute: typeof OSlugHolidaysRouteImport
+      parentRoute: typeof OSlugRoute
+    }
     '/o/$slug/integrations': {
       id: '/o/$slug/integrations'
       path: '/integrations'
@@ -366,6 +397,13 @@ declare module '@tanstack/react-router' {
       path: '/time'
       fullPath: '/o/$slug/time'
       preLoaderRoute: typeof OSlugTimeRouteImport
+      parentRoute: typeof OSlugRoute
+    }
+    '/o/$slug/work-hours': {
+      id: '/o/$slug/work-hours'
+      path: '/work-hours'
+      fullPath: '/o/$slug/work-hours'
+      preLoaderRoute: typeof OSlugWorkHoursRouteImport
       parentRoute: typeof OSlugRoute
     }
     '/o/$slug/members/': {
@@ -416,12 +454,14 @@ interface OSlugRouteChildren {
   OSlugAbsencesRoute: typeof OSlugAbsencesRoute
   OSlugAuditRoute: typeof OSlugAuditRoute
   OSlugExpensesRoute: typeof OSlugExpensesRoute
+  OSlugHolidaysRoute: typeof OSlugHolidaysRoute
   OSlugIntegrationsRoute: typeof OSlugIntegrationsRoute
   OSlugProjectsRoute: typeof OSlugProjectsRoute
   OSlugSettingsRoute: typeof OSlugSettingsRoute
   OSlugTasksRoute: typeof OSlugTasksRoute
   OSlugTeamsRoute: typeof OSlugTeamsRoute
   OSlugTimeRoute: typeof OSlugTimeRoute
+  OSlugWorkHoursRoute: typeof OSlugWorkHoursRoute
   OSlugIndexRoute: typeof OSlugIndexRoute
   OSlugMembersMemberIdRoute: typeof OSlugMembersMemberIdRouteWithChildren
   OSlugMembersIndexRoute: typeof OSlugMembersIndexRoute
@@ -431,12 +471,14 @@ const OSlugRouteChildren: OSlugRouteChildren = {
   OSlugAbsencesRoute: OSlugAbsencesRoute,
   OSlugAuditRoute: OSlugAuditRoute,
   OSlugExpensesRoute: OSlugExpensesRoute,
+  OSlugHolidaysRoute: OSlugHolidaysRoute,
   OSlugIntegrationsRoute: OSlugIntegrationsRoute,
   OSlugProjectsRoute: OSlugProjectsRoute,
   OSlugSettingsRoute: OSlugSettingsRoute,
   OSlugTasksRoute: OSlugTasksRoute,
   OSlugTeamsRoute: OSlugTeamsRoute,
   OSlugTimeRoute: OSlugTimeRoute,
+  OSlugWorkHoursRoute: OSlugWorkHoursRoute,
   OSlugIndexRoute: OSlugIndexRoute,
   OSlugMembersMemberIdRoute: OSlugMembersMemberIdRouteWithChildren,
   OSlugMembersIndexRoute: OSlugMembersIndexRoute,

@@ -9,6 +9,8 @@ export const memberFields = {
   schedule: scheduleSchema,
   weeklyHours: amount(100),
   vacationDays: amount(365),
+  /** Left out, an existing member keeps their calendar. */
+  holidayCalendarId: Type.Optional(nullable(id)),
 };
 
 /** Request schemas of `/api/orgs/:org/team`. */

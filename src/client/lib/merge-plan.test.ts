@@ -11,6 +11,7 @@ const base: MaintenanceState = {
   teams: [],
   absences: [],
   occurrences: {},
+  holidayCalendars: [],
 };
 test("rebases independent occurrence changes onto the latest revision", () => {
   const a = { completed: true, assigneeOverrideId: "ada" };

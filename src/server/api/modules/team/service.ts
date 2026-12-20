@@ -24,8 +24,8 @@ import { type ChangeResult, reject, saveChange } from "../state/service";
 
 type NewMember = Omit<
   MaintenanceState["team"][number],
-  "accountLinked" | "role"
->;
+  "accountLinked" | "role" | "holidayCalendarId"
+> & { holidayCalendarId?: string | null };
 
 export function addMember(orgId: string, actor: Actor, member: NewMember) {
   return saveChange(
@@ -35,7 +35,12 @@ export function addMember(orgId: string, actor: Actor, member: NewMember) {
       ...current,
       team: [
         ...current.team,
-        { ...member, accountLinked: false, role: "member" },
+        {
+          ...member,
+          holidayCalendarId: member.holidayCalendarId ?? null,
+          accountLinked: false,
+          role: "member",
+        },
       ],
     }),
     "Unable to add team member.",

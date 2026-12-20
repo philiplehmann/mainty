@@ -75,6 +75,64 @@ export const session = new Elysia({ prefix: "/api" })
       ),
     };
   })
+  // A small stand-in for the OpenHolidays API in end-to-end tests: Switzerland
+  // with the canton, district and town of Aarau, and Poland with Silesia.
+  .get("/test/openholidays/:resource", ({ params, query, status }) => {
+    if (!config.playwrightTest) return status(404, { error: "Not found." });
+    const en = (text: string) => [{ language: "EN", text }];
+    const country = query.countryIsoCode;
+    if (params.resource === "Countries")
+      return [
+        { isoCode: "CH", name: en("Switzerland") },
+        { isoCode: "PL", name: en("Poland") },
+      ];
+    if (country !== "CH" && country !== "PL")
+      return status(400, { error: "Unknown country." });
+    if (params.resource === "Subdivisions")
+      return country === "CH"
+        ? [
+            {
+              code: "CH-AG",
+              name: en("Aargau"),
+              children: [
+                {
+                  code: "CH-AG-AA",
+                  name: [{ language: "DE", text: "Aarau" }],
+                  children: [
+                    {
+                      code: "CH-AG-AA-AA",
+                      name: [{ language: "DE", text: "Aarau" }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ]
+        : [{ code: "PL-SL", name: en("Silesia") }];
+    if (params.resource !== "PublicHolidays")
+      return status(404, { error: "Not found." });
+    const year = (query.validFrom ?? "").slice(0, 4);
+    const day = (date: string, name: string) => ({
+      startDate: `${year}-${date}`,
+      endDate: `${year}-${date}`,
+      type: "Public",
+      name: en(name),
+    });
+    return country === "CH"
+      ? [
+          day("01-01", "New Year's Day"),
+          ...(query.subdivisionCode?.startsWith("CH-AG-AA")
+            ? [day("01-02", "Berchtold's Day")]
+            : []),
+          day("08-01", "Swiss National Day"),
+          day("12-25", "Christmas Day"),
+        ]
+      : [
+          day("01-01", "New Year's Day"),
+          day("12-24", "Christmas Eve"),
+          day("12-25", "Christmas Day"),
+        ];
+  })
   // A stand-in for Gravatar in end-to-end tests: member@example.com has an
   // image, manager@example.com answers something that isn't one, and nobody
   // else has a Gravatar.

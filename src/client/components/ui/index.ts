@@ -13,10 +13,18 @@
  * - Conversations: MessageList, MessageBubble.
  * - Calendars: PeriodSwitcher, CalendarGrid.
  * - Navigation: NavItem, Tabs/TabLink, FilterTabs, Breadcrumbs.
+ * - Charts: ColumnChart, LineChart, BarList, ChartKey (SVG, one series each).
  */
 export { Avatar, Logo } from "./Avatar";
 export { Button, ButtonGroup, IconButton } from "./Button";
 export { CalendarGrid, PeriodSwitcher } from "./calendar";
+export {
+  BarList,
+  type ChartDatum,
+  ChartKey,
+  ColumnChart,
+  LineChart,
+} from "./charts";
 export { Cell, Row, Table } from "./data";
 export {
   Badge,

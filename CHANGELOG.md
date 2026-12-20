@@ -8,6 +8,17 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- Public holidays by region: administrators add regions (e.g. Aarau or
+  Katowice) under *People → Public holidays*, import each year's holidays from
+  the built-in date-holidays data or the OpenHolidays API, tick the days that
+  apply, add their own, and assign members. A member's public holidays are
+  days off in the plan, contract targets and holiday balances.
+  `OPENHOLIDAYS_URL` points to another OpenHolidays instance or `off`.
+- *Work hours*: charts of hours per day, the overtime balance and hours per
+  project or person, and working-time records as PDF, Excel, CSV, iCalendar
+  and HR-XML `TimeCard` (`GET /api/orgs/:org/time/report`). Days list start,
+  end, breaks, time worked and overtime as Art. 73 ArGV 1 and § 16 ArbZG ask,
+  and are checked against Swiss or German limits on breaks, rest and hours.
 - `METRICS_PORT` serves Prometheus metrics at `/metrics` on a separate port;
   the Helm chart's `metrics.enabled` turns it on.
 - Graceful shutdown: on `SIGTERM` the server reports not-ready, waits

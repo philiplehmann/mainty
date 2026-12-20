@@ -4,14 +4,16 @@ import {
   vacationDaysUsed,
 } from "../shared/availability";
 import { addDaysISO } from "../shared/dates";
+import { withPublicHolidays } from "../shared/holidays";
 import type { MemberSummary } from "../shared/member-summary";
 import type { MaintenanceState } from "../shared/types";
 
 export function memberSummary(
-  state: MaintenanceState,
+  plan: MaintenanceState,
   memberId: string,
   today: string,
 ): MemberSummary | null {
+  const state = withPublicHolidays(plan);
   const member = state.team.find((person) => person.id === memberId);
   if (!member) return null;
   const absenceDays: Record<string, number> = {};

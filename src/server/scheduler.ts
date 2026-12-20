@@ -6,6 +6,7 @@ import {
   getWeekdayIndex,
   weeksBetween,
 } from "../shared/dates";
+import { withPublicHolidays } from "../shared/holidays";
 import { occurrenceId } from "../shared/occurrences";
 import type {
   AbsenceType,
@@ -143,10 +144,11 @@ export function taskOccursOn(
 }
 
 export function buildPlan(
-  state: MaintenanceState,
+  plan: MaintenanceState,
   startDate: string,
   weeks = 12,
 ): PlannedOccurrence[] {
+  const state = withPublicHolidays(plan);
   const startMonday = getMondayISO(startDate);
   const dayCount = Math.max(1, Math.min(weeks, 52)) * 7;
   const context = planContext(

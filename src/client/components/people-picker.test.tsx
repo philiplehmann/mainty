@@ -16,6 +16,7 @@ function person(id: string, name: string, active = true): Person {
     schedule: { rules: [], exceptions: [] },
     weeklyHours: null,
     vacationDays: null,
+    holidayCalendarId: null,
   };
 }
 

@@ -17,6 +17,7 @@ function makeState(): MaintenanceState {
     schedule: weeklySchedule(everyDay),
     weeklyHours: null,
     vacationDays: null,
+    holidayCalendarId: null,
   }));
   return {
     schemaVersion: 1,
@@ -139,6 +140,7 @@ function makeState(): MaintenanceState {
       },
     ],
     occurrences: {},
+    holidayCalendars: [],
   };
 }
 
