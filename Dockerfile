@@ -1,5 +1,5 @@
 # Pinned by digest so a re-pushed tag can't change the build; Renovate bumps both.
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS dependencies
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS dependencies
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -15,7 +15,7 @@ RUN bun run build && bun run build:server
 # The server and migrate script are bundled with their dependencies, so the
 # runtime image ships no node_modules (and no dev-only packages that Bun pulls
 # in as optional peers, such as drizzle-kit).
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS runtime
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
