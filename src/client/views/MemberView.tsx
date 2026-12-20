@@ -17,6 +17,7 @@ import { MemberFeaturesPanel } from "../components/features";
 import { PaymentDetailsPanel } from "../components/finance";
 import { ImagePicker } from "../components/image-picker";
 import { ScheduleEditor } from "../components/schedule";
+import { TimeFormatPanel } from "../components/TimeFormatPanel";
 import {
   Avatar,
   Badge,
@@ -731,6 +732,7 @@ export function MemberProfileView() {
           )}
           {person.id === viewer.teamMemberId &&
             (has("planning") || has("absences")) && <CalendarLinkPanel />}
+          {person.id === viewer.teamMemberId && <TimeFormatPanel />}
         </>
       }
     />
